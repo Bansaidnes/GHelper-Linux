@@ -179,7 +179,8 @@ class SettingsWindow(QWidget):
             self.combo_slash_level.addItem(name)
         self.combo_slash = combo()
         self.combo_slash.addItems(asusd.SLASH_MODES)
-        btn_slash = RButton("Slash", secondary=True, radius=2, height=px(48))
+        btn_slash = RButton("Slash", "icons8-settings-32.png", secondary=True, radius=2, layout="before",
+                           height=px(48))
         btn_slash.clicked.connect(open_slash)
         g.addWidget(_cell(self.combo_slash_level, px(7), px(8), px(7), px(4)), 0, 0)
         g.addWidget(_cell(self.combo_slash, px(7), px(8), px(7), px(4)), 0, 1)
