@@ -10,7 +10,7 @@ from PySide6.QtGui import QAction, QCursor, QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import actions, hotkeys, osd
+from . import actions, hotkeys, kwin, osd
 from .autostart import Autostart
 from .backend import asusd, gfx
 from .backend.sensors import Sensors
@@ -68,6 +68,7 @@ class App:
             log.info("hotkeys off: %s", hotkeys.available()[1])
 
         self.ctl.update_idle(Sensors().read().on_battery)
+        kwin.load()  # G-Helper window placement (bottom-right, sub-windows to the left)
 
         # Apply the current mode's saved limits once at start (G-Helper does this on launch).
         try:
@@ -110,6 +111,7 @@ class App:
 
     def quit(self):
         self.ctl.idle.stop()
+        kwin.unload()
         self.tray.hide()
         self.qapp.quit()
 
@@ -199,6 +201,9 @@ class App:
         conn.disconnectFromServer()
         if msg == "show":
             self.show_main()
+        elif msg.startswith("open:") and msg[5:] in ("fans", "extra", "slash", "updates"):
+            self.show_main()
+            self.open(msg[5:])
         elif msg.startswith("ops:"):
             import json
             try:

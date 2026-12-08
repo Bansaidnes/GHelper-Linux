@@ -56,6 +56,11 @@ class Controller:
                         self.set_limit(key, int(val))
                     except asusd.AsusdError as e:
                         log.warning("limit %s: %s", key, e)
+        if "cpu_boost" in mc:
+            try:
+                self.set_cpu_boost(bool(mc["cpu_boost"]))
+            except Exception as e:
+                log.warning("cpu boost: %s", e)
         if mc.get("auto_apply_gpu") and (mc.get("gpu_core") or mc.get("gpu_memory")):
             try:
                 nvgpu.apply_offsets(mc.get("gpu_core", 0), mc.get("gpu_memory", 0))
@@ -67,6 +72,20 @@ class Controller:
                 nvgpu.set_clock_limit(int(mc.get("gpu_clock_limit", 0)))
             except Exception as e:
                 log.warning("gpu clock limit: %s", e)
+
+    NO_TURBO = "/sys/devices/system/cpu/intel_pstate/no_turbo"
+
+    def cpu_boost(self) -> bool | None:
+        try:
+            with open(self.NO_TURBO) as f:
+                return f.read().strip() == "0"
+        except OSError:
+            return None
+
+    def set_cpu_boost(self, on: bool):
+        if self.cpu_boost() is None or self.cpu_boost() == on:
+            return
+        nvgpu._helper("boost", 1 if on else 0)
 
     def ensure_tuning(self):
         """asusd refuses power limits unless the current profile has a custom fan curve and

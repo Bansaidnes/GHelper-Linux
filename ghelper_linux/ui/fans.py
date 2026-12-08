@@ -1,5 +1,5 @@
 """Fans + Power window, after G-Helper's Fans form (app/Fans.Designer.cs):
-fan curve charts (CPU, GPU) per mode on the left; Power Limits and GPU Settings on the right."""
+CPU | GPU tabs with power and GPU sliders on the left, fan curves per mode on the right."""
 from __future__ import annotations
 
 import logging
@@ -7,7 +7,7 @@ import logging
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
-                               QPushButton, QSlider, QVBoxLayout, QWidget)
+                               QPushButton, QSlider, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import config
 from ..backend import asusd, nvgpu
@@ -123,26 +123,26 @@ POWER_MODES = [("Best power efficiency", asusd.EPP["power"]), ("Balanced power",
 
 
 class SliderRow(QWidget):
-    """'Label ---o--- 85W' row like G-Helper's power sliders."""
+    """G-Helper slider panel: title on the left, value on the right, full-width slider underneath."""
     released = Signal(int)
 
     def __init__(self, title, unit="W", lo=0, hi=100, step=1, signed=False):
         super().__init__()
         self.unit, self.signed, self.step = unit, signed, step
         self.zero_off = title == "Core Clock Limit"
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay = QGridLayout(self)
+        lay.setContentsMargins(4, 6, 4, 2)
+        lay.setVerticalSpacing(2)
         self.lab = QLabel(title)
-        self.lab.setFixedWidth(120)
+        self.val = QLabel()
+        self.val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.val.setStyleSheet("font-weight: bold;")
         self.s = QSlider(Qt.Horizontal)
         self.s.setRange(lo, hi)
         self.s.setSingleStep(step)
-        self.val = QLabel()
-        self.val.setFixedWidth(70)
-        self.val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        lay.addWidget(self.lab)
-        lay.addWidget(self.s, 1)
-        lay.addWidget(self.val)
+        lay.addWidget(self.lab, 0, 0)
+        lay.addWidget(self.val, 0, 1)
+        lay.addWidget(self.s, 1, 0, 1, 2)
         self.s.valueChanged.connect(self._show)
         self.s.sliderReleased.connect(lambda: self.released.emit(self.value()))
         self._show(self.s.value())
@@ -165,109 +165,155 @@ class SliderRow(QWidget):
         return self.s.value()
 
 
+CPU_LABELS = {"ppt_pl1_spl": "CPU Sustained (SPL)", "ppt_pl2_sppt": "CPU Slow (sPPT)", "ppt_fppt": "CPU Fast (fPPT)"}
+BOOST_MODES = [("Disabled", 0), ("Enabled", 1)]
+
+
 class FansWindow(QWidget):
     def __init__(self, ctl):
         super().__init__()
         self.ctl = ctl
         self.setWindowTitle("Fans and Power")
-        self.resize(940, 640)
+        self.resize(700, 600)
         root = QHBoxLayout(self)
-        root.setContentsMargins(12, 10, 12, 10)
+        root.setContentsMargins(10, 8, 10, 10)
+        root.setSpacing(12)
 
-        # ---------------- left: fan curves
-        left = QVBoxLayout()
-        self.chart_cpu = FanChart("CPU", theme.COLOR_STANDARD)
-        self.chart_gpu = FanChart("GPU", theme.COLOR_TURBO)
-        self.chart_mid = FanChart("Mid", theme.COLOR_ECO)
-        unavailable(self.chart_mid, "This laptop has two fans (CPU and GPU), no middle fan.")
-        self.chart_mid.setMaximumHeight(60)
-        for c in (self.chart_cpu, self.chart_gpu):
-            c.changed.connect(self.curve_edited)
-            left.addWidget(c, 1)
-        self.chart_mid.hide()  # G-Helper hides Mid on two-fan laptops
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Profile"))
-        self.combo_mode = QComboBox()
-        self.combo_mode.addItems([m.capitalize() for m in MODES])
-        self.combo_mode.currentIndexChanged.connect(self.load_mode)
-        self.check_curve = QCheckBox("Apply Custom Curve")
-        self.check_curve.toggled.connect(self.toggle_curve)
-        self.check_clamp = QCheckBox("Clamp to Grid")
-        self.check_clamp.setChecked(True)
-        self.check_clamp.toggled.connect(lambda v: [setattr(c, "clamp", v) for c in (self.chart_cpu, self.chart_gpu)])
-        b_def = QPushButton("Factory Defaults")
-        b_def.setObjectName("secondary")
-        b_def.clicked.connect(self.factory_defaults)
-        row.addWidget(self.combo_mode)
-        row.addWidget(self.check_curve)
-        row.addWidget(self.check_clamp)
-        row.addStretch(1)
-        row.addWidget(b_def)
-        left.addLayout(row)
-        self.lab_fan_tip = tip("Drag the points. Curves apply to the selected profile.")
-        left.addWidget(self.lab_fan_tip)
-        root.addLayout(left, 3)
+        # ================= left: CPU | GPU tabs (G-Helper panelSliders)
+        left_w = QWidget()
+        left_w.setFixedWidth(270)
+        left = QVBoxLayout(left_w)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(2)
+        nav = QHBoxLayout()
+        self.btn_cpu = theme.mode_button("CPU", None, "standard")
+        self.btn_gpu = theme.mode_button("GPU", None, "turbo")
+        for b in (self.btn_cpu, self.btn_gpu):
+            b.setMinimumHeight(32)
+            nav.addWidget(b)
+        left.addLayout(nav)
+        self.pages = QStackedWidget()
+        left.addWidget(self.pages)
+        self.btn_cpu.clicked.connect(lambda: self.show_tab(0))
+        self.btn_gpu.clicked.connect(lambda: self.show_tab(1))
 
-        # ---------------- right: power + GPU
-        right = QVBoxLayout()
-        right.setSpacing(4)
-        hdr, _ = title_row("icons8-processor-32.png", "Power Limits")
-        right.addWidget(hdr)
-        self.cpu_rows = {}
-        for key, label in CPU_LIMITS:
-            r = SliderRow(label)
-            r.released.connect(lambda v, k=key: self.limit_changed(k, v))
-            self.cpu_rows[key] = r
-            right.addWidget(r)
-        self.check_power = QCheckBox("Apply Power Limits")
-        self.check_power.toggled.connect(self.toggle_power)
-        right.addWidget(self.check_power)
+        # ---- CPU page (panelPower)
+        cpu = QWidget()
+        cl = QVBoxLayout(cpu)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(2)
+        hdr, _ = title_row("icons8-gauge-32.png", "Power Mode")
+        cl.addWidget(hdr)
         self.combo_epp = QComboBox()
         for text, val in POWER_MODES:
             self.combo_epp.addItem(text, val)
         self.combo_epp.setToolTip("CPU energy preference (EPP) for this performance mode,\n"
                                   "the Linux counterpart of Windows power modes.")
         self.combo_epp.currentIndexChanged.connect(self.set_epp)
-        pmr = QHBoxLayout()
-        pmr.addWidget(QLabel("Power Mode"))
-        pmr.addWidget(self.combo_epp, 1)
-        right.addLayout(pmr)
+        cl.addWidget(self.combo_epp)
+        hdr, _ = title_row("icons8-rocket-48.png", "CPU Boost")
+        cl.addWidget(hdr)
+        self.combo_boost = QComboBox()
+        for text, val in BOOST_MODES:
+            self.combo_boost.addItem(text, val)
+        self.combo_boost.setToolTip("Intel Turbo Boost for this performance mode")
+        self.combo_boost.currentIndexChanged.connect(self.set_boost)
+        cl.addWidget(self.combo_boost)
+        hdr, _ = title_row("icons8-processor-32.png", "Power Limits")
+        cl.addWidget(hdr)
+        self.cpu_rows = {}
+        for key, _label in CPU_LIMITS:
+            r = SliderRow(CPU_LABELS.get(key, key))
+            r.released.connect(lambda v, k=key: self.limit_changed(k, v))
+            self.cpu_rows[key] = r
+            cl.addWidget(r)
+        self.check_power = QCheckBox("Apply Power Limits")
+        self.check_power.toggled.connect(self.toggle_power)
+        cl.addSpacing(6)
+        cl.addWidget(self.check_power)
+        cl.addStretch(1)
+        self.pages.addWidget(cpu)
 
+        # ---- GPU page (panelGPU)
+        gpu = QWidget()
+        gl = QVBoxLayout(gpu)
+        gl.setContentsMargins(0, 0, 0, 0)
+        gl.setSpacing(2)
         hdr, _ = title_row("icons8-video-card-32.png", "GPU Settings")
-        right.addWidget(hdr)
+        gl.addWidget(hdr)
+        self.row_clk = SliderRow("Core Clock Limit", "MHz", 0, 3135, 15)
+        self.row_clk.setToolTip("Maximum GPU core clock (Off = no limit), like nvidia-smi -lgc")
+        self.row_clk.released.connect(lambda _v: self.gpu_clock_limit())
         self.row_core = SliderRow("Core Clock Offset", "MHz", -250, 250, 5, signed=True)
         self.row_mem = SliderRow("Memory Clock Offset", "MHz", -250, 250, 50, signed=True)
         self.row_core.released.connect(lambda _v: self.gpu_offsets())
         self.row_mem.released.connect(lambda _v: self.gpu_offsets())
-        right.addWidget(self.row_core)
-        right.addWidget(self.row_mem)
-        self.row_clk = SliderRow("Core Clock Limit", "MHz", 0, 3135, 15)
-        self.row_clk.setToolTip("Maximum GPU core clock (0 = no limit), like nvidia-smi -lgc")
-        self.row_clk.released.connect(lambda _v: self.gpu_clock_limit())
-        right.addWidget(self.row_clk)
+        for r in (self.row_clk, self.row_core, self.row_mem):
+            gl.addWidget(r)
         self.gpu_rows = {}
-        for key, label, unit in (("nv_dynamic_boost", "Dynamic Boost", "W"), ("nv_temp_target", "Thermal Target", "°C"),
-                                 ("nv_tgp", "GPU Power", "W")):
+        for key, label, unit in (("nv_tgp", "GPU Power", "W"), ("nv_dynamic_boost", "Dynamic Boost", "W"),
+                                 ("nv_temp_target", "Thermal Target", "°C")):
             r = SliderRow(label, unit)
             r.released.connect(lambda v, k=key: self.limit_changed(k, v))
             self.gpu_rows[key] = r
-            right.addWidget(r)
+            gl.addWidget(r)
         self.gpu_rows["nv_tgp"].setToolTip(
             "Watts the firmware adds on top of the 80 W base (G-Helper on Windows: 0-75 with this vBIOS).\n"
             "Measured under load: +20 = 90 W, +40 = 124 W, +60 = 143 W, +75 and above = ~164 W (plateau).\n"
             "The Linux minimum (80) is already past Windows G-Helper's maximum.")
         self.lab_vbios = tip()
-        right.addWidget(self.lab_vbios)
+        gl.addWidget(self.lab_vbios)
         self.check_gpu = QCheckBox("Auto Apply")
-        self.check_gpu.setToolTip("Re-apply this profile's clock offsets every time you switch to it")
+        self.check_gpu.setToolTip("Re-apply this profile's GPU clocks every time you switch to it")
         self.check_gpu.toggled.connect(self.toggle_gpu_apply)
-        right.addWidget(self.check_gpu)
-        right.addStretch(1)
-        root.addLayout(right, 2)
+        gl.addSpacing(6)
+        gl.addWidget(self.check_gpu)
+        gl.addStretch(1)
+        self.pages.addWidget(gpu)
+        root.addWidget(left_w)
+
+        # ================= right: fan curves (G-Helper panelFans)
+        right = QVBoxLayout()
+        right.setSpacing(6)
+        hdr, _ = title_row("icons8-fan-32.png", "Fan Curves")
+        self.lab_fans = hdr.findChild(QLabel, "title")
+        self.combo_mode = QComboBox()
+        self.combo_mode.addItems([m.capitalize() for m in MODES])
+        self.combo_mode.setMinimumWidth(130)
+        self.combo_mode.currentIndexChanged.connect(self.load_mode)
+        hdr.layout().addWidget(self.combo_mode)
+        right.addWidget(hdr)
+        self.chart_cpu = FanChart("CPU Fan", theme.COLOR_STANDARD)
+        self.chart_gpu = FanChart("GPU Fan", theme.COLOR_TURBO)
+        for c in (self.chart_cpu, self.chart_gpu):
+            c.changed.connect(self.curve_edited)
+            right.addWidget(c, 1)
+        row = QHBoxLayout()
+        b_def = QPushButton("Factory Defaults")
+        b_def.setObjectName("secondary")
+        b_def.clicked.connect(self.factory_defaults)
+        self.check_clamp = QCheckBox("Clamp")
+        self.check_clamp.setToolTip("Snap fan speeds to 5% steps")
+        self.check_clamp.setChecked(True)
+        self.check_clamp.toggled.connect(lambda v: [setattr(c, "clamp", v) for c in (self.chart_cpu, self.chart_gpu)])
+        self.check_curve = QCheckBox("Apply Custom Curve")
+        self.check_curve.toggled.connect(self.toggle_curve)
+        row.addWidget(b_def)
+        row.addStretch(1)
+        row.addWidget(self.check_clamp)
+        row.addWidget(self.check_curve)
+        right.addLayout(row)
+        root.addLayout(right, 1)
+        self.show_tab(0)
 
         self._gpu_info_loaded = False
 
     # ------------------------------------------------------------------
+    def show_tab(self, i):
+        self.pages.setCurrentIndex(i)
+        self.btn_cpu.setChecked(i == 0)
+        self.btn_gpu.setChecked(i == 1)
+
     def showEvent(self, e):
         try:
             m = self.ctl.mode()
@@ -297,9 +343,11 @@ class FansWindow(QWidget):
                 self.chart_cpu.set_curve(curves["CPU"].temps, curves["CPU"].percent)
             if "GPU" in curves:
                 self.chart_gpu.set_curve(curves["GPU"].temps, curves["GPU"].percent)
+            custom = any(c.enabled for c in curves.values())
             self.check_curve.blockSignals(True)
-            self.check_curve.setChecked(any(c.enabled for c in curves.values()))
+            self.check_curve.setChecked(custom)
             self.check_curve.blockSignals(False)
+            self.lab_fans.setText("Fan Curves" if custom else "BIOS Fan Curves")
         except asusd.AsusdError as e:
             for w in (self.chart_cpu, self.chart_gpu, self.check_curve):
                 unavailable(w, str(e))
@@ -319,6 +367,10 @@ class FansWindow(QWidget):
         self.check_gpu.setChecked(bool(mc.get("auto_apply_gpu")))
         self.check_gpu.blockSignals(False)
         self.row_clk.set(mc.get("gpu_clock_limit", 0))
+        boost = mc.get("cpu_boost", 0 if self.ctl.cpu_boost() is False else 1)
+        self.combo_boost.blockSignals(True)
+        self.combo_boost.setCurrentIndex(max(0, self.combo_boost.findData(int(boost))))
+        self.combo_boost.blockSignals(False)
         try:
             self.combo_epp.blockSignals(True)
             self.combo_epp.setCurrentIndex(max(0, self.combo_epp.findData(self.ctl.platform.epp(self.mode))))
@@ -382,6 +434,7 @@ class FansWindow(QWidget):
 
     def toggle_curve(self, on):
         self.write_curves(on)
+        self.lab_fans.setText("Fan Curves" if on else "BIOS Fan Curves")
 
     def factory_defaults(self):
         try:
@@ -452,6 +505,16 @@ class FansWindow(QWidget):
             nvgpu.set_clock_limit(v)
         except Exception as e:
             self._err("Setting GPU clock limit", e)
+
+    def set_boost(self, _i):
+        mc = config.mode_cfg(self.ctl.cfg, self.mode)
+        mc["cpu_boost"] = int(self.combo_boost.currentData())
+        self.ctl.save()
+        if self.mode == self.ctl.mode():
+            try:
+                self.ctl.set_cpu_boost(bool(mc["cpu_boost"]))
+            except Exception as e:
+                self._err("Setting CPU boost", e)
 
     def set_epp(self, _i):
         try:
