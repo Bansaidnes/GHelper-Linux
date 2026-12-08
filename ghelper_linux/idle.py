@@ -1,60 +1,41 @@
 """Keyboard backlight timeout (G-Helper Extra > Backlight > Timeout).
 
 G-Helper times out on the last keyboard/mouse input, ignoring apps that keep the screen awake.
-KDE doesn't tell apps the idle time on Wayland, so a tiny Wayland client (idle-helper/ghelper-idle,
-built by install.sh) asks KWin for an *input* idle notification (ext_idle_notifier_v1 v2) and
-prints "idle" / "resume"; a thread here turns those into keyboard off / restore."""
+The desktop picks the mechanism (desktop.get().idle_watcher): Wayland ext-idle-notify helper
+(idle-helper/ghelper-idle, built by install.sh) on KDE/wlroots, Mutter IdleMonitor on GNOME,
+XScreenSaver on X11."""
 from __future__ import annotations
 
-import subprocess
-import threading
-from pathlib import Path
+from . import desktop
+from .desktop.base import IDLE_CANDIDATES as CANDIDATES  # noqa: F401
+from .desktop.base import idle_helper as _exe  # noqa: F401
 
 TIMEOUTS = [0, 15, 30, 60, 120, 300]  # seconds, 0 = never (G-Helper's choices)
-CANDIDATES = [Path.home() / ".local/lib/ghelper-linux/ghelper-idle",
-              Path(__file__).resolve().parent.parent / "idle-helper/ghelper-idle"]
-
-
-def _exe() -> Path | None:
-    return next((p for p in CANDIDATES if p.exists()), None)
 
 
 def available() -> tuple[bool, str]:
-    return (True, "") if _exe() else (False, "idle helper not built (run install.sh)")
+    if desktop.get().idle_supported():
+        return True, ""
+    return False, "idle detection unavailable (build the idle helper with install.sh, or needs GNOME/X11)"
 
 
 class IdleWatcher:
     def __init__(self, on_idle=None, on_resume=None):
         self.on_idle, self.on_resume = on_idle, on_resume
-        self.proc: subprocess.Popen | None = None
+        self._impl = None
         self.seconds = 0
 
     def set_timeout(self, seconds: int):
-        if seconds == self.seconds and (self.proc is not None) == (seconds > 0):
-            return
-        self.stop()
+        if self._impl is None:
+            if seconds <= 0:
+                self.seconds = 0
+                return
+            self._impl = desktop.get().idle_watcher(self.on_idle, self.on_resume)
+            if self._impl is None:
+                return
         self.seconds = seconds
-        exe = _exe()
-        if seconds <= 0 or not exe:
-            return
-        self.proc = subprocess.Popen([str(exe), str(seconds)], stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True)
-        threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
-
-    def _read(self, proc):
-        for line in proc.stdout:
-            cb = self.on_idle if line.strip() == "idle" else self.on_resume
-            if cb:
-                try:
-                    cb()
-                except Exception:
-                    pass
+        self._impl.set_timeout(seconds)
 
     def stop(self):
-        if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(2)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-        self.proc = None
+        if self._impl is not None:
+            self._impl.stop()

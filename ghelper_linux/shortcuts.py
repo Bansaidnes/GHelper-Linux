@@ -1,34 +1,43 @@
-"""Register G-Helper's KDE global shortcuts with kglobalaccel right away (otherwise KDE only reads
-kglobalshortcutsrc at login). Run by install.sh: python3 -m ghelper_linux.shortcuts
+"""Register G-Helper's global shortcuts right away (KDE otherwise only reads kglobalshortcutsrc at login).
+Run by install.sh: python3 -m ghelper_linux.shortcuts
 
 M4 (ROG key) on the GU605 comes from the built-in keyboard as KEY_PROG1 = Qt "Launch (1)",
-not from the asus-nb-wmi device, so it is bound here as a normal KDE shortcut."""
+not from the asus-nb-wmi device, so it is bound here as a normal shortcut. The desktop decides how:
+KDE kglobalaccel, GNOME custom keybindings, the GlobalShortcuts portal elsewhere (Sway/Hyprland users
+bind keys in their compositor config instead)."""
 from __future__ import annotations
 
+import shutil
 import sys
+from pathlib import Path
 
 COMPONENT, FRIENDLY = "ghelper-linux.desktop", "G-Helper Linux"
 
 
+def _bin() -> str:
+    p = Path.home() / ".local/bin/ghelper-linux"
+    return str(p) if p.exists() else (shutil.which("ghelper-linux") or "ghelper-linux")
+
+
+def mapping() -> dict:
+    """{action_id: (description, default key, command argv)}"""
+    b = _bin()
+    return {"_launch": ("G-Helper Linux", "Ctrl+Shift+F12", [b, "--show"]),
+            "mode": ("Toggle performance mode", "Ctrl+Shift+F5", [b, "--mode", "next"]),
+            "m4": ("M4 key (open G-Helper)", "Launch (1)", [b, "--key", "m4"])}
+
+
 def shortcuts():
-    from PySide6.QtCore import Qt
-    cs = Qt.KeyboardModifier.ControlModifier.value | Qt.KeyboardModifier.ShiftModifier.value
-    return [("_launch", "G-Helper Linux", cs | Qt.Key.Key_F12.value),
-            ("mode", "Toggle performance mode", cs | Qt.Key.Key_F5.value),
-            ("m4", "M4 key (open G-Helper)", Qt.Key.Key_Launch1.value)]
+    """[(action, description, Qt key int)] (kept for callers of the old API)."""
+    from .desktop.kde import KDE
+    return [(a, d, KDE.qt_key(k)) for a, (d, k, _c) in mapping().items()]
 
 
 def register() -> bool:
+    from . import desktop
     try:
-        import dbus
-        ka = dbus.Interface(dbus.SessionBus().get_object("org.kde.kglobalaccel", "/kglobalaccel"),
-                            "org.kde.KGlobalAccel")
-        for action, name, key in shortcuts():
-            aid = dbus.Array([COMPONENT, action, FRIENDLY, name], signature="s")
-            ka.doRegister(aid)
-            ka.setShortcut(aid, dbus.Array([key], signature="i"), dbus.UInt32(4))  # 4 = NoAutoloading
-        return True
-    except Exception as e:  # not KDE
+        return desktop.get().register_shortcuts(mapping())
+    except Exception as e:
         print(f"shortcuts not registered: {e}", file=sys.stderr)
         return False
 
