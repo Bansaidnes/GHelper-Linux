@@ -340,7 +340,13 @@ class FansWindow(QWidget):
             lo, hi = info["power_range"]
             self.row_nvml.set(info.get("power_enforced", hi), lo, hi)
             self.lab_vbios.setText(f"vBIOS power range {lo}-{hi} W (default {info.get('power_default')} W), "
-                                   f"enforced now {info.get('power_enforced')} W = GPU Power + Dynamic Boost.")
+                                   f"live limit now {info.get('power_enforced')} W. nvidia-powerd sets the live "
+                                   f"limit under load (measured ~150-168 W); keep it running.")
+            import subprocess
+            if subprocess.run(["systemctl", "is-active", "--quiet", "nvidia-powerd"]).returncode:
+                self.lab_vbios.setText(f"<span style='color:{theme.COLOR_TURBO}'>nvidia-powerd is not running: the GPU "
+                                       f"is held at its {info.get('power_default')} W base. Run: sudo systemctl "
+                                       f"reset-failed nvidia-powerd; sudo systemctl start nvidia-powerd</span>")
 
     # ------------------------------------------------------------------ fan curves
     def _curve(self, chart: FanChart, fan: str, enabled: bool) -> asusd.FanCurve:
