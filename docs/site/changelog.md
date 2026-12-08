@@ -5,7 +5,15 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.2.3 (2026-12-08)
+
+Install with one command, on any distribution:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.sh | bash
+```
+
+The AppImage is tested under X11 on Arch, Debian 12 and 13, Ubuntu 24.04 and Fedora (containers), and under Wayland on CachyOS. Git installs on 0.2.2 can update from the app as before.
 
 ### Added
 
@@ -18,8 +26,6 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 - The keyboard backlight idle helper now builds on distributions whose wayland-protocols lacks `ext-idle-notify` (Ubuntu 22.04, Debian 12): the protocol file is now part of the repository.
 - `install.sh --uninstall` also stops an AppImage copy of the app.
-
-The AppImage is tested under X11 on Arch, Debian 12 and 13, Ubuntu 24.04 and Fedora (containers), and under Wayland on CachyOS.
 
 ### Documentation
 
