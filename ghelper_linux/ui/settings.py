@@ -112,6 +112,11 @@ class SettingsWindow(QWidget):
     def open_mouse(self, index: int = 0):
         return self.toggle_window("mouse" if index == 0 else f"mouse{index + 1}")
 
+    def toggle_overlay(self):
+        """Overlay on/off (the app replaces this with a version that also refreshes the tray menu)."""
+        from ..overlay import controller
+        return controller(self.ctl).toggle()
+
     def open_overlay_config(self):
         return self.toggle_window("overlay")
 

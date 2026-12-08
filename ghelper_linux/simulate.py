@@ -37,8 +37,7 @@ def make(name, ctl):
     from .autostart import Autostart
     if name == "settings":
         from .ui.settings import SettingsWindow
-        noop = lambda: None  # noqa: E731
-        return SettingsWindow(ctl, noop, noop, noop, noop, noop, Autostart())
+        return SettingsWindow(ctl, autostart=Autostart())
     from .ui import windows
     return windows.create(name, ctl)
 
