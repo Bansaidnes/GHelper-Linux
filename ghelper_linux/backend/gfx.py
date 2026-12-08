@@ -1,7 +1,12 @@
 """supergfxd GPU modes, named like G-Helper: Eco / Standard / Ultimate (+ Optimized, done in the app)."""
 from __future__ import annotations
 
+import os
+
 import dbus
+
+from .. import sysfs
+from . import pci
 
 BUS, PATH, IF = "org.supergfxctl.Daemon", "/org/supergfxctl/Gfx", "org.supergfxctl.Daemon"
 HYBRID, INTEGRATED, ASUS_MUX_DGPU = 0, 1, 5
@@ -15,59 +20,87 @@ class GfxError(RuntimeError):
     pass
 
 
+def _msg(e: dbus.DBusException) -> str:
+    return e.get_dbus_message() or str(e)
+
+
 def _d():
     try:
         return dbus.Interface(dbus.SystemBus().get_object(BUS, PATH), IF)
     except dbus.DBusException as e:
-        raise GfxError(f"supergfxd not reachable: {e.get_dbus_message()}") from e
+        raise GfxError(f"supergfxd not reachable: {_msg(e)}") from e
+
+
+def _call(method: str, *args):
+    """Call a supergfxd method; only GfxError escapes."""
+    try:
+        return getattr(_d(), method)(*args)
+    except dbus.DBusException as e:
+        raise GfxError(f"supergfxd {method}: {_msg(e)}") from e
 
 
 def available() -> tuple[bool, str]:
     try:
-        _d().Version()
+        _call("Version")
         return True, ""
-    except (GfxError, dbus.DBusException) as e:
+    except GfxError as e:
         return False, f"supergfxd is not running ({e})"
 
 
 def supported() -> list[str]:
-    return [GFX_TO_MODE[int(m)] for m in _d().Supported() if int(m) in GFX_TO_MODE]
+    return [GFX_TO_MODE[int(m)] for m in _call("Supported") if int(m) in GFX_TO_MODE]
 
 
 def mode() -> str:
-    return GFX_TO_MODE.get(int(_d().Mode()), "standard")
+    return GFX_TO_MODE.get(int(_call("Mode")), "standard")
 
 
 def pending_mode() -> str | None:
-    m = int(_d().PendingMode())
-    return GFX_TO_MODE.get(m)
+    return GFX_TO_MODE.get(int(_call("PendingMode")))
 
 
 def pending_action() -> str:
-    return ACTIONS.get(int(_d().PendingUserAction()), "nothing")
+    return ACTIONS.get(int(_call("PendingUserAction")), "nothing")
 
 
 def set_mode(name: str) -> str:
     """Switch GPU mode. Returns what the user must do next: nothing / logout / reboot."""
-    try:
-        return ACTIONS.get(int(_d().SetMode(dbus.UInt32(MODE_TO_GFX[name]))), "nothing")
-    except dbus.DBusException as e:
-        raise GfxError(e.get_dbus_message()) from e
+    if name not in MODE_TO_GFX:
+        raise GfxError(f"unknown GPU mode {name!r}")
+    return ACTIONS.get(int(_call("SetMode", dbus.UInt32(MODE_TO_GFX[name]))), "nothing")
 
 
 # ---------------------------------------------------------------- apps holding the dGPU
+# Compositors/X servers keep every GPU's DRI node open; never offer to kill them.
+SESSION_COMMS = {"kwin_wayland", "kwin_x11", "Xorg", "Xwayland", "gnome-shell", "mutter", "sway", "Hyprland",
+                 "plasmashell", "labwc", "weston", "cosmic-comp", "gnome-shell-wayland", "niri", "river"}
+
+
+def gpu_device_nodes() -> set[str]:
+    """Device nodes whose open fds block powering the dGPU off: /dev/nvidia* (prefix) and the dGPU render node."""
+    nodes = set()
+    g = pci.dgpu()
+    if g and g.render_node:
+        nodes.add(g.render_node)
+    return nodes
+
+
 def gpu_processes() -> list[tuple[int, str]]:
-    """This user's processes with /dev/nvidia* open (what blocks switching to Eco)."""
-    import os
+    """This user's processes holding the dGPU (/dev/nvidia* or its /dev/dri render node)."""
     me, out = os.getuid(), []
-    for pid in filter(str.isdigit, os.listdir("/proc")):
+    proc = sysfs.p("/proc")
+    nodes = gpu_device_nodes()
+    for pid in filter(str.isdigit, os.listdir(proc)):
         try:
-            if os.stat(f"/proc/{pid}").st_uid != me or int(pid) == os.getpid():
+            if os.stat(f"{proc}/{pid}").st_uid != me or int(pid) == os.getpid():
                 continue
-            fds = os.listdir(f"/proc/{pid}/fd")
-            if any(os.readlink(f"/proc/{pid}/fd/{fd}").startswith("/dev/nvidia") for fd in fds):
-                with open(f"/proc/{pid}/comm") as f:
-                    out.append((int(pid), f.read().strip()))
+            with open(f"{proc}/{pid}/comm") as f:
+                comm = f.read().strip()
+            for fd in os.listdir(f"{proc}/{pid}/fd"):
+                tgt = os.readlink(f"{proc}/{pid}/fd/{fd}")
+                if tgt.startswith("/dev/nvidia") or (tgt in nodes and comm not in SESSION_COMMS):
+                    out.append((int(pid), comm))
+                    break
         except OSError:
             continue
     return out
@@ -75,7 +108,6 @@ def gpu_processes() -> list[tuple[int, str]]:
 
 def stop_gpu_apps(timeout: float = 3.0) -> list[str]:
     """SIGTERM (then SIGKILL) this user's apps using the dGPU, like G-Helper's 'Stop GPU applications'."""
-    import os
     import signal
     import time
     procs = gpu_processes()

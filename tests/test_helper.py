@@ -1,0 +1,174 @@
+"""Root-helper allowlist logic, tested against fake sysfs trees (GHELPER_HELPER_TEST=1)."""
+import importlib.util
+import shutil
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+FIX = Path(__file__).parent / "fixtures" / "sysfs"
+
+
+@pytest.fixture(scope="module")
+def helper():
+    loader = SourceFileLoader("ghelper_helper", str(ROOT / "helper" / "ghelper-linux-helper"))
+    spec = importlib.util.spec_from_loader("ghelper_helper", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture
+def fake(tmp_path, monkeypatch):
+    """A writable copy of a fixture tree."""
+    def make(name):
+        dst = tmp_path / name
+        shutil.copytree(FIX / name, dst)
+        monkeypatch.setenv("GHELPER_HELPER_TEST", "1")
+        monkeypatch.setenv("GHELPER_SYSFS_ROOT", str(dst))
+        return dst
+    return make
+
+
+def test_root_ignored_without_test_flag(helper, monkeypatch):
+    monkeypatch.delenv("GHELPER_HELPER_TEST", raising=False)
+    monkeypatch.setenv("GHELPER_SYSFS_ROOT", "/tmp/evil")
+    assert helper.root() == "" and helper.rp("/sys/x") == "/sys/x"
+    monkeypatch.setenv("GHELPER_HELPER_TEST", "0")
+    assert helper.root() == ""
+
+
+GOOD = [
+    ("/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value", "65"),
+    ("/sys/firmware/acpi/platform_profile", "quiet"),
+    ("/sys/class/power_supply/BAT1/charge_control_end_threshold", "80"),
+    ("/sys/class/hwmon/hwmon7/pwm1_enable", "1"),
+    ("/sys/class/hwmon/hwmon7/pwm1_auto_point1_pwm", "255"),
+    ("/sys/class/hwmon/hwmon7/pwm1_auto_point1_temp", "30"),
+    ("/sys/devices/platform/asus-nb-wmi/panel_od", "1"),
+    ("/sys/devices/platform/asus-nb-wmi/throttle_thermal_policy", "2"),
+]
+
+
+@pytest.mark.parametrize("path,val", GOOD)
+def test_allowed_writes(helper, fake, path, val):
+    root = fake("gu605cw")
+    helper.do_write(path, val)
+    assert (root / path.lstrip("/")).read_text() == val
+
+
+def test_leds_allowed(helper, fake):
+    root = fake("gu605cw")
+    led = root / "sys/class/leds/asus::kbd_backlight"
+    led.mkdir(parents=True)
+    for a in ("brightness", "kbd_rgb_mode", "multi_intensity", "kbd_rgb_state", "other"):
+        (led / a).write_text("0\n")
+    helper.do_write("/sys/class/leds/asus::kbd_backlight/brightness", "3")
+    helper.do_write("/sys/class/leds/asus::kbd_backlight/kbd_rgb_mode", "0 1 255 0 0 0")
+    helper.do_write("/sys/class/leds/asus::kbd_backlight/multi_intensity", "255 0 0")
+    with pytest.raises(helper.WriteRefused):
+        helper.do_write("/sys/class/leds/asus::kbd_backlight/other", "1")
+    with pytest.raises(helper.WriteRefused):
+        helper.do_write("/sys/class/leds/input3::capslock/brightness", "1")
+
+
+BAD = [
+    "/etc/passwd",
+    "/sys/class/hwmon/hwmon6/pwm1_enable",                   # the plain asus hwmon, not the curve one
+    "/sys/class/hwmon/hwmon7/pwm4_enable",
+    "/sys/class/hwmon/hwmon7/pwm1_auto_point9_pwm",
+    "/sys/class/hwmon/hwmon7/name",
+    "/sys/devices/platform/asus-nb-wmi/../../../../etc/passwd",
+    "/sys/class/hwmon/../../etc/shadow",
+    "/sys/devices/platform/asus-nb-wmi/hwmon/hwmon7/pwm1_enable",
+    "/sys/devices/platform/asus-nb-wmi/evil",
+    "/sys/class/power_supply/ACAD/online",
+    "/sys/class/power_supply/BAT1/charge_control_end_threshold/",
+    "sys/firmware/acpi/platform_profile",
+    "/sys/class/drm/card0/device/pp_od_clk_voltage",          # card0 is NVIDIA here
+    "/sys/firmware/acpi//platform_profile",
+    "/sys/class/hwmon/hwmon7/pwm1_enable\0x",
+]
+
+
+@pytest.mark.parametrize("path", BAD)
+def test_refused_paths(helper, fake, path):
+    fake("gu605cw")
+    with pytest.raises(helper.WriteRefused):
+        helper.validate_write(path, "1")
+
+
+@pytest.mark.parametrize("val", ["", "1;rm", "$(id)", "a/b", "1\n2", "a" * 65, "1.5", "../x", "`x`", "é"])
+def test_refused_values(helper, fake, val):
+    fake("gu605cw")
+    with pytest.raises(helper.WriteRefused):
+        helper.validate_write("/sys/firmware/acpi/platform_profile", val)
+
+
+@pytest.mark.parametrize("val", ["-1", "0", "balanced", "low-power", "a b_c", "255 0 0"])
+def test_accepted_values(helper, fake, val):
+    fake("gu605cw")
+    assert helper.validate_write("/sys/firmware/acpi/platform_profile", val)
+
+
+def test_symlink_escape_refused(helper, fake, tmp_path):
+    root = fake("gu605cw")
+    secret = tmp_path / "secret"
+    secret.write_text("x")
+    link = root / "sys/firmware/acpi/platform_profile"
+    link.unlink()
+    link.symlink_to(secret)
+    with pytest.raises(helper.WriteRefused):
+        helper.validate_write("/sys/firmware/acpi/platform_profile", "1")
+
+
+def test_drm_amd_only(helper, fake):
+    root = fake("tuf_fa507")
+    helper.do_write("/sys/class/drm/card0/device/power_dpm_force_performance_level", "manual")
+    helper.do_write("/sys/class/drm/card0/device/pp_od_clk_voltage", "c")
+    assert (root / "sys/class/drm/card0/device/power_dpm_force_performance_level").read_text() == "manual"
+    (root / "sys/class/drm/card0/device/vendor").write_text("0x10de\n")
+    with pytest.raises(helper.WriteRefused):
+        helper.validate_write("/sys/class/drm/card0/device/pp_od_clk_voltage", "c")
+
+
+def test_boost_intel_vs_amd(helper, fake):
+    root = fake("tuf_fa507")  # AMD: cpufreq/boost
+    helper.set_boost(False)
+    assert (root / "sys/devices/system/cpu/cpufreq/boost").read_text() == "0"
+    helper.set_boost(True)
+    assert (root / "sys/devices/system/cpu/cpufreq/boost").read_text() == "1"
+    nt = root / "sys/devices/system/cpu/intel_pstate/no_turbo"  # intel_pstate wins when present, inverted
+    nt.parent.mkdir(parents=True)
+    nt.write_text("0")
+    helper.set_boost(False)
+    assert nt.read_text() == "1"
+
+
+def test_boost_unavailable_dies(helper, fake):
+    fake("gu605cw")
+    with pytest.raises(SystemExit):
+        helper.set_boost(True)
+
+
+def test_find_nvidia_bdf(helper, fake):
+    fake("gu605cw")
+    assert helper.find_nvidia_bdf() == "0000:01:00.0"
+    fake("ally_rc71l")
+    assert helper.find_nvidia_bdf() is None
+    fake("amd_ga403")
+    assert helper.find_nvidia_bdf() == "0000:01:00.0"
+
+
+def test_ryzenadj_validation(helper):
+    assert helper.validate_ryzenadj(["--stapm-limit", "45000", "--set-coall=-20"]) == \
+        ["--stapm-limit=45000", "--set-coall=-20"]
+    for bad in (["--stapm-limit"], ["--stapm-limit", "x"], ["--power-saving"], ["--info"], ["--tctl-temp=9;ls"],
+                ["--slow-limit", "1", "--dump-table"], [], ["--stapm-limit", "0x10"], ["-q"]):
+        with pytest.raises(helper.WriteRefused):
+            helper.validate_ryzenadj(bad)
+
+
+def test_ryzenadj_only_trusted_dirs(helper):
+    assert helper.RYZENADJ_DIRS == ("/usr/bin", "/usr/local/bin")

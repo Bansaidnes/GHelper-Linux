@@ -1,0 +1,247 @@
+"""Sensors / PCI discovery / sysfs / gfx against fake sysfs trees (tests/fixtures/sysfs/<model>)."""
+import os
+from pathlib import Path
+from unittest import mock
+
+import dbus
+import pytest
+
+from ghelper_linux import sysfs
+from ghelper_linux.backend import gfx, nvgpu, pci, sensors
+
+FIX = Path(__file__).parent / "fixtures" / "sysfs"
+MODELS = ["gu605cw", "amd_ga403", "ally_rc71l", "tuf_fa507"]
+
+
+@pytest.fixture
+def model(monkeypatch):
+    def use(name):
+        monkeypatch.setattr(sysfs, "ROOT", str(FIX / name))
+    return use
+
+
+def test_sysfs_p_and_read(model):
+    model("gu605cw")
+    assert sysfs.p("/sys/x") == str(FIX / "gu605cw") + "/sys/x"
+    assert sysfs.read("/sys/class/power_supply/ACAD/type") == "Mains"
+    assert sysfs.read_int("/sys/bus/pci/devices/0000:01:00.0/class") == 0x030000
+    assert sysfs.read("/nope", "d") == "d"
+    assert "/sys/class/hwmon/hwmon6" in sysfs.glob("/sys/class/hwmon/hwmon*")
+
+
+def test_sysfs_write_fake_root(model, tmp_path, monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    f = tmp_path / "sys" / "x"
+    f.parent.mkdir()
+    f.write_text("1")
+    sysfs.write("/sys/x", 5)
+    assert f.read_text() == "5"
+    with pytest.raises(sysfs.SysfsError):  # missing file, helper disabled under a fake root
+        sysfs.write("/sys/missing", 1)
+
+
+def test_sysfs_write_escalates_to_helper(monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", "")
+    with mock.patch.object(sysfs, "run_helper") as rh, mock.patch("os.access", return_value=False):
+        sysfs.write("/sys/firmware/acpi/platform_profile", "quiet")
+    rh.assert_called_once_with("write", "/sys/firmware/acpi/platform_profile", "quiet")
+
+
+def test_helper_missing_raises(monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", "")
+    monkeypatch.setattr(sysfs, "HELPER", "/nonexistent/helper")
+    with pytest.raises(sysfs.SysfsError):
+        sysfs.run_helper("serial")
+
+
+@pytest.mark.parametrize("name,dgpu,vendor,igpu", [
+    ("gu605cw", "0000:01:00.0", pci.NVIDIA, "0000:00:02.0"),
+    ("amd_ga403", "0000:01:00.0", pci.NVIDIA, "0000:65:00.0"),
+    ("ally_rc71l", None, None, "0000:64:00.0"),
+    ("tuf_fa507", "0000:03:00.0", pci.AMD, "0000:07:00.0"),
+])
+def test_pci(model, name, dgpu, vendor, igpu):
+    model(name)
+    d = pci.dgpu()
+    assert (d.bdf if d else None) == dgpu
+    if d:
+        assert d.vendor == vendor and not d.integrated and d.render_node.startswith("/dev/dri/renderD")
+    assert pci.igpu().bdf == igpu
+
+
+def test_pci_details(model):
+    model("gu605cw")
+    g = pci.dgpu()
+    assert (g.card, g.render, g.bus_id, g.runtime_status) == ("card0", "renderD129", "00000000:01:00.0", "active")
+    assert pci.nvidia().bdf == "0000:01:00.0"
+    assert pci.igpu().render_node == "/dev/dri/renderD128"
+    assert len(pci.gpus()) == 2  # audio device class 0x04 ignored
+
+
+def test_gpu_present_follows_pci(model, tmp_path, monkeypatch):
+    model("gu605cw")
+    assert nvgpu.gpu_present()
+    model("ally_rc71l")
+    assert not nvgpu.gpu_present()
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))  # empty bus (Eco: dGPU removed)
+    assert pci.gpus() == [] and pci.dgpu() is None
+
+
+@pytest.mark.parametrize("name,cpu", [("gu605cw", 61), ("amd_ga403", 66), ("ally_rc71l", 58), ("tuf_fa507", 71)])
+def test_cpu_temp(model, name, cpu):
+    model(name)
+    assert sensors.cpu_temp_c() == cpu
+
+
+def test_cpu_temp_fallbacks(tmp_path, monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    assert sensors.cpu_temp_c() is None
+    z = tmp_path / "sys/class/thermal/thermal_zone3"
+    z.mkdir(parents=True)
+    (z / "type").write_text("x86_pkg_temp\n")
+    (z / "temp").write_text("55000\n")
+    assert sensors.cpu_temp_c() == 55
+    h = tmp_path / "sys/class/hwmon/hwmon0"
+    h.mkdir(parents=True)
+    (h / "name").write_text("acpitz\n")
+    (h / "temp1_input").write_text("49000\n")
+    assert sensors.cpu_temp_c() == 49  # acpitz wins over the thermal zone
+    k = tmp_path / "sys/class/hwmon/hwmon1"
+    k.mkdir()
+    (k / "name").write_text("k10temp\n")
+    (k / "temp2_label").write_text("Tdie\n")
+    (k / "temp2_input").write_text("60000\n")
+    assert sensors.cpu_temp_c() == 60  # k10temp Tdie when no Tctl, beats acpitz
+
+
+def test_fans(model):
+    model("gu605cw")
+    assert sensors.fans() == {"cpu_fan": 2400, "gpu_fan": 2600}
+    model("amd_ga403")
+    assert sensors.fans()["mid_fan"] == 2900 and len(sensors.fans()) == 3
+
+
+def test_ac_and_battery(model):
+    model("gu605cw")
+    assert sensors.ac_online() and not sensors.usb_c_power()
+    assert [b.rsplit("/", 1)[1] for b in sensors.batteries()] == ["BAT1"]
+    model("amd_ga403")
+    assert not sensors.ac_online()
+    model("ally_rc71l")  # only a USB-C source online; the gamepad battery (scope=Device) is not the laptop battery
+    assert sensors.ac_online() and sensors.usb_c_power()
+    assert [b.rsplit("/", 1)[1] for b in sensors.batteries()] == ["BAT0"]
+
+
+def test_no_battery_desktop(tmp_path, monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    s = sensors.Sensors().read()
+    assert s.has_battery is False and s.on_battery is False
+
+
+def test_battery_watts(model):
+    model("amd_ga403")  # power_now preferred, sign from status
+    assert sensors.battery_watts("/sys/class/power_supply/BAT0", "Discharging") == pytest.approx(-23.1)
+    model("gu605cw")  # no power_now, current_now == 0
+    assert sensors.battery_watts("/sys/class/power_supply/BAT1", "Full") is None
+    model("ally_rc71l")  # current * voltage
+    assert sensors.battery_watts("/sys/class/power_supply/BAT0", "Charging") == pytest.approx(15.6)
+
+
+def test_snapshot_amd_dgpu(model):
+    model("tuf_fa507")
+    s = sensors.Sensors().read()
+    assert (s.gpu_temp, s.gpu_power_w, s.gpu_usage) == (58, 42.0, 71)
+    assert s.on_battery is False and s.ac_online and s.battery_pct == 88
+    assert s.cpu_fan_rpm == 2900 and s.gpu_fan_rpm == 3000 and s.mid_fan_rpm is None
+
+
+def test_snapshot_amd_igpu_fallback(model):
+    model("ally_rc71l")
+    s = sensors.Sensors().read()
+    assert (s.gpu_temp, s.gpu_power_w, s.gpu_usage) == (52, 9.0, 33)
+    assert s.usb_c and not s.on_battery
+
+
+def test_suspended_nvidia_not_woken(model):
+    model("amd_ga403")  # NVIDIA dGPU runtime-suspended
+    with mock.patch.object(sensors, "_nvidia", side_effect=AssertionError("woke dGPU")):
+        s = sensors.Sensors().read()
+    assert s.gpu_temp is None and s.on_battery is True and s.battery_w == pytest.approx(-23.1)
+    assert s.fans["mid_fan"] == 2900 and s.mid_fan_rpm == 2900
+
+
+def test_active_nvidia_uses_nvml(model):
+    model("gu605cw")
+    fake = sensors.GpuReading(70, 55.0, 9)
+    with mock.patch.object(sensors, "_nvidia", return_value=fake) as n:
+        s = sensors.Sensors().read()
+    assert n.call_args[0][0].bdf == "0000:01:00.0"
+    assert (s.gpu_temp, s.gpu_power_w, s.gpu_usage) == (70, 55.0, 9)
+
+
+def test_fan_pct_overridable():
+    assert sensors.Snapshot.pct(3400) == 50
+    assert sensors.Snapshot.pct(3000, 6000) == 50
+    assert sensors.Snapshot.pct(None) is None
+    sensors.set_fan_max_rpm(5000)
+    try:
+        assert sensors.Snapshot.pct(2500) == 50
+    finally:
+        sensors.set_fan_max_rpm(None)
+    assert sensors.FAN_MAX_RPM == 6800
+
+
+def test_nvml_selects_by_bus_id(model):
+    from ghelper_linux.backend import nvml
+    model("gu605cw")
+    calls = []
+
+    class Lib:
+        def __getattr__(self, name):
+            def f(*a):
+                calls.append((name, a))
+                return 0
+            return f
+
+    with mock.patch("ctypes.CDLL", return_value=Lib()):
+        nvml.Nvml()
+    names = [c[0] for c in calls]
+    assert "nvmlDeviceGetHandleByPciBusId_v2" in names and "nvmlDeviceGetHandleByIndex_v2" not in names
+    assert [c for c in calls if c[0] == "nvmlDeviceGetHandleByPciBusId_v2"][0][1][0].value == b"00000000:01:00.0"
+
+
+# ---------------------------------------------------------------- gfx
+def test_gfx_only_gfxerror_escapes():
+    d = mock.Mock()
+    for m in ("Supported", "Mode", "PendingMode", "PendingUserAction", "SetMode", "Version"):
+        getattr(d, m).side_effect = dbus.DBusException("boom")
+    with mock.patch.object(gfx, "_d", return_value=d):
+        for fn in (gfx.supported, gfx.mode, gfx.pending_mode, gfx.pending_action, lambda: gfx.set_mode("eco")):
+            with pytest.raises(gfx.GfxError):
+                fn()
+        ok, why = gfx.available()
+        assert not ok and "boom" in why
+    with pytest.raises(gfx.GfxError):
+        gfx.set_mode("bogus")
+
+
+def _fake_proc(root, pid, comm, targets):
+    d = root / "proc" / str(pid)
+    (d / "fd").mkdir(parents=True)
+    (d / "comm").write_text(comm + "\n")
+    for i, t in enumerate(targets):
+        os.symlink(t, d / "fd" / str(i))
+
+
+def test_gpu_processes_dri_render_node(model, tmp_path, monkeypatch):
+    # fake root = copy of nothing: reuse the fixture's PCI data via a second root is awkward, so build proc
+    # under the fixture-independent tmp root and point pci at the fixture through mocks.
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    node = pci.GPU("0000:03:00.0", pci.AMD, False, False, "active", "card0", "renderD129")
+    _fake_proc(tmp_path, 4001, "game", ["/dev/dri/renderD129"])
+    _fake_proc(tmp_path, 4002, "other", ["/dev/dri/renderD128"])
+    _fake_proc(tmp_path, 4003, "cuda-app", ["/dev/nvidia0"])
+    _fake_proc(tmp_path, 4004, "kwin_wayland", ["/dev/dri/renderD129"])
+    with mock.patch.object(pci, "dgpu", return_value=node):
+        got = dict(gfx.gpu_processes())
+    assert got == {4001: "game", 4003: "cuda-app"}
