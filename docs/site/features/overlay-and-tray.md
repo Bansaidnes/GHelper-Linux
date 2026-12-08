@@ -146,6 +146,8 @@ The **Serial** field is read from the DMI data, which only root can read on most
 
 ## App update check
 
-The version label at the bottom of the main window shows `Version: 0.2.1`. When a newer release exists on GitHub (`Bansaidnes/GHelper-Linux`), it changes to `Download Update: old → new` and the app asks once whether to open the releases page. If you answer No, the app skips that version.
+The version label at the bottom of the main window shows `Version: 0.2.1`. When a newer release exists on GitHub (`Bansaidnes/GHelper-Linux`), it changes to `Download Update: old → new` and the app asks once whether to update now. If you answer No, the app skips that version.
 
-The app asks GitHub at most every 12 hours, and only when the main window is shown. It never downloads or installs anything. Click the label to open the releases page. To turn the check off, set `skip_updates` to `1` in the config. See [Configuration](reference/config.md).
+Clicking the red label updates the app in place and restarts it, for a git checkout installed with `install.sh`. See [Updating](getting-started/install.md#updating) for what it does and when it refuses. A packaged install is updated with your package manager. While no update is waiting, clicking the label opens the releases page.
+
+The app asks GitHub at most every 12 hours, and only when the main window is shown. To turn the check off, set `skip_updates` to `1` in the config. See [Configuration](reference/config.md).

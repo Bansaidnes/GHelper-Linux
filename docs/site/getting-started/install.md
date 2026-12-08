@@ -83,7 +83,9 @@ cd GHelper-Linux
 bash install.sh
 ```
 
-The script asks for `sudo` once, for the system files. Run it again at any time to update. To remove everything, see [Uninstall](getting-started/uninstall.md).
+The script asks for `sudo` once, for the system files. To remove everything, see [Uninstall](getting-started/uninstall.md).
+
+To update, click the red **Download Update** label in the app when a new release is out (see [Updating](#updating)), or run `git pull` and `bash install.sh` again yourself.
 
 > [!NOTE]
 > `install.sh` keeps using the checkout. The launcher it writes points at the folder you ran the script from, so do not move or delete that folder after installing.
@@ -114,6 +116,29 @@ Files outside your home directory, installed with `sudo`:
 | `/etc/systemd/system/ghelper-linux-gpu.service` | Enabled system unit. It restores saved NVIDIA clock offsets and limits at boot and after suspend or hibernate. It does nothing without an NVIDIA GPU. |
 
 The script then reloads systemd and udev. If you installed the udev rules for the first time, log out and in so the new device access applies.
+
+### Partial runs
+
+| Command | What it does |
+|---|---|
+| `bash install.sh --user` | Only the files in your home directory. Needs no root. |
+| `bash install.sh --system` | Only the system files. Run it with `sudo`, or as root (the in-app updater runs it through `pkexec`). |
+
+## Updating
+
+When a newer release is on GitHub, the version label at the bottom of the main window turns red and reads **Download Update**. Click it (or answer Yes when the app asks) and the app:
+
+1. Fetches the release from GitHub with `git` and fast-forwards your checkout to its tag. It never merges, rebases or throws away anything.
+2. Runs `install.sh --user` to refresh the launcher, menu entry and idle helper.
+3. Runs `install.sh --system` through `pkexec` only if the release changed the root helper, the polkit policy, the udev rules or the GPU unit. You see the polkit password dialog then, and not otherwise.
+4. Restarts itself.
+
+The app refuses to update, and offers the releases page instead, when:
+
+- the checkout has changes that are not committed, or
+- the checkout has commits that are not in the release (for example your own branch). Update it with `git` yourself.
+
+If you installed the Arch package, update it with your package manager instead. The app tells you so.
 
 ## Arch package
 

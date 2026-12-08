@@ -7,6 +7,11 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+### Added
+
+- In-app update. Clicking **Download Update** fetches the release with `git`, refreshes the user files, reinstalls the system files through `pkexec` only when the release changed them, and restarts the app. It works for git checkouts installed with `install.sh`; packaged installs are told to use their package manager. See [Updating](getting-started/install.md#updating).
+- `install.sh --user` and `install.sh --system` run only one half of the install.
+
 ### Fixed
 
 - The main window no longer opens squashed the first time after boot. Its height now follows the panels it shows, so a panel that appears later (the Screen panel once the desktop reports its displays) makes the window taller instead of squeezing the others.
