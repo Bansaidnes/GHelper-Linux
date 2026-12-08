@@ -2,6 +2,8 @@
 # Install G-Helper Linux for this user, plus the few system files that need root (asks for sudo once).
 #   bash install.sh            install / update
 #   bash install.sh --uninstall
+#   bash install.sh --user     only the user files (no root): launcher, desktop entries, idle helper, shortcuts
+#   bash install.sh --system   only the root files (run as root, e.g. through pkexec by the in-app updater)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BIN="$HOME/.local/bin/ghelper-linux"
@@ -15,6 +17,9 @@ UNIT=/etc/systemd/system/ghelper-linux-gpu.service
 CHARGE_UNIT="$HOME/.config/systemd/user/ghelper-linux-charge.service"
 
 have() { command -v "$1" >/dev/null 2>&1; }
+MODE=all
+case "${1:-}" in --user) MODE=user ;; --system) MODE=system ;; esac
+SUDO=sudo; [[ $EUID -eq 0 ]] && SUDO=""
 
 # Package names for the python dependencies, by package manager (hints only: nothing is installed for you).
 dep_hints() {
@@ -55,6 +60,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   exit 0
 fi
 
+if [[ $MODE != system ]]; then
 python3 -c 'import PySide6.QtWidgets, PySide6.QtNetwork, dbus' 2>/dev/null || {
   echo "Missing Python dependencies (PySide6 and dbus-python):"; dep_hints; exit 1; }
 for opt in numpy evdev; do
@@ -113,17 +119,22 @@ have update-desktop-database && update-desktop-database "$APPS" 2>/dev/null || t
 have kbuildsycoca6 && { kbuildsycoca6 >/dev/null 2>&1 || true; }
 PYTHONPATH="$ROOT" python3 -m ghelper_linux.shortcuts || true   # live, no re-login needed
 
+fi
+
+if [[ $MODE != user ]]; then
 echo "== system files (sudo)"
-sudo install -Dm755 "$ROOT/helper/ghelper-linux-helper" "$HELPER"
-sudo install -Dm644 "$ROOT/helper/org.ghelperlinux.helper.policy" "$POLICY"
-sudo install -Dm644 "$ROOT/packaging/70-ghelper-linux-hotkeys.rules" "$UDEV"
-sudo install -Dm644 "$ROOT/packaging/70-ghelper-linux-hid.rules" "$UDEV_HID"
-sudo install -Dm644 "$ROOT/packaging/ghelper-linux-gpu.service" "$UNIT"
-sudo systemctl daemon-reload
-sudo systemctl enable ghelper-linux-gpu.service
-sudo udevadm control --reload
-sudo udevadm trigger --action=change --subsystem-match=input
-sudo udevadm trigger --action=change --subsystem-match=hidraw
+$SUDO install -Dm755 "$ROOT/helper/ghelper-linux-helper" "$HELPER"
+$SUDO install -Dm644 "$ROOT/helper/org.ghelperlinux.helper.policy" "$POLICY"
+$SUDO install -Dm644 "$ROOT/packaging/70-ghelper-linux-hotkeys.rules" "$UDEV"
+$SUDO install -Dm644 "$ROOT/packaging/70-ghelper-linux-hid.rules" "$UDEV_HID"
+$SUDO install -Dm644 "$ROOT/packaging/ghelper-linux-gpu.service" "$UNIT"
+$SUDO systemctl daemon-reload
+$SUDO systemctl enable ghelper-linux-gpu.service
+$SUDO udevadm control --reload
+$SUDO udevadm trigger --action=change --subsystem-match=input
+$SUDO udevadm trigger --action=change --subsystem-match=hidraw
+fi
+[[ $MODE != all ]] && exit 0
 echo
 echo "Installed. Start it from the app menu (G-Helper Linux) or: ghelper-linux"
 echo "Shortcuts: Ctrl+Shift+F12 open, Ctrl+Shift+F5 / Fn+F5 performance mode, M4 (ROG key) open."

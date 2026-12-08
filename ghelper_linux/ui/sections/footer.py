@@ -1,14 +1,19 @@
 """panelVersion + panelFooter: version label (opens the releases page; turns red with "Download Update" when a newer
-release exists), Updates and Quit buttons. Settings.SetVersionLabel / LabelVersion_Click / AutoUpdateControl."""
+release exists, and then updates the app in place: services/self_update), Updates and Quit buttons.
+Settings.SetVersionLabel / LabelVersion_Click / AutoUpdateControl."""
 from __future__ import annotations
 
 import logging
+import os
+import subprocess
+import threading
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QProcess, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMessageBox, QWidget
 
 from ... import __version__
+from ...services import self_update
 from ...services.update_check import RELEASES_URL, UpdateChecker, label
 from ..theme import COLOR_TURBO, RButton, px
 from .base import Section
@@ -17,6 +22,8 @@ log = logging.getLogger("ghelper")
 
 
 class FooterSection(Section):
+    update_done = Signal(object, object)          # (UpdateResult or None, error text or None), from the worker
+
     def __init__(self, win):
         super().__init__(win)
         v = QWidget()                                              # panelVersion: MinimumSize 50, Padding(20, 5, 24, 5)
@@ -26,7 +33,7 @@ class FooterSection(Section):
         self.lab_version = QLabel(label(__version__, None))
         self.lab_version.setObjectName("version")
         self.lab_version.setCursor(Qt.PointingHandCursor)
-        self.lab_version.mousePressEvent = lambda _e: self.open_releases()
+        self.lab_version.mousePressEvent = lambda _e: self.version_clicked()
         row.addWidget(self.lab_version)
         row.addStretch(1)
         self.lay.addWidget(v)
@@ -54,6 +61,9 @@ class FooterSection(Section):
         self.checker = UpdateChecker(self.ctl.cfg, self.ctl.save)
         self.checker.result.connect(self.on_result)
         self.asked = False
+        self.latest = None
+        self.updating = False
+        self.update_done.connect(self._update_finished)
         self.on_result(self.checker.latest)
 
     # upstream checks when the Settings window becomes visible (CheckForUpdates, every 12 h)
@@ -62,18 +72,96 @@ class FooterSection(Section):
         super().showEvent(e)
 
     def on_result(self, latest):
+        if self.updating:
+            return
+        self.latest = latest
         self.lab_version.setText(label(__version__, latest["tag"] if latest else None))
         self.lab_version.setStyleSheet(f"color: {COLOR_TURBO};" if latest else "")
         self.update_url = latest["url"] if latest else RELEASES_URL
         if latest and not self.asked and self.ctl.cfg.get("skip_version") != latest["tag"] and self.win.isVisible():
             self.asked = True                      # AutoUpdateControl: ask once; "No" skips this version
-            ans = QMessageBox.question(self.win, "Update", f"Download Update: G-Helper Linux {latest['tag']}?\n"
-                                       "This opens the releases page; nothing is downloaded automatically.")
+            ans = QMessageBox.question(self.win, "Update", f"G-Helper Linux {latest['tag']} is available "
+                                       f"(you have {__version__}). Update now?")
             if ans == QMessageBox.Yes:
-                self.open_releases()
+                self.start_update(latest, confirmed=True)
             else:
                 self.ctl.cfg["skip_version"] = latest["tag"]
                 self.ctl.save()
 
+    def version_clicked(self):
+        """LabelVersion_Click: with a newer release, update; otherwise open the releases page."""
+        if self.latest and not self.updating:
+            self.start_update(self.latest)
+        elif not self.updating:
+            self.open_releases()
+
     def open_releases(self):
         QDesktopServices.openUrl(QUrl(self.update_url))        # LoadReleases
+
+    # ---------------------------------------------------------------- in-place update (AutoUpdate)
+    def start_update(self, latest: dict, confirmed: bool = False):
+        tag = latest["tag"]
+        st = self_update.status()
+        if st.kind == "package":
+            QMessageBox.information(self.win, "Update", f"G-Helper Linux {tag} is available.\n\nThis copy was "
+                                    "installed from a package, so update it with your package manager.")
+            return
+        if st.kind != "git" or st.reason:
+            why = f"It can't update itself here: {st.reason}.\n\n" if st.reason else ""
+            if QMessageBox.question(self.win, "Update", f"{why}Open the releases page for {tag}?") == QMessageBox.Yes:
+                self.open_releases()
+            return
+        if not confirmed and QMessageBox.question(
+                self.win, "Update", f"Update G-Helper Linux from {__version__} to {tag}?\n\nThe app gets the release "
+                "from GitHub, then restarts. If the release changes the system files, you are asked for your "
+                "password.") != QMessageBox.Yes:
+            return
+        self.updating = True
+        self.update_root = st.root
+        self.lab_version.setText(f"Updating to {tag}...")
+        threading.Thread(target=self._update_worker, args=(st.root, tag), daemon=True).start()
+
+    def _update_worker(self, root, tag):
+        try:
+            res = self_update.update_git(root, tag)
+            if res.updated:
+                r = subprocess.run(self_update.user_install_cmd(root), capture_output=True, text=True, timeout=300)
+                if r.returncode:
+                    log.warning("install.sh --user: %s", (r.stderr or r.stdout).strip()[-500:])
+            self.update_done.emit(res, None)
+        except self_update.UpdateError as e:
+            self.update_done.emit(None, str(e))
+        except Exception as e:  # noqa: BLE001
+            log.exception("update")
+            self.update_done.emit(None, str(e))
+
+    def _update_finished(self, res, err):
+        if err:
+            self.updating = False
+            self.on_result(self.latest)
+            if QMessageBox.warning(self.win, "Update", f"The update failed:\n{err}\n\nOpen the releases page?",
+                                   QMessageBox.Yes | QMessageBox.No) == QMessageBox.Yes:
+                self.open_releases()
+            return
+        if res.needs_system:
+            self.lab_version.setText("Waiting for password...")
+            proc = QProcess(self)
+            proc.finished.connect(lambda code, _s, p=proc: self._system_done(code, p))
+            cmd = self_update.system_install_cmd(self.update_root)
+            proc.start(cmd[0], cmd[1:])
+            return
+        self._restart()
+
+    def _system_done(self, code, proc):
+        if code:
+            err = bytes(proc.readAllStandardError()).decode(errors="replace").strip()
+            QMessageBox.warning(self.win, "Update", "The app is updated, but the system files were not installed"
+                                + (f":\n{err[-400:]}" if err else ".") + "\n\nRun `bash install.sh --system` in "
+                                f"{self.update_root} to finish.")
+        self._restart()
+
+    def _restart(self):
+        self.lab_version.setText("Restarting...")
+        cmd = self_update.restart_cmd(os.getpid())
+        QProcess.startDetached(cmd[0], cmd[1:])
+        self.win.quit_app()
