@@ -62,6 +62,16 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING, format="%(name)s: %(message)s")
 
     ops = ops_of(a)
+    bad = next((v for k, v in ops if k == "mode" and v not in ("next", "prev")), None)
+    if bad is not None:
+        from . import config
+        from .backend import power
+        cfg = config.load()
+        if not power.exists(cfg, bad):
+            print(f"ghelper-linux: unknown mode {bad!r} (silent, balanced, turbo, next, prev"
+                  + "".join(f", {m}" for m in cfg.get("modes", {}) if power.exists(cfg, m)
+                            and m not in power.BASES) + ")", file=sys.stderr)
+            return 2
     if ops:
         import json
         from PySide6.QtCore import QCoreApplication

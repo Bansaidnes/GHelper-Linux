@@ -69,6 +69,9 @@ def camera_attr() -> str | None:
     return p if sysfs.exists(p) else None
 
 
+CAMERA_STATE = "/run/ghelper-linux-cameras"      # written by helper/ghelper-linux-helper
+
+
 def uvc_cameras() -> list[str]:
     """USB video-class camera devices (sysfs dir names under /sys/bus/usb/devices) on the internal bus."""
     out = []
@@ -78,6 +81,10 @@ def uvc_cameras() -> list[str]:
             if sysfs.read(intf) == "0e":
                 out.append(os.path.basename(base))
                 break
+    # a de-authorised camera has no interfaces left: the root helper keeps a list of the ones it switched off
+    for name in (sysfs.read(CAMERA_STATE, "") or "").split():
+        if sysfs.exists(f"/sys/bus/usb/devices/{name}/authorized"):
+            out.append(name)
     return sorted(set(out))
 
 

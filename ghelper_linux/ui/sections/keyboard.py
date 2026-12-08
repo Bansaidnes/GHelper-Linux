@@ -2,11 +2,41 @@
 Aura mode, colour 1/2 (per-key editor in Custom mode), the Extra window, and the Z13 rear light."""
 from __future__ import annotations
 
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath
+
 from ...backend import aura_proto as P
+from ...backend import toggles
 from ...backend.aura import lighting
 from ..aura_widgets import DualColorButton, pick_color
-from ..theme import RButton, combo, px, tip, title_row
+from ..theme import COLOR_ECO, COLOR_STANDARD, RButton, combo, px, small_font, tip, title_row
 from .base import Section, cell, panel, table
+
+
+class TitleToggle(RButton):
+    """buttonFnLock / buttonOverlay: small borderless title-row buttons that fill with a colour when on
+    (VisualiseFnLock: colorStandard, VisualiseOverlay: colorEco)."""
+
+    def __init__(self, text, on_color):
+        super().__init__(text, secondary=True, radius=2, borderless=True)
+        self.on_color, self.on = on_color, False
+        self.setFont(small_font())
+        self.setFixedHeight(px(40))
+
+    def set_on(self, on: bool):
+        self.on = bool(on)
+        self.update()
+
+    def paintEvent(self, e):
+        if not self.on:
+            return super().paintEvent(e)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()), 2, 2)
+        p.fillPath(path, QColor(self.on_color))
+        p.setPen(QColor("#ffffff"))
+        p.drawText(QRectF(self.rect()), Qt.AlignCenter, self.text())
 
 
 class KeyboardSection(Section):
@@ -16,6 +46,19 @@ class KeyboardSection(Section):
         self.keys_window = None
         w, lay = panel(px(20), px(20), px(20), 0)                  # Padding(20, 20, 20, 0)
         hdr, _ = title_row("icons8-keyboard-32.png", "Laptop Keyboard")
+        # buttonOverlay + buttonFnLock at the right of the title, each half the Extra button wide (AlignFnLock)
+        self.btn_overlay = TitleToggle("Overlay", COLOR_ECO)
+        self.btn_overlay.clicked.connect(self.toggle_overlay)
+        self.btn_overlay.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.btn_overlay.customContextMenuRequested.connect(lambda _p: getattr(win, "open_overlay_config", lambda: None)())
+        self.btn_fnlock = TitleToggle("FN-Lock", COLOR_STANDARD)
+        self.btn_fnlock.clicked.connect(self.toggle_fnlock)
+        self.has_fnlock = toggles.fnlock_supported()
+        self.btn_fnlock.setVisible(self.has_fnlock)
+        for b in (self.btn_overlay, self.btn_fnlock):
+            b.setFixedWidth(px(124))
+            hdr.layout().addWidget(b, 0, Qt.AlignTop)
+        hdr.layout().setSpacing(px(8))
         lay.addWidget(hdr)
         g = table(3, spacing=0)
         self.combo = combo()
@@ -70,8 +113,34 @@ class KeyboardSection(Section):
             self.rear = rw
             self.combo_rear.currentIndexChanged.connect(self.set_rear_mode)
 
+    # ------------------------------------------------------------------ Overlay / FN-Lock
+    def toggle_overlay(self):
+        try:
+            self.win.toggle_overlay()
+        except Exception as e:  # noqa: BLE001
+            self.win.err("Overlay", e)
+        self.visualise_toggles()
+
+    def toggle_fnlock(self):
+        try:
+            on = not toggles.fnlock_get(self.ctl.model.is_inverted_fn_lock)
+            toggles.fnlock_set(on, self.ctl.model.is_inverted_fn_lock)
+        except Exception as e:  # noqa: BLE001
+            self.win.err("Fn-Lock", e)
+        self.visualise_toggles()
+
+    def visualise_toggles(self):
+        try:
+            from ...overlay import controller
+            self.btn_overlay.set_on(controller(self.ctl).enabled)
+        except Exception:  # noqa: BLE001
+            self.btn_overlay.set_on(bool(self.ctl.cfg.get("overlay")))
+        if self.has_fnlock:
+            self.btn_fnlock.set_on(bool(toggles.fnlock_get(self.ctl.model.is_inverted_fn_lock)))
+
     # ------------------------------------------------------------------ visualise
     def refresh(self):
+        self.visualise_toggles()
         if not self.combo.isVisible():
             return
         mode = self.lt.mode()

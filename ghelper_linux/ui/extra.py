@@ -98,6 +98,7 @@ class ExtraWindow(QWidget):
             check("Fn-Lock (F-keys first)", ctl.cfg.get("fn_lock"), self.set_fnlock)
         if screenpad.MINI_LED.available():
             self.miniled_combo()
+        self.optimal_combo()
         root.addLayout(lay)
         root.addStretch(1)
 
@@ -197,6 +198,34 @@ class ExtraWindow(QWidget):
         self._hw(screenpad.APU_MEM, int(self.apu.currentData()))
         QMessageBox.information(self, "Memory assigned to iGPU",
                                 "Restart the computer for the new iGPU memory size to take effect.")
+
+    def optimal_combo(self):
+        """panelOptimalBrightness: Off / On always / On battery (ScreenControl.SetOptimalBrightness)."""
+        from ..backend import display
+        cur = display.optimal_brightness()
+        if cur is None:
+            return
+        row = QHBoxLayout()
+        row.setContentsMargins(px(5), px(3), 0, px(3))
+        row.addWidget(QLabel("Optimal display brightness"))
+        row.addStretch(1)
+        c = combo(px(40))
+        c.setFixedWidth(px(309))
+        for i, name in enumerate(("Off", "On always", "On battery")):
+            c.addItem(name, i)
+        saved = self.ctl.cfg.get("optimal_brightness", cur)
+        c.setCurrentIndex(saved if saved in (0, 1, 2) else 0)
+
+        def changed(_i):
+            v = int(c.currentData())
+            self.ctl.cfg["optimal_brightness"] = v
+            self.ctl.save()
+            from ..events import events
+            self._run("Optimal brightness",
+                      lambda: display.set_optimal_brightness(v, bool(events().on_battery), self.ctl.armoury))
+        c.currentIndexChanged.connect(changed)
+        row.addWidget(c)
+        self.lay.addLayout(row)
 
     def miniled_combo(self):
         opts = screenpad.MINI_LED.options()

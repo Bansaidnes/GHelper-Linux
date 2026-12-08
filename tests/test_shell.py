@@ -539,3 +539,11 @@ def test_tray_app_builds_and_toggles():
     assert out[0].endswith("'Open G-Helper', 'Quit']")
     assert "Balanced" in out[1] and "Standard" in out[1]
     assert out[3:6] == ["True", "False", "True"]
+
+
+def test_cli_rejects_unknown_mode(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from ghelper_linux import __main__ as m
+    monkeypatch.setattr("ghelper_linux.app.send_to_running", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("sent")))
+    assert m.main(["--mode", "bogus"]) == 2
+    assert "unknown mode" in capsys.readouterr().err

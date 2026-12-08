@@ -135,3 +135,18 @@ class HardwareTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_switched_off_camera_still_found(tmp_path, monkeypatch):
+    from ghelper_linux import sysfs
+    from ghelper_linux.backend import toggles
+    cam = tmp_path / "sys/bus/usb/devices/3-5"
+    cam.mkdir(parents=True)
+    (cam / "product").write_text("USB2.0 FHD UVC WebCam\n")
+    (cam / "authorized").write_text("0\n")                       # interfaces are gone while de-authorised
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run/ghelper-linux-cameras").write_text("3-5")
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(toggles, "camera_attr", lambda: None)
+    assert toggles.uvc_cameras() == ["3-5"]
+    assert toggles.camera_enabled() is False
