@@ -1,4 +1,5 @@
 """One import per service module (each module calls services.register on import)."""
 from . import lighting  # noqa: F401
 from . import matrix  # noqa: F401 - AniMe Matrix / Slash control
+from . import input  # noqa: F401 - tablet-mode switch
 from . import ally  # noqa: F401 - ROG Ally controller

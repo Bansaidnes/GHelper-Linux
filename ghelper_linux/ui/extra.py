@@ -1,20 +1,37 @@
 """Extra window, laid out like G-Helper's Extra form (app/Extra.Designer.cs): Bindings, Backlight, Other.
-Only controls with a working Linux backend on this laptop are shown."""
+Only controls with a working Linux backend on this laptop are shown (never greyed out)."""
 from __future__ import annotations
 
 import logging
+import webbrowser
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QGridLayout, QLabel, QMessageBox, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+                               QVBoxLayout, QWidget)
 
 from .. import hotkeys, kwin
-from ..backend import display
+from ..backend import display, screenpad, toggles
 from .extra_backlight import BacklightPanel
-from .theme import HeaderBar, combo, px
+from .theme import (BORDER_MAIN, BUTTON_MAIN, GRAY_TEXT, HeaderBar, Picture, RButton, combo, px)
 
 log = logging.getLogger("ghelper")
-BINDINGS = [("m4", "M4/ROG:"), ("fn_f4", "FN+F4:")]
+HELP_URL = "https://github.com/seerge/g-helper/wiki/Power-user-settings#custom-hotkey-actions"
+
+
+class _Help(QLabel):
+    """pictureHelp: a clickable help glyph at the right of the Bindings header."""
+
+    def __init__(self):
+        super().__init__("?")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAlignment(Qt.AlignCenter)
+        self.setFixedSize(px(32), px(32))
+        self.setStyleSheet(f"border: 1px solid {GRAY_TEXT}; border-radius: {px(16)}px; color: {GRAY_TEXT};"
+                           " font-weight: bold;")
+        self.setToolTip("Custom hotkey actions")
+
+    def mousePressEvent(self, _e):
+        webbrowser.open(HELP_URL)
 
 
 class ExtraWindow(QWidget):
@@ -27,29 +44,11 @@ class ExtraWindow(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(px(15), px(15), px(15), px(15))
         root.setSpacing(0)
+        self.combos: dict[str, tuple] = {}
 
         # ---------------- Bindings
         if hotkeys.available()[0]:
-            root.addWidget(HeaderBar("icons8-keyboard-32.png", "Bindings"))
-            g = QGridLayout()                       # tableBindings: Padding(16, 11, 0, 11)
-            g.setContentsMargins(px(16), px(11), px(11), px(11) + px(5))
-            g.setHorizontalSpacing(0)
-            g.setVerticalSpacing(px(6))
-            g.setColumnMinimumWidth(0, px(189))
-            bindings = {**hotkeys.DEFAULT_BINDINGS, **ctl.cfg.get("bindings", {})}
-            for r, (key, label) in enumerate(BINDINGS):
-                c = combo()
-                c.setFixedWidth(px(358))
-                for k, text in hotkeys.ACTIONS.items():
-                    c.addItem(text, k)
-                c.setCurrentIndex(max(0, c.findData(bindings.get(key, "none"))))
-                c.currentIndexChanged.connect(lambda _i, key=key, c=c: self.set_binding(key, c.currentData()))
-                lab = QLabel(label)
-                lab.setContentsMargins(px(5), 0, 0, 0)
-                g.addWidget(lab, r, 0)
-                g.addWidget(c, r, 1)
-            g.setColumnStretch(2, 1)
-            root.addLayout(g)
+            self.build_bindings(root)
 
         # ---------------- Backlight (ui/extra_backlight.py)
         self.backlight = BacklightPanel(ctl, self._run)
@@ -57,9 +56,11 @@ class ExtraWindow(QWidget):
 
         # ---------------- Other
         root.addWidget(HeaderBar("icons8-settings-32.png", "Other"))
+        self.apu_panel(root)
         lay = QVBoxLayout()                         # panelSettings: Padding(21, 5, 11, 5)
         lay.setContentsMargins(px(21), px(5), px(11), px(5))
         lay.setSpacing(0)
+        self.lay = lay
 
         def check(text, checked, slot, tip=None):
             c = QCheckBox(text)
@@ -71,22 +72,147 @@ class ExtraWindow(QWidget):
             lay.addWidget(c)
             return c
 
+        # panelSettings controls, top to bottom as Extra.Designer docks them
         check("Stop all apps using GPU when switching to Eco", ctl.cfg.get("gpu_stop_apps"),
               lambda v: self.set_cfg("gpu_stop_apps", v),
               "Without asking, close your apps that hold the NVIDIA GPU so Eco can switch")
         check("Keep GPU disabled on USB-C charger in Optimized mode", ctl.cfg.get("gpu_usbc_eco"),
               lambda v: self.set_cfg("gpu_usbc_eco", v),
               "Optimized treats a USB-C charger like battery and keeps the GPU off")
-        if ctl.armoury.has("boot_sound"):
-            check("Boot Sound", ctl.armoury.get("boot_sound").value, lambda v: self._armoury("boot_sound", int(v)))
+        if screenpad.BOOT_SOUND.available():
+            check("Boot Sound", screenpad.BOOT_SOUND.get(), lambda v: self._hw(screenpad.BOOT_SOUND, int(v)))
         if ctl.armoury.has("panel_overdrive"):
             check("Disable screen overdrive", ctl.cfg.get("no_overdrive"), self.set_no_overdrive)
         check("Keep app window always on top", ctl.cfg.get("topmost"), self.set_topmost)
         check("Auto Toggle Clamshell Mode", display.clamshell(),
               lambda v: self._run("Clamshell mode", lambda: display.set_clamshell(v)),
               "Closing the lid doesn't sleep while an external monitor is connected")
+        # Linux additions for switches the Windows form reaches through ACPI
+        if screenpad.MCU_POWERSAVE.available():
+            check("MCU power saving", screenpad.MCU_POWERSAVE.get(), lambda v: self._hw(screenpad.MCU_POWERSAVE, int(v)),
+                  "Lower the power of the keyboard / peripheral MCU on battery (asus-armoury mcu_powersave)")
+        if screenpad.XG_MOBILE.available():
+            check("XG Mobile", screenpad.XG_MOBILE.get(), lambda v: self._hw(screenpad.XG_MOBILE, int(v)),
+                  "Enable the XG Mobile eGPU connector (asus-armoury egpu_enable)")
+        if toggles.fnlock_supported():
+            check("Fn-Lock (F-keys first)", ctl.cfg.get("fn_lock"), self.set_fnlock)
+        if screenpad.MINI_LED.available():
+            self.miniled_combo()
         root.addLayout(lay)
         root.addStretch(1)
+
+    # ------------------------------------------------------------ Bindings (tableBindings, 20/40/40 %)
+    def build_bindings(self, root):
+        ctl = self.ctl
+        reset = RButton("Reset", secondary=True, height=px(41))
+        reset.setFixedWidth(px(150))
+        reset.clicked.connect(self.reset_bindings)
+        right = QWidget()
+        rl = QHBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(px(10))
+        rl.addWidget(reset)
+        rl.addWidget(_Help())
+        root.addWidget(HeaderBar("icons8-keyboard-32.png", "Bindings", right))
+        g = QGridLayout()                           # tableBindings: Padding(16, 11, 0, 11)
+        g.setContentsMargins(px(16), px(11), px(11), px(11) + px(5))
+        g.setHorizontalSpacing(0)
+        g.setVerticalSpacing(px(6))
+        g.setColumnMinimumWidth(0, px(189))
+        for r, (key, label) in enumerate(hotkeys.rows(ctl.model)):
+            skey = hotkeys.storage_key(key, ctl.model)
+            c = combo(px(40))
+            c.setFixedWidth(px(358))
+            c.setAccessibleName(f"{label.rstrip(':')} Action")
+            for aid, text in hotkeys.combo_actions(key, ctl.model):
+                c.addItem(text, aid)
+            cur = ctl.cfg.get("bindings", {}).get(skey, "")
+            base, _, custom = cur.partition(":")
+            base = hotkeys.normalize(base)
+            idx = c.findData(base if base in dict(hotkeys.combo_actions(key, ctl.model)) else "")
+            c.setCurrentIndex(max(0, idx))
+            t = QLineEdit(custom)
+            t.setPlaceholderText("action")
+            t.setFixedHeight(px(39))
+            t.setFixedWidth(px(360))
+            t.setStyleSheet(f"QLineEdit {{ background: {BUTTON_MAIN}; border: 1px solid {BORDER_MAIN};"
+                            " border-radius: 3px; padding: 0 4px; }")
+            lab = QLabel(label)
+            lab.setContentsMargins(px(5), 0, 0, 0)
+            g.addWidget(lab, r, 0)
+            g.addWidget(c, r, 1, Qt.AlignLeft)
+            g.addWidget(t, r, 2, Qt.AlignLeft)
+            self.combos[skey] = (c, t)
+            c.currentIndexChanged.connect(lambda _i, skey=skey: self.set_binding(skey))
+            t.textChanged.connect(lambda _s, skey=skey: self.set_binding(skey))
+        g.setColumnStretch(3, 1)
+        root.addLayout(g)
+
+    def set_binding(self, key):
+        c, t = self.combos[key]
+        hotkeys.set_binding(self.ctl.cfg, key, c.currentData(), t.text())
+        self.ctl.save()
+
+    def reset_bindings(self):
+        """ButtonResetBindings_Click"""
+        for c, t in self.combos.values():
+            c.blockSignals(True)
+            c.setCurrentIndex(0)
+            c.blockSignals(False)
+            t.blockSignals(True)
+            t.clear()
+            t.blockSignals(False)
+        hotkeys.reset(self.ctl.cfg)
+        self.ctl.save()
+
+    # ------------------------------------------------------------ Other
+    def apu_panel(self, root):
+        """panelAPU: 'Memory assigned to iGPU' (asus-armoury apu_mem), restart needed."""
+        if not screenpad.APU_MEM.available():
+            return
+        opts = screenpad.APU_MEM.options()
+        if not opts:
+            return
+        row = QHBoxLayout()
+        row.setContentsMargins(px(21), px(5), px(11), 0)
+        row.setSpacing(px(11))
+        row.addWidget(Picture("icons8-video-48.png"), 0, Qt.AlignVCenter)
+        lab = QLabel("Memory assigned to iGPU")
+        lab.setObjectName("title")
+        row.addWidget(lab)
+        row.addStretch(1)
+        self.apu = combo(px(40))
+        self.apu.setFixedWidth(px(309))
+        for o, text in zip(opts, screenpad.apu_labels(opts), strict=False):
+            self.apu.addItem(text, o)
+        self.apu.setCurrentIndex(max(0, self.apu.findData(screenpad.APU_MEM.get())))
+        self.apu.currentIndexChanged.connect(self.set_apu)
+        row.addWidget(self.apu)
+        w = QWidget()
+        w.setLayout(row)
+        w.setFixedHeight(px(57))
+        root.addWidget(w)
+
+    def set_apu(self, _i):
+        self._hw(screenpad.APU_MEM, int(self.apu.currentData()))
+        QMessageBox.information(self, "Memory assigned to iGPU",
+                                "Restart the computer for the new iGPU memory size to take effect.")
+
+    def miniled_combo(self):
+        opts = screenpad.MINI_LED.options()
+        names = {0: "Multi Zone", 1: "One Zone"} if 2 not in opts else {1: "One Zone", 2: "Multi Zone", 0: "Multi Zone Strong"}
+        row = QHBoxLayout()
+        row.setContentsMargins(px(5), px(3), 0, px(3))
+        row.addWidget(QLabel("MiniLED"))
+        row.addStretch(1)
+        c = combo(px(40))
+        c.setFixedWidth(px(309))
+        for v in opts:
+            c.addItem(names.get(v, str(v)), v)
+        c.setCurrentIndex(max(0, c.findData(screenpad.MINI_LED.get())))
+        c.currentIndexChanged.connect(lambda _i: self._hw(screenpad.MINI_LED, int(c.currentData())))
+        row.addWidget(c)
+        self.lay.addLayout(row)
 
     def _err(self, what, e):
         log.warning("%s: %s", what, e)
@@ -98,26 +224,24 @@ class ExtraWindow(QWidget):
         except Exception as e:
             self._err(what, e)
 
-    def _armoury(self, key, v):
-        self._run(key, lambda: self.ctl.armoury.set(key, v))
+    def _hw(self, attr, v):
+        self._run(attr.key, lambda: attr.set(v, self.ctl.armoury))
 
     def set_cfg(self, key, v):
         self.ctl.cfg[key] = bool(v)
         self.ctl.save()
 
-    def set_binding(self, key, action):
-        self.ctl.cfg.setdefault("bindings", {})[key] = action
-        self.ctl.save()
-
-
-
-
+    def set_fnlock(self, v):
+        def go():
+            toggles.fnlock_set(bool(v), self.ctl.model.is_inverted_fn_lock)
+            self.set_cfg("fn_lock", v)
+        self._run("Fn-Lock", go)
 
     def set_no_overdrive(self, v):
         self.ctl.cfg["no_overdrive"] = bool(v)
         self.ctl.save()
         if v:
-            self._armoury("panel_overdrive", 0)
+            self._run("panel_overdrive", lambda: self.ctl.armoury.set("panel_overdrive", 0))
 
     def set_topmost(self, v):
         self.ctl.cfg["topmost"] = bool(v)
