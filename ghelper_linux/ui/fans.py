@@ -6,18 +6,18 @@ import logging
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
-                               QPushButton, QSlider, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QStackedWidget,
+                               QVBoxLayout, QWidget)
 
 from .. import config
 from ..backend import asusd, nvgpu
 from ..controller import CPU_LIMITS
 from . import theme
-from .theme import tip, title_row, unavailable
+from .theme import RButton, TrackBar, apply_check, combo, fans_title, px, tip, unavailable
 
 log = logging.getLogger("ghelper")
 MODES = ["silent", "balanced", "turbo"]
-TMIN, TMAX = 0, 110  # chart temperature axis (asusd curves start at 0 °C)
+TMIN, TMAX = 20, 110  # Fans.cs tempMin / tempMax
 
 
 class FanChart(QWidget):
@@ -39,10 +39,12 @@ class FanChart(QWidget):
         self.update()
 
     def _area(self) -> QRectF:
-        return QRectF(36, 22, self.width() - 48, self.height() - 46)
+        # MS Chart inner plot area: title on top, Y labels left, X labels below
+        return QRectF(40, 26, self.width() - 52, self.height() - 26 - 22)
 
     def _xy(self, t, p) -> QPointF:
         a = self._area()
+        t = min(TMAX, max(TMIN, t))
         return QPointF(a.left() + (t - TMIN) / (TMAX - TMIN) * a.width(), a.bottom() - p / 100 * a.height())
 
     def _tp(self, pos) -> tuple[int, int]:
@@ -56,34 +58,49 @@ class FanChart(QWidget):
         q.setRenderHint(QPainter.Antialiasing)
         q.fillRect(self.rect(), QColor(theme.CHART_MAIN))
         a = self._area()
-        q.setPen(QPen(QColor(theme.CHART_GRID), 1))
-        f = QFont()
-        f.setPointSize(7)
-        q.setFont(f)
+        axis = QFont("Arial")
+        axis.setPixelSize(10)            # Arial 7 pt
+        q.setFont(axis)
+        grid = QPen(QColor(theme.CHART_GRID), 1)
+        fore = QColor(theme.FORE_MAIN)
         for t in range(TMIN, TMAX + 1, 10):
             x = self._xy(t, 0).x()
+            q.setPen(grid)
             q.drawLine(QPointF(x, a.top()), QPointF(x, a.bottom()))
-            q.drawText(QPointF(x - 8, a.bottom() + 14), f"{t}°")
-        for p in range(0, 101, 20):
+            q.setPen(fore)
+            q.drawLine(QPointF(x, a.bottom()), QPointF(x, a.bottom() + 3))
+            q.drawText(QRectF(x - 15, a.bottom() + 4, 30, 14), Qt.AlignHCenter | Qt.AlignTop, str(t))
+        for p in range(0, 101, 10):
             y = self._xy(TMIN, p).y()
+            q.setPen(grid)
             q.drawLine(QPointF(a.left(), y), QPointF(a.right(), y))
-            q.drawText(QPointF(4, y + 4), f"{p}%")
-        q.setPen(QColor(theme.FORE_MAIN))
-        f.setBold(True)
-        f.setPointSize(8)
-        q.setFont(f)
-        q.drawText(QPointF(a.left(), 15), self.title)
+            q.setPen(fore)
+            q.drawLine(QPointF(a.left() - 3, y), QPointF(a.left(), y))
+            q.drawText(QRectF(0, y - 7, a.left() - 5, 14), Qt.AlignRight | Qt.AlignVCenter,
+                       "OFF" if p == 0 else f"{p}%")
+        tf = QFont()
+        tf.setPixelSize(12)
+        q.setFont(tf)
+        q.setPen(fore)
+        q.drawText(QRectF(0, 4, self.width(), 18), Qt.AlignHCenter | Qt.AlignTop, self.title)
         pts = [self._xy(t, p) for t, p in zip(self.temps, self.pct)]
-        q.setPen(QPen(self.color, 2))
+        q.setPen(QPen(self.color, 1.5))
         for i in range(7):
             q.drawLine(pts[i], pts[i + 1])
+        q.setPen(Qt.NoPen)
         q.setBrush(self.color)
         for i, pt in enumerate(pts):
-            q.drawEllipse(pt, 5 if i != self.drag else 7, 5 if i != self.drag else 7)
-        if self.drag is not None:
-            q.setPen(QColor(theme.FORE_MAIN))
+            r = 5.5 if i == self.drag else 4.5   # MarkerSize 10
+            q.drawEllipse(pt, r, r)
+        if self.drag is not None:            # labelTip
             pt = pts[self.drag]
-            q.drawText(pt + QPointF(8, -8), f"{self.temps[self.drag]}°C, {self.pct[self.drag]}%")
+            text = f"{self.temps[self.drag]}°C, {self.pct[self.drag]}%"
+            q.setFont(tf)
+            w = q.fontMetrics().horizontalAdvance(text) + 8
+            box = QRectF(min(pt.x() + 8, self.width() - w - 2), max(2, pt.y() - 26), w, 20)
+            q.fillRect(box, QColor(theme.BUTTON_MAIN))
+            q.setPen(fore)
+            q.drawText(box, Qt.AlignCenter, text)
 
     def mousePressEvent(self, e):
         pts = [self._xy(t, p) for t, p in zip(self.temps, self.pct)]
@@ -123,35 +140,37 @@ POWER_MODES = [("Best power efficiency", asusd.EPP["power"]), ("Balanced power",
 
 
 class SliderRow(QWidget):
-    """G-Helper slider panel: title on the left, value on the right, full-width slider underneath."""
+    """Fans slider panel (panelX, 124 Designer px): title label at (10,10), bold value right-aligned
+    at the right edge, RTrackBar underneath at (6,48)."""
     released = Signal(int)
 
-    def __init__(self, title, unit="W", lo=0, hi=100, step=1, signed=False):
+    def __init__(self, title, unit="W", lo=0, hi=100, step=1, signed=False, tick=5, fmt=None):
         super().__init__()
-        self.unit, self.signed, self.step = unit, signed, step
-        self.zero_off = title == "Core Clock Limit"
-        lay = QGridLayout(self)
-        lay.setContentsMargins(4, 6, 4, 2)
-        lay.setVerticalSpacing(2)
-        self.lab = QLabel(title)
-        self.val = QLabel()
-        self.val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.val.setStyleSheet("font-weight: bold;")
-        self.s = QSlider(Qt.Horizontal)
-        self.s.setRange(lo, hi)
-        self.s.setSingleStep(step)
-        lay.addWidget(self.lab, 0, 0)
-        lay.addWidget(self.val, 0, 1)
-        lay.addWidget(self.s, 1, 0, 1, 2)
+        self.unit, self.signed, self.step, self.fmt = unit, signed, step, fmt
+        self.setFixedHeight(px(124))
+        self.lab = QLabel(title, self)
+        self.lab.move(px(10), px(10))
+        self.val = QLabel(self)
+        self.val.setObjectName("value")
+        self.val.setAlignment(Qt.AlignRight | Qt.AlignTop)
+        self.s = TrackBar(lo, hi, step, tick)
+        self.s.setParent(self)
         self.s.valueChanged.connect(self._show)
         self.s.sliderReleased.connect(lambda: self.released.emit(self.value()))
         self._show(self.s.value())
 
+    def resizeEvent(self, e):
+        w = self.width()
+        self.val.setGeometry(w - px(10) - px(176), px(10), px(176), px(32) + 4)
+        self.lab.adjustSize()
+        self.s.setGeometry(px(6), px(48), w - px(12), px(90))
+        super().resizeEvent(e)
+
     def _show(self, v):
-        if self.zero_off and v < 300:
-            self.val.setText("Off")
-            return
-        self.val.setText(f"{v:+d} {self.unit}" if self.signed else f"{v} {self.unit}")
+        if self.fmt:
+            self.val.setText(self.fmt(v))
+        else:
+            self.val.setText(f"{v:+d} {self.unit}" if self.signed else f"{v}{self.unit}")
 
     def set(self, v, lo=None, hi=None):
         self.s.blockSignals(True)
@@ -165,7 +184,8 @@ class SliderRow(QWidget):
         return self.s.value()
 
 
-CPU_LABELS = {"ppt_pl1_spl": "CPU Sustained (SPL)", "ppt_pl2_sppt": "CPU Slow (sPPT)", "ppt_fppt": "CPU Fast (fPPT)"}
+CPU_LABELS = {"ppt_pl1_spl": "PL1 (CPU sustained)", "ppt_pl2_sppt": "PL2 (CPU long boost)",  # Intel names
+              "ppt_fppt": "fPPT (CPU short boost)"}
 BOOST_MODES = [("Disabled", 0), ("Enabled", 1)]
 
 
@@ -174,52 +194,56 @@ class FansWindow(QWidget):
         super().__init__()
         self.ctl = ctl
         self.setWindowTitle("Fans and Power")
-        self.resize(700, 600)
+        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowMaximizeButtonHint)  # MinimizeBox/MaximizeBox as in the Designer
+        self.resize(px(1350), px(1100))               # ClientSize 1350 x 1100
+        self.setMinimumHeight(px(2 * 200 + 100) * 2 // 2)   # Fans.cs: chartCount * 200 + 100
         root = QHBoxLayout(self)
-        root.setContentsMargins(10, 8, 10, 10)
-        root.setSpacing(12)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        # ================= left: CPU | GPU tabs (G-Helper panelSliders)
+        # ================= panelSliders: Dock Left, 530 wide, Padding(10, 0, 0, 0)
         left_w = QWidget()
-        left_w.setFixedWidth(270)
+        left_w.setFixedWidth(px(530))
         left = QVBoxLayout(left_w)
-        left.setContentsMargins(0, 0, 0, 0)
-        left.setSpacing(2)
-        nav = QHBoxLayout()
-        self.btn_cpu = theme.mode_button("CPU", None, "standard")
-        self.btn_gpu = theme.mode_button("GPU", None, "turbo")
+        left.setContentsMargins(px(10), 0, 0, 0)
+        left.setSpacing(0)
+        nav_w = QWidget()                               # tableNav: Padding(0, 3, 0, 1), buttons Margin(4, 2)
+        nav = QHBoxLayout(nav_w)
+        nav.setContentsMargins(px(4), px(3) + px(2), px(4), px(1) + px(2))
+        nav.setSpacing(px(8))
+        self.btn_cpu = RButton("CPU", secondary=True, accent="standard", radius=2, checkable=True, height=px(58))
+        self.btn_gpu = RButton("GPU", secondary=True, accent="turbo", radius=2, checkable=True, height=px(58))
         for b in (self.btn_cpu, self.btn_gpu):
-            b.setMinimumHeight(32)
             nav.addWidget(b)
-        left.addLayout(nav)
+        left.addWidget(nav_w)
         self.pages = QStackedWidget()
-        left.addWidget(self.pages)
+        left.addWidget(self.pages, 1)
         self.btn_cpu.clicked.connect(lambda: self.show_tab(0))
         self.btn_gpu.clicked.connect(lambda: self.show_tab(1))
 
-        # ---- CPU page (panelPower)
+        # ---- panelPower
         cpu = QWidget()
         cl = QVBoxLayout(cpu)
         cl.setContentsMargins(0, 0, 0, 0)
-        cl.setSpacing(2)
-        hdr, _ = title_row("icons8-gauge-32.png", "Power Mode")
+        cl.setSpacing(0)
+        hdr, _ = fans_title("icons8-gauge-32.png", "Power Mode")
         cl.addWidget(hdr)
-        self.combo_epp = QComboBox()
+        self.combo_epp = combo()
         for text, val in POWER_MODES:
             self.combo_epp.addItem(text, val)
         self.combo_epp.setToolTip("CPU energy preference (EPP) for this performance mode,\n"
                                   "the Linux counterpart of Windows power modes.")
         self.combo_epp.currentIndexChanged.connect(self.set_epp)
-        cl.addWidget(self.combo_epp)
-        hdr, _ = title_row("icons8-rocket-48.png", "CPU Boost")
+        cl.addWidget(self._combo_panel(self.combo_epp))
+        hdr, _ = fans_title("icons8-rocket-32.png", "CPU Boost")
         cl.addWidget(hdr)
-        self.combo_boost = QComboBox()
+        self.combo_boost = combo()
         for text, val in BOOST_MODES:
             self.combo_boost.addItem(text, val)
         self.combo_boost.setToolTip("Intel Turbo Boost for this performance mode")
         self.combo_boost.currentIndexChanged.connect(self.set_boost)
-        cl.addWidget(self.combo_boost)
-        hdr, _ = title_row("icons8-processor-32.png", "Power Limits")
+        cl.addWidget(self._combo_panel(self.combo_boost))
+        hdr, _ = fans_title("icons8-processor-32.png", "Power Limits")
         cl.addWidget(hdr)
         self.cpu_rows = {}
         for key, _label in CPU_LIMITS:
@@ -227,32 +251,37 @@ class FansWindow(QWidget):
             r.released.connect(lambda v, k=key: self.limit_changed(k, v))
             self.cpu_rows[key] = r
             cl.addWidget(r)
-        self.check_power = QCheckBox("Apply Power Limits")
+        box = QWidget()                                 # panelApplyPower: Padding(15)
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(px(15), px(15), px(15), px(15))
+        self.check_power = apply_check("Apply Power Limits")
+        self.check_power.setFixedHeight(px(46))
         self.check_power.toggled.connect(self.toggle_power)
-        cl.addSpacing(6)
-        cl.addWidget(self.check_power)
+        bl.addWidget(self.check_power)
+        cl.addWidget(box)
         cl.addStretch(1)
         self.pages.addWidget(cpu)
 
-        # ---- GPU page (panelGPU)
+        # ---- panelGPU: Padding(0, 0, 0, 18)
         gpu = QWidget()
         gl = QVBoxLayout(gpu)
-        gl.setContentsMargins(0, 0, 0, 0)
-        gl.setSpacing(2)
-        hdr, _ = title_row("icons8-video-card-32.png", "GPU Settings")
+        gl.setContentsMargins(0, 0, 0, px(18))
+        gl.setSpacing(0)
+        hdr, _ = fans_title("icons8-video-card-32.png", "GPU Settings")
         gl.addWidget(hdr)
-        self.row_clk = SliderRow("Core Clock Limit", "MHz", 0, 3135, 15)
-        self.row_clk.setToolTip("Maximum GPU core clock (Off = no limit), like nvidia-smi -lgc")
+        self.row_clk = SliderRow("Core Clock Limit", "MHz", 0, 3135, 15, tick=50,
+                                 fmt=lambda v: "Default" if v < 300 else f"{v} MHz")
+        self.row_clk.setToolTip("Maximum GPU core clock (Default = no limit), like nvidia-smi -lgc")
         self.row_clk.released.connect(lambda _v: self.gpu_clock_limit())
-        self.row_core = SliderRow("Core Clock Offset", "MHz", -250, 250, 5, signed=True)
-        self.row_mem = SliderRow("Memory Clock Offset", "MHz", -250, 250, 50, signed=True)
+        self.row_core = SliderRow("Core Clock Offset", "MHz", -250, 250, 5, tick=50, fmt=lambda v: f"{v} MHz")
+        self.row_mem = SliderRow("Memory Clock Offset", "MHz", -250, 250, 50, tick=50, fmt=lambda v: f"{v} MHz")
         self.row_core.released.connect(lambda _v: self.gpu_offsets())
         self.row_mem.released.connect(lambda _v: self.gpu_offsets())
         for r in (self.row_clk, self.row_core, self.row_mem):
             gl.addWidget(r)
         self.gpu_rows = {}
         for key, label, unit in (("nv_tgp", "GPU Power", "W"), ("nv_dynamic_boost", "Dynamic Boost", "W"),
-                                 ("nv_temp_target", "Thermal Target", "°C")):
+                                 ("nv_temp_target", "Temperature Target", "°C")):
             r = SliderRow(label, unit)
             r.released.connect(lambda v, k=key: self.limit_changed(k, v))
             self.gpu_rows[key] = r
@@ -262,51 +291,86 @@ class FansWindow(QWidget):
             "Measured under load: +20 = 90 W, +40 = 124 W, +60 = 143 W, +75 and above = ~164 W (plateau).\n"
             "The Linux minimum (80) is already past Windows G-Helper's maximum.")
         self.lab_vbios = tip()
+        self.lab_vbios.setContentsMargins(px(10), px(10), px(10), 0)
         gl.addWidget(self.lab_vbios)
-        self.check_gpu = QCheckBox("Auto Apply")
-        self.check_gpu.setToolTip("Re-apply this profile's GPU clocks every time you switch to it")
-        self.check_gpu.toggled.connect(self.toggle_gpu_apply)
-        gl.addSpacing(6)
-        gl.addWidget(self.check_gpu)
         gl.addStretch(1)
         self.pages.addWidget(gpu)
         root.addWidget(left_w)
 
-        # ================= right: fan curves (G-Helper panelFans)
-        right = QVBoxLayout()
-        right.setSpacing(6)
-        hdr, _ = title_row("icons8-fan-32.png", "Fan Curves")
-        self.lab_fans = hdr.findChild(QLabel, "title")
-        self.combo_mode = QComboBox()
+        # ================= panelFans: Dock Fill, Padding(0, 0, 10, 0)
+        fans_w = QWidget()
+        right = QVBoxLayout(fans_w)
+        right.setContentsMargins(0, 0, px(10), 0)
+        right.setSpacing(0)
+        title = QWidget()                               # panelTitleFans 66: picture (18,18), label (53,17)
+        title.setFixedHeight(px(66))
+        tl = QHBoxLayout(title)
+        tl.setContentsMargins(px(18), 0, px(4) + px(6), 0)
+        tl.setSpacing(px(3))
+        tl.addWidget(theme.Picture("icons8-fan-32.png"), 0, Qt.AlignVCenter)
+        self.lab_fans = QLabel("BIOS Fan Curves")
+        self.lab_fans.setObjectName("title")
+        tl.addWidget(self.lab_fans, 0, Qt.AlignVCenter)
+        tl.addStretch(1)
+        self.combo_mode = combo()                       # comboModes 290 wide
+        self.combo_mode.setFixedWidth(px(290))
         self.combo_mode.addItems([m.capitalize() for m in MODES])
-        self.combo_mode.setMinimumWidth(130)
         self.combo_mode.currentIndexChanged.connect(self.load_mode)
-        hdr.layout().addWidget(self.combo_mode)
-        right.addWidget(hdr)
-        self.chart_cpu = FanChart("CPU Fan", theme.COLOR_STANDARD)
-        self.chart_gpu = FanChart("GPU Fan", theme.COLOR_TURBO)
+        tl.addWidget(self.combo_mode, 0, Qt.AlignVCenter)
+        right.addWidget(title)
+        charts = QVBoxLayout()                          # tableFanCharts: Padding(10, 0, 10, 5), Margin(2, 10)
+        charts.setContentsMargins(px(10) + px(2), 0, px(10) + px(2), px(5))
+        charts.setSpacing(px(20))
+        self.chart_cpu = FanChart("CPU Fan Profile, RPM/°C", theme.COLOR_STANDARD)
+        self.chart_gpu = FanChart("GPU Fan Profile, RPM/°C", theme.COLOR_TURBO)
         for c in (self.chart_cpu, self.chart_gpu):
+            c.setMinimumSize(0, px(160))
             c.changed.connect(self.curve_edited)
-            right.addWidget(c, 1)
-        row = QHBoxLayout()
-        b_def = QPushButton("Factory Defaults")
-        b_def.setObjectName("secondary")
+            charts.addWidget(c, 1)
+        charts.setContentsMargins(px(12), px(10), px(12), px(15))
+        right.addLayout(charts, 1)
+        bottom = QWidget()                              # panelApplyFans 116
+        bottom.setFixedHeight(px(116))
+        bl = QHBoxLayout(bottom)
+        bl.setContentsMargins(px(15), px(36), px(15), px(116 - 90))
+        b_def = RButton("Factory Defaults", secondary=True, radius=2, height=px(54))
+        b_def.setFixedWidth(px(252))
         b_def.clicked.connect(self.factory_defaults)
-        self.check_clamp = QCheckBox("Clamp")
-        self.check_clamp.setToolTip("Snap fan speeds to 5% steps")
-        self.check_clamp.setChecked(True)
-        self.check_clamp.toggled.connect(lambda v: [setattr(c, "clamp", v) for c in (self.chart_cpu, self.chart_gpu)])
-        self.check_curve = QCheckBox("Apply Custom Curve")
+        self.check_curve = apply_check("Apply Fan Curve")
+        self.check_curve.setFixedHeight(px(48))
         self.check_curve.toggled.connect(self.toggle_curve)
-        row.addWidget(b_def)
-        row.addStretch(1)
-        row.addWidget(self.check_clamp)
-        row.addWidget(self.check_curve)
-        right.addLayout(row)
-        root.addLayout(right, 1)
+        bl.addWidget(b_def, 0, Qt.AlignBottom)
+        bl.addStretch(1)
+        bl.addWidget(self.check_curve, 0, Qt.AlignBottom)
+        right.addWidget(bottom)
+        root.addWidget(fans_w, 1)
+        # checkFanClamp floats over the top-left of the charts (Location 18, 80; Segoe UI 8 pt)
+        self.check_clamp = QCheckBox("Clamp to Grid", fans_w)
+        self.check_clamp.setStyleSheet("font-size: 11px;")
+        self.check_clamp.setChecked(bool(ctl.cfg.get("fan_clamp", True)))
+        self.check_clamp.toggled.connect(self.toggle_clamp)
+        self.check_clamp.move(px(18) + px(8), px(80))
+        self.check_clamp.adjustSize()
+        self.check_clamp.raise_()
+        for c in (self.chart_cpu, self.chart_gpu):
+            c.clamp = self.check_clamp.isChecked()
         self.show_tab(0)
 
         self._gpu_info_loaded = False
+
+    def _combo_panel(self, c):
+        """panelPowerMode / panelBoost: 64 high, combo 329 wide at (13, 12)."""
+        w = QWidget()
+        w.setFixedHeight(px(64))
+        c.setParent(w)
+        c.setGeometry(px(13), px(12), px(329), px(40))
+        return w
+
+    def toggle_clamp(self, v):
+        for c in (self.chart_cpu, self.chart_gpu):
+            c.clamp = v
+        self.ctl.cfg["fan_clamp"] = bool(v)
+        self.ctl.save()
 
     # ------------------------------------------------------------------
     def show_tab(self, i):
@@ -363,9 +427,6 @@ class FansWindow(QWidget):
         self.check_power.blockSignals(True)
         self.check_power.setChecked(bool(mc.get("auto_apply_power")))
         self.check_power.blockSignals(False)
-        self.check_gpu.blockSignals(True)
-        self.check_gpu.setChecked(bool(mc.get("auto_apply_gpu")))
-        self.check_gpu.blockSignals(False)
         self.row_clk.set(mc.get("gpu_clock_limit", 0))
         boost = mc.get("cpu_boost", 0 if self.ctl.cpu_boost() is False else 1)
         self.combo_boost.blockSignals(True)
@@ -521,7 +582,3 @@ class FansWindow(QWidget):
             self.ctl.platform.set_epp(self.mode, self.combo_epp.currentData())
         except asusd.AsusdError as e:
             self._err("Setting power mode", e)
-
-    def toggle_gpu_apply(self, on):
-        config.mode_cfg(self.ctl.cfg, self.mode)["auto_apply_gpu"] = on
-        self.ctl.save()

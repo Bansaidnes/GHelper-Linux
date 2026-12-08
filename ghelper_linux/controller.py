@@ -36,9 +36,40 @@ class Controller:
 
     def set_mode(self, mode: str, notify=None):
         self.platform.set_mode(mode)
+        self.remember_mode(mode)
         self.apply_mode_settings(mode)
         if notify:
             notify(f"{mode.capitalize()} mode")
+
+    def remember_mode(self, mode: str):
+        """G-Helper keeps the last mode separately for plugged in and on battery and restores it when
+        the power source changes; asusd does the switching, we keep its per-source profile current."""
+        try:
+            from .backend.sensors import Sensors
+            on_battery = Sensors().read().on_battery
+            a = self.platform.auto_switch()
+            ac = a["ac_mode"] if on_battery else mode
+            bat = mode if on_battery else a["battery_mode"]
+            if (a["on_ac"], a["on_battery"], a["ac_mode"], a["battery_mode"]) != (True, True, ac, bat):
+                self.platform.set_auto_switch(True, True, ac, bat)
+        except Exception as e:  # noqa: BLE001 - optional nicety
+            log.warning("remember mode: %s", e)
+
+    def apply_led_battery(self, on_battery: bool):
+        """Extra > Backlight > Battery: keep a zone lit 'awake' on battery or not (asusd has no
+        battery state, so the awake flag is switched when the power source changes)."""
+        if not self.aura.path:
+            return
+        awake_cfg, bat_cfg = self.cfg.get("kbd_awake", {}), self.cfg.get("kbd_battery", {})
+        if not bat_cfg:
+            return
+        try:
+            for zone, st in self.aura.power_states().items():
+                awake = awake_cfg.get(str(zone), st[1]) and (bat_cfg.get(str(zone), True) or not on_battery)
+                if st[1] != awake:
+                    self.aura.set_power_states(zone, [st[0], awake, st[2], st[3]])
+        except asusd.AsusdError as e:
+            log.warning("led battery: %s", e)
 
     def cycle_mode(self, reverse=False, notify=None) -> str:
         nxt = self.platform.next_mode(self.mode(), reverse)
@@ -61,12 +92,13 @@ class Controller:
                 self.set_cpu_boost(bool(mc["cpu_boost"]))
             except Exception as e:
                 log.warning("cpu boost: %s", e)
-        if mc.get("auto_apply_gpu") and (mc.get("gpu_core") or mc.get("gpu_memory")):
+        # G-Helper always applies a mode's GPU clocks when switching to it
+        if mc.get("gpu_core") or mc.get("gpu_memory"):
             try:
                 nvgpu.apply_offsets(mc.get("gpu_core", 0), mc.get("gpu_memory", 0))
             except Exception as e:  # helper missing, GPU off in Eco, ...
                 log.warning("gpu offsets: %s", e)
-        if mc.get("auto_apply_gpu") and nvgpu.gpu_present() and \
+        if nvgpu.gpu_present() and \
                 any(m.get("gpu_clock_limit") for m in self.cfg.get("modes", {}).values()):
             try:
                 nvgpu.set_clock_limit(int(mc.get("gpu_clock_limit", 0)))
@@ -179,4 +211,5 @@ class Controller:
             except asusd.AsusdError as e:
                 log.warning("kbd brightness: %s", e)
         self.update_idle(on_battery)
+        self.apply_led_battery(on_battery)
         self.apply_mode_settings(self.mode())

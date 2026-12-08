@@ -24,12 +24,14 @@ function findMain() {
     return null;
 }
 function placeMain(w) {
+    w.keepAbove = TOPMOST;
     const a = workspace.clientArea(KWin.MaximizeArea, w);
     const g = w.frameGeometry;
     const x = a.x + a.width - 10 - g.width, y = a.y + a.height - 10 - g.height;
     if (g.x != x || g.y != y) w.frameGeometry = {x: x, y: y, width: g.width, height: g.height};
 }
 function placeChild(w, k) {
+    w.keepAbove = TOPMOST;
     const m = findMain();
     if (!m) return;
     const a = workspace.clientArea(KWin.MaximizeArea, m);

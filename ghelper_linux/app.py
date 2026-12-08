@@ -69,7 +69,7 @@ class App:
             log.info("hotkeys off: %s", hotkeys.available()[1])
 
         self.ctl.update_idle(Sensors().read().on_battery)
-        kwin.load()  # G-Helper window placement (bottom-right, sub-windows to the left)
+        kwin.load(bool(self.ctl.cfg.get("topmost")))  # G-Helper window placement (bottom-right, sub-windows to the left)
 
         # Apply the current mode's saved limits once at start (G-Helper does this on launch).
         try:

@@ -6,6 +6,7 @@ re-applied at boot / after resume (NVIDIA resets them).
   ghelper-linux-helper offsets <core_mhz> <memory_mhz>
   ghelper-linux-helper clocklimit <max_core_mhz | 0>    (0 = no limit)
   ghelper-linux-helper boost <0|1>                       (Intel Turbo Boost off/on)
+  ghelper-linux-helper serial                            (print the laptop serial number)
   ghelper-linux-helper restore
 """
 import ctypes
@@ -117,6 +118,9 @@ def main(argv):
         with open(NO_TURBO, "w") as f:
             f.write("0" if argv[1] == "1" else "1")
         print(f"CPU boost: {'on' if argv[1] == '1' else 'off'}")
+    elif argv == ["serial"]:  # Updates window shows the serial (root-only in sysfs)
+        with open("/sys/class/dmi/id/product_serial") as f:
+            print(f.read().strip())
     elif argv == ["restore"]:
         s = load_state()
         if not os.path.exists("/sys/bus/pci/devices/0000:01:00.0"):

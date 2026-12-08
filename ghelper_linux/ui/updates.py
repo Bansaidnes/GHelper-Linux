@@ -1,21 +1,51 @@
-"""BIOS and Driver Updates window (G-Helper app/Updates.Designer.cs). Read-only: shows status and links."""
+"""BIOS and Driver Updates window, laid out like G-Helper's Updates form (app/Updates.Designer.cs, Updates.cs).
+Read-only: shows status and links."""
 from __future__ import annotations
 
 import threading
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QDesktopServices, QFont
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
-from ..backend import updates
+from ..backend import nvgpu, updates
 from . import theme
-from .theme import tip, title_row
+from .theme import Picture, RButton, px
 
-COLORS = {"ok": theme.COLOR_ECO, "update": theme.COLOR_TURBO, "unknown": theme.COLOR_GRAY}
+SYMBOL_UPDATED, SYMBOL_NEW = "•", "⬤"
+COLS = (23, 40, 15, 0, 22)   # tableBios column styles (percent; col 3 is 44 px absolute)
 
 
 class _Loader(QObject):
     done = Signal(object, object, object)
+    serial = Signal(str)
+
+
+def _title(icon, text, height):
+    w = QWidget()
+    w.setFixedHeight(height)
+    lay = QHBoxLayout(w)
+    lay.setContentsMargins(px(28), 0, px(12), 0)
+    lay.setSpacing(px(8))
+    lay.addWidget(Picture(icon), 0, Qt.AlignVCenter)
+    t = QLabel(text)
+    t.setObjectName("title")
+    lay.addWidget(t, 0, Qt.AlignVCenter)
+    lay.addStretch(1)
+    return w, lay
+
+
+def _table():
+    g = QGridLayout()
+    g.setContentsMargins(px(20), px(20), px(20), px(20))
+    g.setHorizontalSpacing(0)
+    g.setVerticalSpacing(0)
+    for c, pct in enumerate(COLS):
+        if pct:
+            g.setColumnStretch(c, pct)
+        else:
+            g.setColumnMinimumWidth(c, px(44))
+    return g
 
 
 class UpdatesWindow(QWidget):
@@ -23,34 +53,82 @@ class UpdatesWindow(QWidget):
         super().__init__()
         model, bios = updates.local_bios()
         self.setWindowTitle(f"BIOS and Driver Updates: {model} {bios}")
-        self.setMinimumWidth(620)
+        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowMaximizeButtonHint)  # MinimizeBox/MaximizeBox as in the Designer
+        self.setMinimumWidth(px(1310))
+        self.resize(px(1310), px(690))
         root = QVBoxLayout(self)
-        root.setContentsMargins(14, 8, 14, 12)
-        hdr, _ = title_row("icons8-processor-32.png", "BIOS")
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        hdr, lay = _title("icons8-processor-32.png", "BIOS", px(60))     # panelBiosTitle
+        self.lab_updates = QLabel("")
+        self.lab_updates.setObjectName("title")
+        lay.addWidget(self.lab_updates, 0, Qt.AlignVCenter)
+        lay.addSpacing(px(6))
+        refresh = RButton("", "icons8-refresh-32.png", secondary=True, radius=5, layout="before")
+        refresh.setFixedSize(px(52), px(46))
+        refresh.clicked.connect(self.load)
+        lay.addWidget(refresh, 0, Qt.AlignVCenter)
         root.addWidget(hdr)
-        self.grid_bios = QGridLayout()
+        self.grid_bios = _table()
         root.addLayout(self.grid_bios)
-        hdr, _ = title_row("icons8-software-32-white.png", "Drivers and Software")
+        hdr, _ = _title("icons8-software-32-white.png", "Drivers and Software", px(44))
         root.addWidget(hdr)
-        self.grid_drv = QGridLayout()
+        self.grid_drv = _table()
         root.addLayout(self.grid_drv)
-        root.addWidget(tip("Legend:  green = Updated,  red = Update Available,  grey = Can't check local version.\n"
-                           "BIOS files are Windows installers: update the BIOS from Windows (MyASUS) or with "
-                           "EZ Flash in the BIOS setup. With a flashed vBIOS, read the release notes first."))
-        self.status = tip("Checking…")
-        root.addWidget(self.status)
         root.addStretch(1)
+
+        legend = QGridLayout()                       # tableLayoutLegend: Padding(10, 0, 10, 20)
+        legend.setContentsMargins(px(10), 0, px(10), px(20))
+        legend.setHorizontalSpacing(px(20))
+        legend.setVerticalSpacing(px(16))
+        for c, (text, bg) in enumerate((("Legend", None), (f"{SYMBOL_UPDATED} Updated", theme.COLOR_ECO),
+                                        ("Can't check local version", "#808080"),
+                                        (f"{SYMBOL_NEW} Update Available", theme.COLOR_TURBO))):
+            lab = QLabel(text)
+            lab.setContentsMargins(px(5), px(5), px(5), px(5))
+            if bg:
+                lab.setStyleSheet(f"background: {bg}; color: white;")
+            else:
+                lab.setObjectName("title")
+            legend.addWidget(lab, 0, c)
+        lab = QLabel("Serial")
+        lab.setObjectName("title")
+        lab.setContentsMargins(px(5), px(5), px(5), px(5))
+        legend.addWidget(lab, 1, 0)
+        self.text_serial = QLineEdit()
+        self.text_serial.setReadOnly(True)
+        self.text_serial.setStyleSheet(f"background: {theme.FORM_BACK}; border: 1px solid {theme.BORDER_MAIN};")
+        legend.addWidget(self.text_serial, 1, 1)
+        for c in range(1, 4):
+            legend.setColumnStretch(c, 1)
+        root.addLayout(legend)
+
         self.loader = _Loader()
         self.loader.done.connect(self.show_results)
+        self.loader.serial.connect(self.text_serial.setText)
         self.started = False
 
     def showEvent(self, e):
         if not self.started:
             self.started = True
-            threading.Thread(target=self._fetch, daemon=True).start()
+            self.load()
         super().showEvent(e)
 
+    def load(self):
+        for g in (self.grid_bios, self.grid_drv):
+            while g.count():
+                w = g.takeAt(0).widget()
+                if w:
+                    w.deleteLater()
+        self.lab_updates.setText("")
+        threading.Thread(target=self._fetch, daemon=True).start()
+
     def _fetch(self):
+        try:
+            self.loader.serial.emit(nvgpu._helper("serial"))
+        except Exception:
+            pass
         err = None
         bios = drv = []
         try:
@@ -64,23 +142,63 @@ class UpdatesWindow(QWidget):
         self.loader.done.emit(bios, drv, err)
 
     def _row(self, grid, r, item):
-        color = COLORS.get(item["status"], theme.COLOR_GRAY)
-        t = QLabel(item["title"])
-        v = QLabel(f"<b style='color:{color}'>{item['version']}</b>" +
-                   (f"  (installed {item['installed']})" if item.get("installed") else ""))
-        d = QLabel(item.get("date", ""))
-        b = QPushButton("Download" if "dlcdnets" in item.get("url", "") else "Open")
-        b.setObjectName("secondary")
-        b.clicked.connect(lambda _=False, u=item["url"]: QDesktopServices.openUrl(QUrl(u)))
-        b.setEnabled(bool(item.get("url")))
-        for c, w in enumerate((t, v, d, b)):
-            grid.addWidget(w, r, c, alignment=Qt.AlignVCenter)
+        """AddDriverRow: category | title | date | symbol | version link."""
+        cells = [QLabel(item.get("category", "")), QLabel(item["title"]), QLabel(item.get("date", ""))]
+        for c, lab in enumerate(cells):
+            lab.setContentsMargins(px(5), px(5), px(5), px(5))
+            grid.addWidget(lab, r, c)
+        sym = QLabel("")
+        sym.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        sym.setContentsMargins(0, px(5), px(4), px(5))
+        link = QLabel(item["version"])
+        link.setContentsMargins(0, px(5), px(5), px(5))
+        f = QFont(link.font())
+        f.setUnderline(True)
+        color = theme.COLOR_ECO
+        if item["status"] == "update":
+            f.setBold(True)
+            color = theme.COLOR_TURBO
+            sym.setText(SYMBOL_NEW)
+            sym.setStyleSheet(f"color: {theme.COLOR_TURBO};")
+        elif item["status"] == "ok":
+            sym.setText(SYMBOL_UPDATED)
+            sym.setStyleSheet(f"color: {theme.COLOR_ECO};")
+        else:
+            color = "#808080"
+        link.setFont(f)
+        link.setStyleSheet(f"color: {color};")
+        if item.get("installed"):
+            link.setToolTip(f"Installed: {item['installed']}")
+        if item.get("url"):
+            link.setCursor(Qt.PointingHandCursor)
+            link.mousePressEvent = lambda _e, u=item["url"]: QDesktopServices.openUrl(QUrl(u))
+        grid.addWidget(sym, r, 3)
+        grid.addWidget(link, r, 4)
 
     def show_results(self, bios, drv, err):
-        bios = [b for b in bios if "bios" in b["category"].lower() or "bios" in b["title"].lower()][:6]
+        seen, latest = set(), []                     # one row per item, newest version (G-Helper)
+        for b in bios:
+            if ("bios" in b["category"].lower() or "bios" in b["title"].lower()) and \
+                    (b["category"], b["title"]) not in seen:
+                seen.add((b["category"], b["title"]))
+                latest.append(b)
+        bios = latest
         for r, item in enumerate(bios):
             self._row(self.grid_bios, r, item)
         for r, item in enumerate(drv):
+            item.setdefault("category", "Graphics")
             self._row(self.grid_drv, r, item)
         n = sum(1 for i in bios + drv if i["status"] == "update")
-        self.status.setText(err or (f"Updates Available: {n}" if n else "Everything is up to date"))
+        f = QFont(self.lab_updates.font())
+        f.setBold(True)
+        f.setUnderline(bool(n))
+        self.lab_updates.setFont(f)
+        if err:
+            self.lab_updates.setText(err)
+            self.lab_updates.setStyleSheet(f"color: {theme.COLOR_TURBO};")
+        elif n:
+            self.lab_updates.setText(f"New updates: {n}")
+            self.lab_updates.setStyleSheet(f"color: {theme.COLOR_TURBO};")
+        else:
+            self.lab_updates.setText("No new updates")
+            self.lab_updates.setStyleSheet(f"color: {theme.COLOR_ECO};")
