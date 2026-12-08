@@ -129,7 +129,7 @@ You can also pass the path of a directory instead of a fixture name. To add a la
 
 The job has a 15 minute limit. Run the same two commands before you open a pull request.
 
-`.github/workflows/appimage.yml` builds the AppImage in an Ubuntu 22.04 container whenever a release is published, renders every window of four fixture models from it, and attaches `GHelper-Linux-x86_64.AppImage` and its `.sha256` to the release. The in-app updater downloads that file, so a release without it can't update AppImage installs. You can also start the workflow by hand from the Actions tab: the AppImage is then a workflow artifact.
+`.github/workflows/appimage.yml` builds the AppImage in an Ubuntu 22.04 container whenever a release is published, renders every window of four fixture models from it, renders them again under X11 on Arch, Debian 12 and 13, Ubuntu 24.04 and Fedora, and attaches `GHelper-Linux-x86_64.AppImage` and its `.sha256` to the release. The in-app updater downloads that file, so a release without it can't update AppImage installs. You can also start the workflow by hand from the Actions tab: the AppImage is then a workflow artifact.
 
 ## Contributing
 

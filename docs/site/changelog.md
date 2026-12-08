@@ -18,6 +18,8 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - The keyboard backlight idle helper now builds on distributions whose wayland-protocols lacks `ext-idle-notify` (Ubuntu 22.04, Debian 12): the protocol file is now part of the repository.
 - `install.sh --uninstall` also stops an AppImage copy of the app.
 
+The AppImage is tested under X11 on Arch, Debian 12 and 13, Ubuntu 24.04 and Fedora (containers), and under Wayland on CachyOS.
+
 ### Documentation
 
 - Debian and Ubuntu: which releases package PySide6 (Debian 13, Ubuntu 26.04) and which need the AppImage. The test suite passes on Debian 13 and Ubuntu 26.04 with their own packages.

@@ -18,9 +18,10 @@ DBUS_PYTHON=1.5.1
 NUMPY=2.5.5        # audio-reactive lighting
 EVDEV=2.0.0        # key names and sending keys for custom key bindings
 # The xcb (X11) platform plugin needs these; GTK desktops (Ubuntu, Fedora Workstation) don't install them. Wayland
-# sessions use the wayland plugin, which needs only libraries every Wayland desktop has.
-XCB_PKGS="libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0"
-XCB_LIBS="libxcb-cursor.so.0 libxcb-icccm.so.4 libxcb-image.so.0 libxcb-keysyms.so.1 libxcb-render-util.so.0 libxcb-shape.so.0 libxcb-util.so.1 libxcb-xkb.so.1 libxkbcommon-x11.so.0"
+# sessions use the wayland plugin, which needs only libraries every Wayland desktop has. libxkbcommon-x11 is NOT
+# bundled: it must match the system's libxkbcommon (a 22.04 copy crashes against Arch's), and X11 desktops have it.
+XCB_PKGS="libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-util1 libxcb-xkb1"
+XCB_LIBS="libxcb-cursor.so.0 libxcb-icccm.so.4 libxcb-image.so.0 libxcb-keysyms.so.1 libxcb-render-util.so.0 libxcb-shape.so.0 libxcb-util.so.1 libxcb-xkb.so.1"
 TOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
 IMAGE=GHelper-Linux-x86_64.AppImage
 

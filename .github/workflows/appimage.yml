@@ -29,9 +29,43 @@ jobs:
         with:
           name: appimage
           path: dist/GHelper-Linux-x86_64.AppImage*
+  distros:
+    # every window of three models under X11 (Xvfb) on other distributions: catches libraries that clash with newer
+    # system ones (a bundled libxkbcommon-x11 once crashed on Arch)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["archlinux:latest", "debian:12", "debian:13", "ubuntu:24.04", "fedora:latest"]
+    container: ${{ matrix.image }}
+    steps:
+      - name: Desktop libraries and Xvfb
+        run: |
+          if command -v pacman; then pacman -Syu --noconfirm --needed git gtk3 libglvnd mesa xorg-server-xvfb xorg-xauth libxkbcommon-x11
+          elif command -v dnf; then dnf install -y git gtk3 mesa-libEGL mesa-libGL libxkbcommon-x11 xorg-x11-server-Xvfb xauth which
+          else apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates \
+            libegl1 libgl1 libdbus-1-3 libxkbcommon-x11-0 xvfb xauth \
+            $(apt-cache show libgtk-3-0t64 >/dev/null 2>&1 && echo libgtk-3-0t64 || echo libgtk-3-0); fi
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage
+          path: dist
+      - name: Render every window under X11
+        run: |
+          chmod +x dist/GHelper-Linux-x86_64.AppImage
+          Xvfb :99 >/dev/null 2>&1 &
+          sleep 2
+          for fx in gu605cw ga402_anime ally_rc71l; do
+            DISPLAY=:99 APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=xcb \
+              dist/GHelper-Linux-x86_64.AppImage --simulate "tests/fixtures/sysfs/$fx" --shots "/tmp/shots/$fx"
+            test "$(ls /tmp/shots/$fx | wc -l)" -ge 10
+          done
   release:
     if: github.event_name == 'release'
-    needs: build
+    needs: [build, distros]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
