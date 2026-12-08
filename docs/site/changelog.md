@@ -1,0 +1,54 @@
+---
+title: Changelog
+description: What changed in each release of G-Helper Linux, newest first.
+---
+
+Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
+
+## Unreleased
+
+### Added
+
+- Import custom performance modes from Windows G-Helper's `config.json` with `--import-windows`. See [Performance modes](features/performance-modes.md).
+- A **Start nvidia-powerd** button in the GPU tab of Fans and Power. It asks for your password through polkit and starts the service when it has stopped. See [GPU](features/gpu.md).
+
+### Changed
+
+- The Fans and Power window now follows mode changes made anywhere while it is open (main window, tray, hotkey, command line, asusctl, AC/battery switching).
+- The red nvidia-powerd warning in the GPU tab is shorter, now that the button does the work.
+
+## 0.2.0 (2026-12-08)
+
+The first release for every model G-Helper supports, not only the GU605CW.
+
+### Added
+
+- **Model layer** with upstream's model checks, per-model power-limit tables and fan limits.
+- **Backends without asusd:** kernel sysfs fallback for performance modes, asus-armoury power limits, custom fan curves and the charge limit.
+- **Desktop layer** for KDE Plasma, GNOME, wlroots compositors and X11: refresh rate, colour profiles, shortcuts, idle detection, window placement.
+- **Custom performance modes:** add, rename, remove, base mode; mid-fan chart, RPM axis, fan calibration, the Advanced (Ryzen) tab and the apply sequence from upstream.
+- **AMD tuning:** power limits, CPU temperature limit and Curve Optimizer through ryzenadj, re-applied after resume.
+- **Keyboard lighting:** Aura families, per-key Custom mode, TUF/Vivobook keyboards, software modes (Heatmap, GPU mode, Battery, Audio), power states and status LEDs.
+- **AniMe Matrix and Slash:** pictures, GIFs, clock, audio bars and text; every Slash mode and pattern.
+- **ROG Ally:** controller mode, bindings, deadzones, vibration, MangoHud FPS limit and Auto TDP.
+- **ASUS mice** and the OMNI receiver.
+- **Key bindings** for M1 to M5, the ROG key and Fn combinations, with custom commands; Fn-lock, camera, touchpad, touchscreen, Screenpad and other toggles.
+- **Display:** EDID-based gamut and colour-temperature profiles, MiniLED, Overdrive, FHD/UHD, HDR, optimal brightness.
+- **Shell:** tray menu and icons, hardware overlay, Updates window, battery health, toast notifications, full command-line parity.
+- `--simulate` renders the interface for other laptop models offline.
+- `install.sh` package hints for pacman, apt, dnf and zypper, an Arch `PKGBUILD`, and [docs/NOT-PORTED.md](reference/not-ported.md).
+
+### Changed
+
+- The command line rejects unknown modes instead of passing them on.
+- The root helper's allowlist grew to cover Fn-lock, cameras, Screenpad and the mute LEDs.
+
+## 0.1 (2026-12-07, not tagged)
+
+The first version: a G-Helper remake for one laptop, the ROG Zephyrus G16 GU605CW.
+
+- Performance modes, fan curves and power limits through asusd, with PPT tuning enabled before power-limit writes.
+- GPU power controls, with the measured behaviour of nvidia-powerd explained in the window.
+- Keyboard backlight timeout through a Wayland input-idle helper.
+- Window placement like G-Helper through a KWin script; the M4 key opens the app.
+- A layout that follows G-Helper's own window designs.

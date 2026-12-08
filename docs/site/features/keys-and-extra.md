@@ -1,0 +1,145 @@
+---
+title: Keys and Extra settings
+description: Bind the ASUS keys to actions and change the hardware switches in the Extra window.
+---
+
+The **Extra** window has three parts: **Bindings** for the ASUS hotkeys, **Backlight** for the keyboard, and **Other** for a set of hardware switches. Open it from the main window, or from the command line:
+
+```bash
+ghelper-linux --open extra
+```
+
+![Extra window (simulated GU605CW)](shots/gu605cw-extra.png)
+
+> [!NOTE]
+> The window shows only the controls that have a working backend on your laptop. A control that is not shown is not available for your model or kernel. The keyboard backlight part is described in [Keyboard lighting](features/keyboard-lighting.md).
+
+## Key bindings
+
+### Rows
+
+Each row is one key and a list of actions. The rows you see depend on the model.
+
+| Row | Default (first entry of the list) |
+| --- | --- |
+| M1 | Volume Down |
+| M2 | Volume Up |
+| M3 | Mute Mic |
+| M4/ROG | Open G-Helper window |
+| FN+F4 | Toggle Aura |
+| FN+C | Toggle Fn-Lock |
+| FN+V | Visual Mode |
+| FN+NmEnt | Calculator (shown on TUF models) |
+
+For M3 and FN+NmEnt the label only names what the key does on its own. G-Helper Linux does nothing for these keys until you bind an action. On Strix models there is an extra M4 row (default Mode), and the ROG row is named M5/ROG.
+
+Some models relabel or hide rows. For example, Zenbook Duo, Z13 and some FX/FA models show FN+F2, FN+F3 and FN+F4 in place of M1 to M3, and the ROG Ally shows Cmd Center, ROG and Back Paddles. See the [Ally page](features/ally.md).
+
+The first entry in each list is the default for that key. It is shown with the name of the default action. Choosing it removes your binding from the config.
+
+### Actions
+
+| Action | What it does |
+| --- | --- |
+| Do nothing | No action. |
+| Volume Down, Volume Up, Volume Mute | Change the default audio output (5% steps). |
+| Backlight Down, Backlight Up | Step the keyboard backlight. The level is stored separately for AC and battery. |
+| PrintScreen | Take a screenshot. |
+| Play / Pause | Send play or pause to the media player. |
+| Toggle Aura | Switch to the next keyboard lighting mode. |
+| Mode | Switch to the next performance mode. |
+| Toggle Screen | Turn the screen off. |
+| Lock Screen | Lock the session. |
+| Toggle Miniled | Cycle the MiniLED mode, on screens that have it. |
+| Toggle Fn-Lock | Toggle Fn-Lock. |
+| Brightness Down, Brightness Up | Change the built-in panel brightness by 10%. |
+| Visual Mode | Switch to the next colour mode of the desktop. |
+| Toggle Touchpad, Toggle Touchscreen | Enable or disable the device. |
+| Mute Mic | Toggle the microphone mute of the default input. |
+| Open G-Helper window | Show or hide the main window. |
+| Calculator | Launch a calculator. |
+| Screenpad Brightness Down, Up | Step the Screenpad brightness by 10%. Shown on Duo models. |
+| Controller Mode, FPS Limit | Ally only. See [Ally](features/ally.md). |
+| Custom | Run a command or send a key combination (see below). |
+
+### Custom actions
+
+Choose **Custom**, then type in the text box next to the list. The text is treated in this order:
+
+1. One to four key names joined by `+`, such as `ctrl+alt+t`, or hexadecimal Windows virtual-key codes, such as `11 12 54`. These are sent as a key press.
+2. Anything else is started as a command.
+
+Sending keys needs one of these: write access to `/dev/uinput` (with python-evdev installed), or `ydotool`, or `wtype`, or `xdotool`. If none is present, the key press fails and the app shows an error.
+
+```text
+ctrl+alt+t
+notify-send "M3 pressed"
+```
+
+The binding is stored in the config as `custom:<text>`. See [Configuration](reference/config.md).
+
+### How keys are read
+
+The app reads the key events itself. It never grabs the device, so the desktop still sees the keys.
+
+| Source | Keys | Access |
+| --- | --- | --- |
+| The `Asus WMI hotkeys` input device (`asus-nb-wmi`) | ROG key on some models, Fn+F4, Fn+F5, Fn+V, Fn+NumpadEnter, M3 | Read access comes from a udev rule installed by `install.sh`. |
+| A desktop global shortcut | M4 (ROG key) on KDE and GNOME | Registered by the app on KDE (kglobalaccel) and GNOME (gsettings custom keybindings, with a portal fallback). |
+
+On many models, including the GU605, the ROG key does not come from the WMI device. It arrives from the keyboard as `KEY_PROG1`. On KDE and GNOME the app registers it as a desktop shortcut instead of reading the keyboard device. The installer does not give your user read access to the keyboard's own event node, because that node carries every keystroke.
+
+If the app cannot read any hotkey device and the desktop has no shortcut support, the **Bindings** section is hidden. [Troubleshooting](troubleshooting/common-issues.md) covers this.
+
+### Keys that no driver reports
+
+No mainline driver reports M1, M2 or Fn+C, so the app cannot see those keys by itself. M3 (`KEY_MICMUTE`) and Fn+NumpadEnter are reported by the WMI device. Fn+F5 defaults to Mode and has no row in Extra.
+
+For any key the app does not see, bind a desktop shortcut to the command line. `--key` runs whatever action that key is bound to in Extra. It takes `m1` to `m5`, `fn_f4`, `fn_f5`, `fnc` (Fn+C), `fnv` (Fn+V), `fne` (Fn+NumpadEnter), `cc` and `paddle`:
+
+```bash
+ghelper-linux --key m4
+ghelper-linux --key fnc
+ghelper-linux --key fn_f5
+```
+
+`--key` runs the action bound to that key in the running app. Without a running app, `--key m4` starts it. `--action NAME` runs one action directly. See [Command line](reference/cli.md).
+
+The default key combinations are described for KDE: `Ctrl+Shift+F12` opens the app and `Ctrl+Shift+F5` switches the mode. On other desktops, bind a key to `ghelper-linux --show` and `ghelper-linux --mode next` yourself.
+
+> [!NOTE]
+> The camera toggle exists in the code (the asus-wmi `camera` attribute, or the USB `authorized` switch of the internal camera). It is not in the action list, and no command-line option reaches it. Only the actions in the table above can be bound.
+
+## Other settings
+
+These switches appear in the **Other** part of the window when your laptop supports them.
+
+| Setting | What it does |
+| --- | --- |
+| Memory assigned to iGPU | Sets the integrated GPU memory (`apu_mem`). Values are in GB, or Auto. Restart to apply. |
+| Stop all apps using GPU when switching to Eco | Closes apps that hold the NVIDIA GPU, without asking. See [GPU](features/gpu.md). |
+| Keep GPU disabled on USB-C charger in Optimized mode | Treats a USB-C charger like battery in Optimized mode. |
+| Boot Sound | Toggles the firmware boot sound. |
+| Disable screen overdrive | Sets `panel_overdrive` to 0 and stores the choice. Shown only if the firmware has that attribute. |
+| Keep app window always on top | Window placement option (KWin only). |
+| Auto Toggle Clamshell Mode | Closing the lid does not sleep while an external monitor is connected. |
+| MCU power saving | Lowers power of the keyboard and peripheral controller on battery (`mcu_powersave`). |
+| XG Mobile | Enables the XG Mobile connector (`egpu_enable`). |
+| Fn-Lock (F-keys first) | Sets Fn-Lock directly. |
+| MiniLED | Selects the MiniLED mode. |
+| Optimal display brightness | Off, On always, or On battery. |
+
+Hardware options are written through asusd when it has the attribute, otherwise to sysfs through the [root helper](reference/helper.md). Fn-Lock uses `fnlock_default` of `asus-nb-wmi`, or the `fn_lock` attribute of `hid-asus`. On some models the value is inverted. The app handles that for you.
+
+Only the boot sound option is verified on the GU605CW. The other hardware switches are tested against fixtures. See [Not ported](reference/not-ported.md) for the keys and tools that Windows has and Linux does not, such as the status LEDs, the mic-mute LED on some models and the Screenpad toggle key.
+
+## Touchpad and touchscreen
+
+The toggles work through the desktop:
+
+| Device | KDE | GNOME | X11 |
+| --- | --- | --- | --- |
+| Touchpad | KWin input devices | `gsettings` | `xinput` |
+| Touchscreen | KWin input devices | not supported | `xinput` |
+
+If the desktop is not in the table, the action reports an error.

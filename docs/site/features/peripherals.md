@@ -1,0 +1,84 @@
+---
+title: ASUS mice
+description: Settings for ASUS ROG and TUF mice, including the OMNI receiver, DPI, polling, lighting and buttons.
+---
+
+G-Helper Linux can configure ASUS gaming mice that are connected to your laptop. It uses the same protocol as Windows G-Helper, over the `hidraw` device of the mouse. It does not depend on libratbag.
+
+![Mouse window (simulated device on a GU605CW fixture)](shots/gu605cw_mice-mouse.png)
+
+> [!WARNING]
+> No ASUS mouse was available during development. The code is checked against the byte sequences of Windows G-Helper and a simulated mouse firmware in tests. The screenshot shows the simulated device. Treat every mouse feature as untested on hardware. See [Not ported](reference/not-ported.md).
+
+## Supported mice
+
+The code has 63 mouse models, with wired and wireless variants counted separately. They include:
+
+- ROG Chakram, Chakram X, Chakram Core
+- ROG Gladius II (Origin, Core, Wireless) and Gladius III (Aimpoint, Eva 2)
+- ROG Keris (Wireless, Aimpoint, EVA Edition) and Keris II (Ace, Origin, Origin KJP)
+- ROG Harpe Ace (Aim Lab, Extreme, Mini) and Harpe II Ace
+- ROG Strix Impact, Impact II, Impact III, Strix Carry
+- ROG Pugio, Pugio II, Spatha X, Balteus, Balteus Qi, and the Bulwark Dock
+- TUF Gaming M3, M3 Gen II, M4 Air, M4 (Wireless), M5, Mini Miku Edition
+- TX Gaming Mouse and Mini, ASUS Mouse MD200, ProArt Mouse MD301
+
+A mouse that is not in the code is not shown. Keyboards and headsets are not supported.
+
+### OMNI receiver
+
+The OMNI receiver (USB product `1ace`) can hold several paired devices. G-Helper Linux asks the receiver which devices are paired and takes the first mouse it knows. It skips keyboards. The code knows 12 receiver device IDs. Mice behind a receiver can use polling rates from 125 to 8000 Hz when the receiver has its booster on.
+
+## Access to the device
+
+The installer adds the udev rule `70-ghelper-linux-hid.rules`. It gives the logged-in user access (`uaccess`) to every `hidraw` device of ASUS (vendor `0b05`), and that includes the mice. Reload the rules or replug the mouse after installing. See [The root helper](reference/helper.md).
+
+> [!NOTE]
+> If Piper or `ratbagd` is running, it can overwrite changes made by G-Helper, and the other way round. Stop `ratbagd` if the two conflict.
+
+## Main window
+
+A panel appears on the main window when a mouse is connected. It has up to three buttons, one per connected device, each with a battery gauge and the name of the device. The percentage is shown unless the config key `mouse_battery` is `0`. A charging mouse is marked as charging.
+
+Click a button to open its settings window. Click again while it is open to close it. A mouse that is not ready shows no percentage. Hovering over it asks it for its battery again.
+
+You can also open the window from the command line:
+
+```bash
+ghelper-linux --open mouse
+ghelper-linux --open mouse2
+```
+
+## Detection and battery
+
+A background worker looks for ASUS `hidraw` devices every 3 seconds. It connects new mice and drops the ones that were unplugged. Every 20 seconds it reads the battery again. After the laptop resumes from sleep, it looks again at once. Detection is by polling, because `hidraw` has no change events.
+
+## Mouse window
+
+Which controls appear depends on the model. A control that a model lacks is not shown.
+
+| Section | Controls |
+| --- | --- |
+| Top | Battery level and charging state, and a **Profile** list (Profile 1 and up). |
+| Performance | DPI profile buttons and the DPI value; **Polling Rate**; **Angle Snapping / Tuning**; **Motion Sync**; **Zone Mode**; **Button Response** (debounce); **Lift Off Distance** (Low or High); **Acceleration** and **Deceleration**. |
+| Lighting | A brightness slider; one button per lighting zone (Logo, Scrollwheel, Underglow, All, Dock); **Lighting Mode**; **Color**; **Random**; **Animation Speed** (Slow, Normal, Fast); **Animation Direction**; **Sync with laptop**. |
+| Energy | **Auto Power Off After** (1, 2, 3, 5 or 10 minutes, or Never); **Low Battery Warning at**. |
+| Bottom | **Export Profile**, **Import Profile** and **Synchronize with mouse**. |
+
+Lighting modes are Static, Breathe, Color Cycle, Rainbow, React, Comet, Battery State and Off. Each model offers a subset.
+
+### Key bindings
+
+Mice with programmable buttons show a **Key Bindings** column with one list per button. The groups are Mouse, Multimedia and Keyboard. Some models add Joystick actions or the Speed Shift action. Mice that support Speed Shift show **Normal** and **Shift** layer buttons. **Reset** restores the default bindings.
+
+### Profiles
+
+**Export Profile** saves the settings to a `.gmp1` file ("G-Helper Mouse Profile V1"). **Import Profile** reads one back. The format is the GMP1 format that Windows G-Helper uses.
+
+### Sync with laptop
+
+With **Sync with laptop** on (config key `mouse_aura_sync`), a change of the laptop keyboard's lighting mode, colour or speed is copied to the mouse. Streaming the live colour of software lighting modes to the mouse is not hooked up yet.
+
+## Not available on Linux
+
+Several parts of Windows G-Helper are missing for mice: the button combos group, the input-report listener (the window polls the profile every 2 seconds while it is open instead), udev hotplug events and battery popups. See [Not ported](reference/not-ported.md).

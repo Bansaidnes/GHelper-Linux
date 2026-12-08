@@ -1,0 +1,13 @@
+[
+  {"title": "Getting started", "pages": ["index", "getting-started/install", "getting-started/first-launch", "getting-started/uninstall"]},
+  {"title": "Hardware and Linux", "pages": ["hardware/compatibility", "hardware/backends", "hardware/linux"]},
+  {"title": "Window gallery", "pages": ["gallery"]},
+  {"title": "Features", "pages": [
+    "features/performance-modes", "features/fans-and-power", "features/gpu", "features/amd-tuning",
+    "features/screen", "features/keyboard-lighting", "features/anime-and-slash", "features/battery",
+    "features/keys-and-extra", "features/ally", "features/peripherals", "features/overlay-and-tray"]},
+  {"title": "Troubleshooting", "pages": ["troubleshooting/common-issues", "troubleshooting/logs"]},
+  {"title": "Reference", "pages": ["reference/cli", "reference/config", "reference/helper", "reference/not-ported",
+    "reference/development", "reference/architecture"]},
+  {"title": "Changelog", "pages": ["changelog"]}
+]

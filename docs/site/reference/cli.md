@@ -1,0 +1,149 @@
+---
+title: Command line
+description: Every option of the ghelper-linux command, with examples and exit codes.
+---
+
+The `ghelper-linux` command starts the app and also controls it. If the app is already running in the tray, options that change something are sent to it. Otherwise, the command does the work itself and exits.
+
+```bash
+ghelper-linux --help
+```
+
+From a source checkout, use `.venv/bin/python -m ghelper_linux` instead of `ghelper-linux`. See [Development](reference/development.md).
+
+## How commands reach the app
+
+The running app listens on a local socket named `ghelper-linux`. The command connects to it and sends one short message. If nothing answers within 300 ms, the app is treated as not running.
+
+When the app handles the command, its settings stay current. When it does not, the command runs the operation itself, with a fresh load of the [config file](reference/config.md).
+
+Operations that change the machine can be combined in one call. They run in a fixed order, whatever the order on the command line. `--import-windows`, `--charge`, `--aura` and `--overlay` run first, in the order they are given. Then `--mode`, `--gpu`, `--refresh` and `--kbd` run, also in the order they are given.
+
+```bash
+ghelper-linux --mode turbo --refresh high --overlay on
+```
+
+## Starting the app
+
+| Option | What it does |
+| --- | --- |
+| (none) | Opens the main window. If the app is already running, shows its main window. |
+| `--tray` | Starts in the tray without a window. The autostart entry uses this. |
+| `--show` | Opens the main window. |
+
+If the desktop has no system tray, the main window opens even with `--tray`.
+
+## Changing settings
+
+| Option | Values | Effect |
+| --- | --- | --- |
+| `--mode MODE` | `silent`, `balanced`, `turbo`, `next`, `prev`, or a custom mode id such as `custom3` | Switches the performance mode. `next` and `prev` cycle through all modes. |
+| `--gpu MODE` | `eco`, `standard`, `optimized`, `ultimate` | Switches the GPU mode. Ultimate needs a MUX model and a reboot. |
+| `--charge [N]` | `N` from 40 to 100 | Sets the charge limit. Without `N`, applies the saved limit. |
+| `--refresh VALUE` | `toggle`, `auto`, `low`, `high` | Sets the screen refresh rate. |
+| `--kbd DIRECTION` | `up`, `down` | Changes the keyboard backlight brightness by one step. |
+| `--aura DIRECTION` | `next`, `prev` | Cycles the keyboard lighting mode. |
+| `--overlay VALUE` | `on`, `off`, `toggle` | Controls the [hardware overlay](features/overlay-and-tray.md). |
+| `--import-windows FILE` | path to a `config.json` | Adds the custom modes from Windows G-Helper. |
+
+Custom mode ids are `custom3` to `custom19`. They are shown in the error message when you give an unknown mode.
+
+On models limited to 60, 80 and 100, `--charge` rounds the value the same way as the slider. See [Battery](features/battery.md).
+
+`--import-windows` reads the file that Windows G-Helper keeps in `%APPDATA%\GHelper\config.json`. It imports only the custom modes (fan curves, limits, GPU clocks, auto-apply flags). It does not change the three built-in modes, and it never replaces an existing mode with the same name. The command prints `imported modes: ...` or `no new custom modes to import`.
+
+### Examples
+
+```bash
+ghelper-linux --mode next
+ghelper-linux --mode silent
+ghelper-linux --gpu eco
+ghelper-linux --charge 80
+ghelper-linux --charge
+ghelper-linux --refresh toggle
+ghelper-linux --kbd up
+ghelper-linux --aura next
+ghelper-linux --overlay toggle
+ghelper-linux --import-windows ~/Downloads/config.json
+```
+
+## Opening windows
+
+| Option | Effect |
+| --- | --- |
+| `--open WINDOW` | Opens a window of the running app. |
+| `--tab TAB` | With `--open fans`, selects the tab: `cpu`, `gpu` or `uv`. |
+
+The window names are:
+
+| Name | Window |
+| --- | --- |
+| `fans` | Fans and Power |
+| `extra` | Extra settings, see [Keys and Extra](features/keys-and-extra.md) |
+| `slash`, `matrix` | Slash and AniMe Matrix, see [AniMe Matrix and Slash](features/anime-and-slash.md) |
+| `updates` | Updates |
+| `aura_keys` | Per-key lighting editor |
+| `handheld` | ROG Ally controller, see [ROG Ally](features/ally.md) |
+| `mouse`, `mouse2` | The first and second connected mouse, see [ASUS mice](features/peripherals.md) |
+| `overlay` | Overlay settings |
+
+`--open` needs a running app. Without one, it prints `ghelper-linux is not running (start it, then use --open)` and exits with 1.
+
+```bash
+ghelper-linux --open fans --tab gpu
+ghelper-linux --open updates
+```
+
+## Actions and keys
+
+| Option | Effect |
+| --- | --- |
+| `--action NAME` | Runs a hotkey action in the running app. |
+| `--key KEY` | Acts as if an ASUS key was pressed. The key's binding is used. `KEY` is `m1` to `m5`, `fn_f4`, `fn_f5`, `fnc`, `fnv`, `fne`, `cc` or `paddle`. |
+
+`--action` takes the id of any action in the key binding list. The ones that make sense without arguments include `mode`, `aura`, `screen`, `gpu`, `mute`, `volume_up`, `volume_down`, `backlight_up`, `backlight_down`, `lock`, `screen_off`, `touchpad` and `micmute`. `screen` toggles the refresh rate. `gpu` toggles between Eco and Standard. Without a running app, it prints `ghelper-linux is not running` and exits with 1. A running app silently ignores a name it does not know, and the command still exits with 0. See [Keys and Extra](features/keys-and-extra.md).
+
+`--key m4` is meant for a desktop shortcut or compositor key binding. If the app is not running, `--key` starts it and opens the main window.
+
+```bash
+ghelper-linux --action mode
+ghelper-linux --key m4
+```
+
+## Testing options
+
+| Option | Effect |
+| --- | --- |
+| `--simulate FIXTURE` | Shows the UI for another laptop model, from `tests/fixtures/sysfs/FIXTURE`. Nothing is written to the machine. |
+| `--shots DIR` | With `--simulate`, saves a PNG of every window to `DIR` and exits. |
+| `-v`, `--verbose` | Prints informational messages to the terminal. |
+
+See [Development](reference/development.md) for the fixture list and [Logs](troubleshooting/logs.md).
+
+```bash
+ghelper-linux --simulate amd_ga403
+ghelper-linux --simulate ally_rc71l --shots /tmp/shots
+```
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The command worked, or it was sent to the running app. |
+| 1 | An operation failed. For `--open` and `--action`: the app is not running. For `--simulate`: at least one window failed to build. |
+| 2 | `--mode` was given an unknown mode, or the arguments could not be parsed. |
+
+When an operation fails and the command ran it directly, it prints `ghelper-linux: <reason>` on standard error. When the running app handles the command, it does not report errors back to the shell. The exit code is 0 as soon as the message is delivered, and a failure shows as a tray notification and a log line in the app.
+
+## Bind commands to keys
+
+Most desktops can run a command from a keyboard shortcut. These are useful targets:
+
+```bash
+ghelper-linux --show
+ghelper-linux --mode next
+ghelper-linux --key m4
+ghelper-linux --overlay toggle
+```
+
+On KDE, the app registers `Ctrl+Shift+F12` for `--show` and `Ctrl+Shift+F5` for `--mode next`. Elsewhere, bind them yourself.

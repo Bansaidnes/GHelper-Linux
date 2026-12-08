@@ -1,0 +1,139 @@
+---
+title: Install
+description: Requirements, package names per distribution, and what install.sh puts on your system.
+---
+
+## Requirements
+
+| | Needed | Notes |
+|---|---|---|
+| Required | Python 3 | |
+| Required | PySide6 (Qt for Python 6) | The `QtWidgets` and `QtNetwork` modules. |
+| Required | dbus-python | |
+| Recommended | `asusctl` (the `asusd` daemon) | From [asus-linux.org](https://asus-linux.org). |
+| Recommended | `supergfxctl` (the `supergfxd` daemon) | GPU mode switching. From [asus-linux.org](https://asus-linux.org). |
+| Optional | numpy | Faster audio analysis for audio-reactive lighting. |
+| Optional | python-evdev | Used for hotkey decoding. |
+| Optional | `ryzenadj` | AMD power limits and Curve Optimizer. |
+| Optional | MangoHud | FPS limit on the ROG Ally. |
+| Optional | `gcc`, `make` and the Wayland client headers | Build the keyboard backlight idle helper. |
+| Optional | `pkexec` (polkit) | Needed for settings that write as root. |
+
+Without the optional parts, the features that need them stay hidden or report an error. The app itself still runs.
+
+## Install the dependencies
+
+`install.sh` does not install packages for you. It checks for the Python modules and prints these hints for your package manager if something is missing.
+
+### Arch and derivatives (pacman)
+
+```bash
+sudo pacman -S pyside6 python-dbus
+# optional
+sudo pacman -S python-numpy python-evdev ryzenadj mangohud
+```
+
+### Debian and Ubuntu (apt)
+
+```bash
+sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtnetwork python3-dbus
+# optional
+sudo apt install python3-numpy python3-evdev mangohud
+```
+
+`ryzenadj` has no package in this list. Build it from [github.com/FlyGoat/RyzenAdj](https://github.com/FlyGoat/RyzenAdj).
+
+### Fedora (dnf)
+
+```bash
+sudo dnf install python3-pyside6 python3-dbus
+# optional
+sudo dnf install python3-numpy python3-evdev mangohud
+```
+
+Get `ryzenadj` from [github.com/FlyGoat/RyzenAdj](https://github.com/FlyGoat/RyzenAdj).
+
+### openSUSE (zypper)
+
+```bash
+sudo zypper install python3-pyside6 python3-dbus-python
+# optional
+sudo zypper install python3-numpy python3-evdev MangoHud
+```
+
+Get `ryzenadj` from [github.com/FlyGoat/RyzenAdj](https://github.com/FlyGoat/RyzenAdj).
+
+### Other distributions
+
+Install PySide6 and dbus-python with pip, and numpy, evdev, `ryzenadj` and MangoHud if you want them:
+
+```bash
+pip install --user PySide6 dbus-python
+```
+
+Install `asusctl` and `supergfxctl` separately for the full feature set. See [Linux distributions and desktops](hardware/linux.md).
+
+## Run install.sh
+
+Clone or download the repository, then run the script from its folder as your normal user:
+
+```bash
+git clone https://github.com/Bansaidnes/GHelper-Linux.git
+cd GHelper-Linux
+bash install.sh
+```
+
+The script asks for `sudo` once, for the system files. Run it again at any time to update. To remove everything, see [Uninstall](getting-started/uninstall.md).
+
+> [!NOTE]
+> `install.sh` keeps using the checkout. The launcher it writes points at the folder you ran the script from, so do not move or delete that folder after installing.
+
+### What it installs
+
+Files in your home directory:
+
+| File | Purpose |
+|---|---|
+| `~/.local/bin/ghelper-linux` | Launcher. Sets `PYTHONPATH` to the checkout and runs `python3 -m ghelper_linux`. |
+| `~/.local/share/applications/ghelper-linux.desktop` | The app menu entry. |
+| `~/.local/share/icons/hicolor/256x256/apps/ghelper-linux.png` | The app icon, rendered from the bundled icon. |
+| `~/.config/autostart/ghelper-linux.desktop` | Starts the app in the tray at login (`ghelper-linux --tray`). |
+| `~/.config/systemd/user/ghelper-linux-charge.service` | User unit, enabled by the script. It runs `ghelper-linux --charge` at login to re-apply your saved charge limit. |
+| `~/.local/lib/ghelper-linux/ghelper-idle` | Keyboard backlight idle helper. Built only if `make`, `gcc` and the Wayland headers are present. |
+
+On KDE (when `kwriteconfig6` exists) the script also registers global shortcuts. See [First launch](getting-started/first-launch.md#default-shortcuts).
+
+Files outside your home directory, installed with `sudo`:
+
+| File | Purpose |
+|---|---|
+| `/usr/local/libexec/ghelper-linux-helper` | The root helper. It writes to an allowlist of sysfs paths and runs NVIDIA and `ryzenadj` actions. See [Root helper](reference/helper.md). |
+| `/usr/share/polkit-1/actions/org.ghelperlinux.helper.policy` | The polkit policy for the helper. |
+| `/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules` | Lets you read the `Asus WMI hotkeys` input device. |
+| `/etc/udev/rules.d/70-ghelper-linux-hid.rules` | Lets you talk to ASUS HID devices (vendor `0b05`) such as keyboards, AniMe Matrix, Slash, Ally controller and mice. |
+| `/etc/systemd/system/ghelper-linux-gpu.service` | Enabled system unit. It restores saved NVIDIA clock offsets and limits at boot and after suspend or hibernate. It does nothing without an NVIDIA GPU. |
+
+The script then reloads systemd and udev. If you installed the udev rules for the first time, log out and in so the new device access applies.
+
+## Arch package
+
+An Arch `PKGBUILD` is in `packaging/aur` in the repository. It is not published on the AUR. Build it with `makepkg` from that folder:
+
+```bash
+cd packaging/aur
+makepkg -si
+```
+
+The package downloads the source for the version in the `PKGBUILD` (currently 0.2.0), installs the Python package system-wide, and puts the helper at `/usr/lib/ghelper-linux/ghelper-linux-helper`. It depends on `python`, `pyside6`, `python-dbus` and `polkit`, and lists `asusctl`, `supergfxctl`, `python-numpy`, `python-evdev`, `ryzenadj`, `mangohud` and `nvidia-utils` as optional dependencies.
+
+## Run from a git checkout
+
+You can run the app without installing anything. Install the required Python packages first, then from the checkout:
+
+```bash
+python3 -m ghelper_linux
+```
+
+Writes that need root go through the helper. Without `install.sh` (or the package) the helper is missing and those settings report "Root helper not installed". Settings that asusd handles, or that your user can already write, still work. Hotkeys and HID devices also need the udev rules.
+
+You can see how another model would look without any hardware by running a simulated fixture. See [Compatibility](hardware/compatibility.md#check-your-model).

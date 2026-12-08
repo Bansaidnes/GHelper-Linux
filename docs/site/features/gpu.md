@@ -1,0 +1,136 @@
+---
+title: GPU
+description: Switch GPU modes, and tune GPU power, thermal target and NVIDIA clocks for each performance mode.
+---
+
+This page covers two things: the GPU mode (which GPU drives the system) and the GPU settings in the [Fans and Power](features/fans-and-power.md) window.
+
+## GPU modes
+
+The GPU Mode panel in the main window has up to four buttons. Only the modes your laptop supports are shown. The panel is hidden if the laptop has no discrete GPU or no way to switch it.
+
+| Mode | What it does | Needs |
+|---|---|---|
+| Eco | Turns the discrete GPU off. Only the integrated GPU is used. | Firmware or supergfxd support for turning the dGPU off. |
+| Standard | Both GPUs are on. The discrete GPU is used on demand. | Always offered when the panel is shown. |
+| Optimized | Uses Eco on battery and Standard on AC. | Same as Eco. |
+| Ultimate | Routes the laptop screen to the discrete GPU. | A MUX switch. A reboot finishes the change. |
+
+The title of the panel names the active state: iGPU only, iGPU + dGPU or dGPU exclusive.
+
+### How modes are switched
+
+G-Helper Linux uses the first of these that works:
+
+1. **supergfxd.** The app calls its D-Bus API. Eco is supergfxd's Integrated mode, Standard is Hybrid, and Ultimate is the ASUS MUX dGPU mode. supergfxd tells the app what the user must do next: nothing, log out, or reboot.
+2. **ASUS firmware attributes.** Without supergfxd, the app writes `dgpu_disable` and `gpu_mux_mode` (from `asus-armoury`, or the older `asus-nb-wmi` nodes). For Eco it first detaches the GPU and its audio function from the PCI bus, then sets `dgpu_disable`. Going back to Standard sets it to 0 and rescans the PCI bus. Ultimate is the MUX switch.
+
+If neither exists, the app reports that there is no GPU switching on this laptop. See [Backends](hardware/backends.md).
+
+### Eco
+
+Apps that use the NVIDIA GPU block Eco. When you choose Eco, the app lists them and asks whether to stop them. They get SIGTERM, then SIGKILL after three seconds. Compositors and X servers are never offered. If you turn on **Stop all apps using GPU when switching to Eco** in Extra, the app stops them without asking.
+
+On models whose dGPU cannot be switched off, a **Stop GPU Applications** button takes the place of Eco.
+
+> [!NOTE]
+> Only processes of your own user are checked. If another user's process holds the GPU, the switch can fail, and supergfxd reports the reason.
+
+### Optimized
+
+Optimized stores a setting in the app and picks Eco or Standard from the power source:
+
+- On battery, it switches to Eco.
+- On AC, it switches to Standard.
+- With **Keep GPU disabled on USB-C charger in Optimized mode** on in Extra, a USB-C charger counts as battery.
+
+The switch happens when you plug in or unplug the charger. The app does not switch while an earlier switch is still waiting for a logout or reboot.
+
+### Ultimate
+
+Ultimate asks for confirmation, because it needs a reboot. The change takes effect after the reboot. Models without a MUX switch do not show the button.
+
+### Other ways to switch
+
+```bash
+ghelper-linux --gpu eco
+ghelper-linux --gpu standard
+ghelper-linux --gpu optimized
+ghelper-linux --gpu ultimate
+```
+
+The command prints the next step (`nothing`, `logout` or `reboot`). The tray menu lists the GPU modes too.
+
+## GPU settings
+
+The **GPU** tab of the Fans and Power window is shown when an NVIDIA GPU is on the PCI bus, or when the firmware exposes the ASUS GPU power attributes. All values are stored per [performance mode](features/performance-modes.md) and applied when the mode is applied.
+
+### Power settings
+
+These three sliders write `asus-armoury` firmware attributes. Each is shown only when the firmware has the attribute.
+
+| Slider | Attribute | Notes |
+|---|---|---|
+| GPU Power | `nv_tgp` | Total graphics power. See below. |
+| Dynamic Boost | `nv_dynamic_boost` | NVIDIA Dynamic Boost limit, in watts. |
+| Thermal Target | `nv_temp_target` | Temperature target in °C. |
+
+The range comes from the firmware. If the firmware gives no maximum, a per-model range is used. The defaults are 5 to 25 W for Dynamic Boost, 75 to 87 °C for the thermal target and 0 to 75 W for GPU Power. Some models override them. Hover over a slider to see its range and default.
+
+Releasing a slider saves the value for the mode and writes it. Values you have saved are written every time the mode is applied, even if **Apply Power Limits** is off. Writing power attributes through asusd follows the same rule as the CPU limits: see [the asusd rule](features/fans-and-power.md#the-asusd-rule-for-power-limits).
+
+**GPU Power** is shown relative to the base graphics power of the GPU (`nv_base_tgp`), as `<total>W (+<extra>)`. On the GU605CW the firmware reports the minimum equal to the base value.
+
+> [!NOTE]
+> On a GU605C, the slider's tooltip lists values measured under load on a GU605CW: +20 is about 90 W, +40 about 124 W, +60 about 143 W, and +75 and above about 164 W (a plateau). On the GU605CW the value is watts added to the 80 W base, and the extra power is only drawn while nvidia-powerd runs. Other models are not measured.
+
+### nvidia-powerd
+
+`nvidia-powerd` is NVIDIA's Dynamic Boost daemon. It sets the live power limit while the GPU is under load. Without it, the GPU is held at its base power.
+
+The GPU tab shows the GPU's vBIOS power range and the current live limit. When the `nvidia-powerd` unit is installed but not running, the tab shows a warning that the GPU is held at its base power, and a **Start nvidia-powerd** button.
+
+The button asks for your password through polkit (`pkexec`) and runs:
+
+```bash
+systemctl reset-failed nvidia-powerd.service
+systemctl enable --now nvidia-powerd.service
+```
+
+This matters because asusd restarts `nvidia-powerd` on every GPU power write. After too many restarts systemd gives up and the unit stays failed. The app skips writes that would not change a value, to reduce restarts.
+
+If the unit is not installed at all, the button is not shown. It is part of NVIDIA's driver packages (on Arch, `nvidia-utils`).
+
+### NVIDIA clocks
+
+These sliders appear only while the NVIDIA GPU is present, which excludes Eco mode. They use NVML through the root helper and ask for your password through polkit.
+
+| Slider | Range | Notes |
+|---|---|---|
+| Core Clock Limit | Up to the GPU's maximum clock, in 15 MHz steps | Below 300 MHz it reads "Default" and removes the limit. It is the same as `nvidia-smi -lgc`. |
+| Core Clock Offset | -250 to +250 MHz, in 5 MHz steps | Narrowed to the driver's allowed range if that is smaller. |
+| Memory Clock Offset | The driver's allowed range, limited to -500 to +1500 MHz, in 50 MHz steps | |
+
+If the driver reports no clock offset support, the offset sliders are hidden. If the root helper or `pkexec` is missing, the sliders are disabled and the tooltip says why.
+
+The helper checks every value against the driver's range before it writes. It also stores the last offsets and clock limit. The `ghelper-linux-gpu.service` unit, which the installer enables, restores them at boot and after suspend or hibernate. When the mode changes, the new mode's values are applied. A mode with no offsets resets them, once any mode uses offsets.
+
+The GPU power limit itself is not offered as a slider on the NVML side: NVIDIA's driver refuses to set it on laptop GPUs. The firmware GPU Power slider and nvidia-powerd are the route for that.
+
+> [!WARNING]
+> Offsets and clock limits can make the GPU unstable. Change them in small steps.
+
+## AMD discrete GPUs
+
+The code has a backend for AMD dGPU tuning (the overdrive table, core offset, clock caps and power cap), but no window uses it. It is untested on hardware. See [Not ported](reference/not-ported.md).
+
+## Untested on hardware
+
+Only the GU605CW (Intel and NVIDIA) was available for development. These paths are untested:
+
+- AMD dGPU controls.
+- How `nv_tgp` maps to watts on models other than the GU605CW (see the note above).
+
+## Not available on Linux
+
+Cross Loading and GPU-to-CPU Dynamic Boost have no firmware attribute on Linux and are not shown. See [Not ported](reference/not-ported.md).
