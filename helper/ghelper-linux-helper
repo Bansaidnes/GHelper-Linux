@@ -1,0 +1,84 @@
+#!/usr/bin/python3 -I
+"""Root helper for G-Helper Linux. Only does NVML GPU clock offsets, validated
+against the ranges the driver reports, and remembers them so they can be
+re-applied at boot / after resume (NVIDIA resets them).
+
+  ghelper-linux-helper offsets <core_mhz> <memory_mhz>
+  ghelper-linux-helper restore
+"""
+import ctypes
+import json
+import os
+import sys
+
+STATE = "/var/lib/ghelper-linux/gpu.json"
+GRAPHICS, MEM = 0, 2
+
+
+class Off(ctypes.Structure):
+    _fields_ = [("version", ctypes.c_uint), ("type", ctypes.c_uint), ("pstate", ctypes.c_uint),
+                ("clockOffsetMHz", ctypes.c_int), ("minClockOffsetMHz", ctypes.c_int),
+                ("maxClockOffsetMHz", ctypes.c_int)]
+
+
+VER = ctypes.sizeof(Off) | (1 << 24)
+
+
+def die(msg, code=1):
+    print(msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def nvml():
+    lib = ctypes.CDLL("libnvidia-ml.so.1")
+    if lib.nvmlInit_v2():
+        die("NVML init failed")
+    dev = ctypes.c_void_p()
+    if lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(dev)):
+        die("no NVIDIA GPU")
+    return lib, dev
+
+
+def set_offsets(core: int, mem: int):
+    lib, dev = nvml()
+    for which, val in ((GRAPHICS, core), (MEM, mem)):
+        o = Off(version=VER, type=which, pstate=0)
+        if lib.nvmlDeviceGetClockOffsets(dev, ctypes.byref(o)):
+            die(f"cannot read clock offset range (type {which})")
+        if not o.minClockOffsetMHz <= val <= o.maxClockOffsetMHz:
+            die(f"offset {val} outside {o.minClockOffsetMHz}..{o.maxClockOffsetMHz}")
+        o.clockOffsetMHz = val
+        rc = lib.nvmlDeviceSetClockOffsets(dev, ctypes.byref(o))
+        if rc:
+            die(f"set offset failed (NVML error {rc})")
+    lib.nvmlShutdown()
+
+
+def main(argv):
+    if os.geteuid() != 0:
+        die("must run as root (pkexec)")
+    if len(argv) == 3 and argv[0] == "offsets":
+        try:
+            core, mem = int(argv[1]), int(argv[2])
+        except ValueError:
+            die("offsets must be integers")
+        set_offsets(core, mem)
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        with open(STATE, "w") as f:
+            json.dump({"core": core, "memory": mem}, f)
+        print(f"GPU offsets: core {core:+d} MHz, memory {mem:+d} MHz")
+    elif argv == ["restore"]:
+        try:
+            with open(STATE) as f:
+                s = json.load(f)
+        except (OSError, ValueError):
+            return
+        if s.get("core") or s.get("memory"):
+            set_offsets(int(s.get("core", 0)), int(s.get("memory", 0)))
+            print("GPU offsets restored")
+    else:
+        die(__doc__, 2)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

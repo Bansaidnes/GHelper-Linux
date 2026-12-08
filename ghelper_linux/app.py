@@ -1,0 +1,201 @@
+"""Tray app: one instance, tray icon that follows the GPU mode (like G-Helper), the main window,
+the sub-windows, and the ASUS hotkey actions."""
+from __future__ import annotations
+
+import logging
+import sys
+
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QAction, QCursor, QGuiApplication, QIcon
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+from . import actions, hotkeys, osd
+from .autostart import Autostart
+from .backend import asusd, gfx
+from .backend.sensors import Sensors
+from .controller import Controller
+from .ui import theme
+
+log = logging.getLogger("ghelper")
+SOCKET = "ghelper-linux"
+TRAY_ICON = {"eco": "eco.ico", "standard": "standard.ico", "optimized": "standard.ico", "ultimate": "ultimate.ico"}
+
+
+def send_to_running(msg: str) -> bool:
+    s = QLocalSocket()
+    s.connectToServer(SOCKET)
+    if not s.waitForConnected(300):
+        return False
+    s.write(msg.encode())
+    s.flush()
+    s.waitForBytesWritten(300)
+    s.disconnectFromServer()
+    return True
+
+
+class App:
+    def __init__(self, qapp: QApplication):
+        self.qapp = qapp
+        self.ctl = Controller()
+        self.autostart = Autostart()
+        self.windows = {}
+        from .ui.settings import SettingsWindow
+        self.main = SettingsWindow(self.ctl, open_fans=lambda: self.open("fans"), open_extra=lambda: self.open("extra"),
+                                   open_slash=lambda: self.open("slash"), open_updates=lambda: self.open("updates"),
+                                   quit_app=self.quit, autostart=self.autostart)
+        self.main.setWindowIcon(theme.icon("standard.ico"))
+
+        self.server = QLocalServer()
+        QLocalServer.removeServer(SOCKET)
+        self.server.listen(SOCKET)
+        self.server.newConnection.connect(self._on_message)
+
+        self.tray = QSystemTrayIcon(theme.icon("standard.ico"))
+        self.tray.setToolTip("G-Helper Linux")
+        self.tray.activated.connect(self._on_tray)
+        self.tray.setContextMenu(self._menu())
+        self.tray.show()
+        self._tray_timer = QTimer()
+        self._tray_timer.timeout.connect(self.update_tray)
+        self._tray_timer.start(5000)
+        self.update_tray()
+
+        self.keys = hotkeys.HotkeyReader()
+        self.keys.pressed.connect(self.on_hotkey)
+        if not self.keys.start():
+            log.info("hotkeys off: %s", hotkeys.available()[1])
+
+        # Apply the current mode's saved limits once at start (G-Helper does this on launch).
+        try:
+            self.ctl.apply_mode_settings(self.ctl.mode())
+        except asusd.AsusdError as e:
+            log.warning("startup apply: %s", e)
+
+    # ------------------------------------------------------------ windows
+    def open(self, name: str):
+        w = self.windows.get(name)
+        if w is None:
+            if name == "fans":
+                from .ui.fans import FansWindow
+                w = FansWindow(self.ctl)
+            elif name == "extra":
+                from .ui.extra import ExtraWindow
+                w = ExtraWindow(self.ctl)
+            elif name == "slash":
+                from .ui.slash import SlashWindow
+                w = SlashWindow(self.ctl)
+            elif name == "updates":
+                from .ui.updates import UpdatesWindow
+                w = UpdatesWindow()
+            w.setWindowIcon(theme.icon("standard.ico"))
+            self.windows[name] = w
+        w.show()
+        w.raise_()
+        w.activateWindow()
+
+    def show_main(self):
+        self.main.show()
+        self.main.raise_()
+        self.main.activateWindow()
+
+    def toggle_main(self):
+        if self.main.isVisible() and self.main.isActiveWindow():
+            self.main.hide()
+        else:
+            self.show_main()
+
+    def quit(self):
+        self.tray.hide()
+        self.qapp.quit()
+
+    # ------------------------------------------------------------ tray
+    def _menu(self) -> QMenu:
+        m = QMenu()
+        for mode in ("silent", "balanced", "turbo"):
+            a = QAction(mode.capitalize(), m)
+            a.triggered.connect(lambda _=False, mode=mode: self.run(lambda: self.ctl.set_mode(mode, osd.show)))
+            m.addAction(a)
+        m.addSeparator()
+        for g in ("eco", "standard", "optimized", "ultimate"):
+            a = QAction(g.capitalize(), m)
+            a.triggered.connect(lambda _=False, g=g: self.set_gpu(g))
+            m.addAction(a)
+        m.addSeparator()
+        a = QAction("Open G-Helper", m)
+        a.triggered.connect(self.show_main)
+        m.addAction(a)
+        a = QAction("Quit", m)
+        a.triggered.connect(self.quit)
+        m.addAction(a)
+        return m
+
+    def _on_tray(self, reason):
+        if reason == QSystemTrayIcon.Trigger:
+            self.toggle_main()
+
+    def update_tray(self):
+        try:
+            gm = self.ctl.gpu_mode()
+            mode = self.ctl.mode()
+        except Exception:
+            return
+        self.tray.setIcon(theme.icon(TRAY_ICON.get(gm, "standard.ico")))
+        self.tray.setToolTip(f"G-Helper Linux\n{mode.capitalize()} · GPU {gm.capitalize()}")
+
+    def set_gpu(self, name):
+        def go():
+            act = self.ctl.set_gpu_mode(name, Sensors().read().on_battery)
+            if act in ("logout", "reboot"):
+                osd.show(f"GPU {name.capitalize()}: {act} to finish", "video-display")
+            self.main.refresh()
+            self.update_tray()
+        self.run(go)
+
+    def run(self, fn):
+        try:
+            fn()
+        except Exception as e:
+            log.warning("%s", e)
+            self.tray.showMessage("G-Helper Linux", str(e), QSystemTrayIcon.Warning, 4000)
+        if self.main.isVisible():
+            self.main.refresh()
+
+    # ------------------------------------------------------------ hotkeys / IPC
+    def on_hotkey(self, key: str):
+        action = {**hotkeys.DEFAULT_BINDINGS, **self.ctl.cfg.get("bindings", {})}.get(key, "none")
+        self.do(action)
+
+    def do(self, action: str):
+        if action == "app":
+            self.toggle_main()
+        elif action != "none":
+            self.run(lambda: actions.run(self.ctl, action))
+            self.update_tray()
+
+    def _on_message(self):
+        conn = self.server.nextPendingConnection()
+        conn.waitForReadyRead(300)
+        msg = bytes(conn.readAll()).decode(errors="ignore").strip()
+        conn.disconnectFromServer()
+        if msg == "show":
+            self.show_main()
+        elif msg in hotkeys.ACTIONS:
+            self.do(msg)
+
+
+def run_gui(show: bool) -> int:
+    QGuiApplication.setDesktopFileName("ghelper-linux")
+    qapp = QApplication(sys.argv)
+    qapp.setApplicationName("G-Helper Linux")
+    qapp.setQuitOnLastWindowClosed(False)
+    if send_to_running("show" if show else "tray"):
+        return 0
+    qapp.setStyleSheet(theme.QSS)
+    qapp.setWindowIcon(theme.icon("standard.ico"))
+    if not QSystemTrayIcon.isSystemTrayAvailable():
+        show = True
+    app = App(qapp)
+    if show:
+        app.show_main()
+    return qapp.exec()

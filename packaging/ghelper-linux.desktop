@@ -1,0 +1,24 @@
+[Desktop Entry]
+Type=Application
+Name=G-Helper Linux
+GenericName=ASUS laptop control
+Comment=Performance modes, fans, power limits, GPU mode, keyboard lighting
+Exec=@BIN@ --show
+Icon=ghelper-linux
+Categories=System;Settings;HardwareSettings;
+Keywords=asus;rog;fan;gpu;power;ghelper;
+StartupNotify=false
+SingleMainWindow=true
+Actions=mode;screen;gpu;
+
+[Desktop Action mode]
+Name=Toggle performance mode
+Exec=@BIN@ --mode next
+
+[Desktop Action screen]
+Name=Toggle refresh rate
+Exec=@BIN@ --refresh toggle
+
+[Desktop Action gpu]
+Name=Toggle Eco / Standard
+Exec=@BIN@ --action gpu

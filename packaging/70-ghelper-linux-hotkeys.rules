@@ -1,0 +1,2 @@
+# G-Helper Linux: let the logged-in user read the ASUS WMI hotkey device (M4/ROG, Fn+F5, Fn+F4).
+KERNEL=="event*", SUBSYSTEM=="input", ATTRS{name}=="Asus WMI hotkeys", TAG+="uaccess"

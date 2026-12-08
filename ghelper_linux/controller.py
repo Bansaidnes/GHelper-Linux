@@ -1,0 +1,116 @@
+"""The G-Helper behaviour, independent of the UI: switching modes and applying each
+mode's saved power limits / GPU offsets, Optimized GPU mode and Auto refresh rate
+when the charger is plugged or unplugged."""
+from __future__ import annotations
+
+import logging
+
+from . import config
+from .backend import asusd, display, gfx, nvgpu
+
+log = logging.getLogger("ghelper")
+
+# asus-armoury keys shown in Fans + Power, in G-Helper order
+CPU_LIMITS = [("ppt_pl1_spl", "SPL"), ("ppt_pl2_sppt", "SPPT"), ("ppt_fppt", "FPPT")]
+GPU_LIMITS = [("nv_dynamic_boost", "Dynamic Boost"), ("nv_temp_target", "Thermal Target"), ("nv_tgp", "GPU Power")]
+
+
+class Controller:
+    def __init__(self):
+        self.cfg = config.load()
+        self.platform = asusd.Platform()
+        self.fans = asusd.FanCurves()
+        self.armoury = asusd.Armoury()
+        self.aura = asusd.Aura()
+        self.slash = asusd.Slash()
+
+    def save(self):
+        config.save(self.cfg)
+
+    # ------------------------------------------------------------ modes
+    def mode(self) -> str:
+        return self.platform.mode()
+
+    def set_mode(self, mode: str, notify=None):
+        self.platform.set_mode(mode)
+        self.apply_mode_settings(mode)
+        if notify:
+            notify(f"{mode.capitalize()} mode")
+
+    def cycle_mode(self, reverse=False, notify=None) -> str:
+        nxt = self.platform.next_mode(self.mode(), reverse)
+        self.set_mode(nxt, notify)
+        return nxt
+
+    def apply_mode_settings(self, mode: str):
+        """Re-apply this mode's saved limits/offsets (G-Helper 'Apply Power Limits' / 'Auto Apply')."""
+        mc = config.mode_cfg(self.cfg, mode)
+        if mc.get("auto_apply_power"):
+            keys = self.armoury.keys()
+            for key, val in mc.get("limits", {}).items():
+                if key in keys:
+                    try:
+                        self.armoury.set(key, int(val))
+                    except asusd.AsusdError as e:
+                        log.warning("limit %s: %s", key, e)
+        if mc.get("auto_apply_gpu") and (mc.get("gpu_core") or mc.get("gpu_memory")):
+            try:
+                nvgpu.apply_offsets(mc.get("gpu_core", 0), mc.get("gpu_memory", 0))
+            except Exception as e:  # helper missing, GPU off in Eco, ...
+                log.warning("gpu offsets: %s", e)
+
+    # ------------------------------------------------------------ GPU mode
+    def gpu_mode(self) -> str:
+        return "optimized" if self.cfg.get("gpu_auto") else gfx.mode()
+
+    def set_gpu_mode(self, name: str, on_battery: bool) -> str:
+        """Returns required user action: nothing / logout / reboot."""
+        if name == "optimized":
+            self.cfg["gpu_auto"] = True
+            self.save()
+            target = "eco" if on_battery else "standard"
+        else:
+            self.cfg["gpu_auto"] = False
+            self.save()
+            target = name
+        if gfx.mode() == target:
+            return "nothing"
+        return gfx.set_mode(target)
+
+    # ------------------------------------------------------------ screen
+    def set_refresh(self, which: str, on_battery: bool):
+        """which: 'auto' | 'low' | 'high'."""
+        self.cfg["screen_auto"] = which == "auto"
+        self.save()
+        d = display.internal()
+        if not d:
+            return
+        if which == "auto":
+            hz = min(d["rates"]) if on_battery else max(d["rates"])
+        else:
+            hz = min(d["rates"]) if which == "low" else max(d["rates"])
+        if d["current"] != hz:
+            display.set_rate(hz)
+
+    # ------------------------------------------------------------ power source
+    def on_power_change(self, on_battery: bool):
+        """Charger plugged/unplugged (asusd already switches the performance mode itself)."""
+        if self.cfg.get("gpu_auto"):
+            try:
+                target = "eco" if on_battery else "standard"
+                if gfx.mode() != target and gfx.pending_action() == "nothing":
+                    gfx.set_mode(target)
+            except gfx.GfxError as e:
+                log.warning("optimized gpu: %s", e)
+        if self.cfg.get("screen_auto"):
+            try:
+                self.set_refresh("auto", on_battery)
+            except display.DisplayError as e:
+                log.warning("auto refresh: %s", e)
+        key = "kbd_brightness_battery" if on_battery else "kbd_brightness_ac"
+        if self.aura.path and key in self.cfg:
+            try:
+                self.aura.set_brightness(int(self.cfg[key]))
+            except asusd.AsusdError as e:
+                log.warning("kbd brightness: %s", e)
+        self.apply_mode_settings(self.mode())
