@@ -2,7 +2,6 @@
 AnimeMatrixDevice.cs, geometry invariants, patterns."""
 import os
 
-os.environ.setdefault("GHELPER_OFFLINE", "1")
 
 from ghelper_linux.backend import slash  # noqa: E402
 
