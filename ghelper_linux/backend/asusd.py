@@ -5,6 +5,7 @@ Everything here runs as the normal user; asusd does the privileged writes.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 
 import dbus
@@ -31,6 +32,8 @@ class AsusdError(RuntimeError):
 
 
 def _bus():
+    if os.environ.get("GHELPER_OFFLINE"):
+        raise AsusdError("offline (simulation)")
     try:
         return dbus.SystemBus()
     except dbus.DBusException as e:

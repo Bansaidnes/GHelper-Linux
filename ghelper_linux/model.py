@@ -20,11 +20,8 @@ DMI = "/sys/class/dmi/id"
 
 
 def _read(name: str) -> str:
-    try:
-        with open(os.path.join(DMI, name)) as f:
-            return f.read().strip()
-    except OSError:
-        return ""
+    from . import sysfs   # honours GHELPER_SYSFS_ROOT, so fixtures carry their own DMI
+    return sysfs.read(os.path.join(DMI, name), "") or ""
 
 
 def read_dmi() -> dict:

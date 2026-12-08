@@ -17,8 +17,13 @@ def main(argv=None) -> int:
     p.add_argument("--kbd", choices=["up", "down"])
     p.add_argument("--action", help="run a hotkey action (mode, aura, screen, gpu) in the running app")
     p.add_argument("--key", choices=["m4", "fn_f4", "fn_f5"], help="act as if an ASUS key was pressed (uses its binding)")
+    p.add_argument("--simulate", metavar="FIXTURE", help="show the UI for another model from tests/fixtures/sysfs")
+    p.add_argument("--shots", metavar="DIR", help="with --simulate: save PNGs of every window and exit")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)
+    if a.simulate:
+        from .simulate import run
+        return 1 if run(a.simulate, a.shots) else 0
     logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING, format="%(name)s: %(message)s")
 
     ops = [(k, getattr(a, k)) for k in ("mode", "gpu", "refresh", "kbd") if getattr(a, k)]

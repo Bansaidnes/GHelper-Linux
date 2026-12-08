@@ -33,6 +33,8 @@ def _d():
 
 def _call(method: str, *args):
     """Call a supergfxd method; only GfxError escapes."""
+    if os.environ.get("GHELPER_OFFLINE"):
+        raise GfxError("supergfxd is not running (simulation)")
     try:
         return getattr(_d(), method)(*args)
     except dbus.DBusException as e:
@@ -40,6 +42,8 @@ def _call(method: str, *args):
 
 
 def available() -> tuple[bool, str]:
+    if os.environ.get("GHELPER_OFFLINE"):
+        return False, "supergfxd is not running (simulation)"
     try:
         _call("Version")
         return True, ""
