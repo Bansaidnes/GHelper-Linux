@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QSpinBox, QVBoxLayout,
+from PySide6.QtWidgets import (QCheckBox, QGridLayout, QLabel, QMessageBox, QSpinBox, QVBoxLayout,
                                QWidget)
 
 from .. import hotkeys, idle, kwin

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import glob
-import os
 from dataclasses import dataclass
 
 FAN_MAX_RPM = 6800  # GU605 fans top out around here; used for G-Helper style percentages

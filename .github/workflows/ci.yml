@@ -1,0 +1,23 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: System libraries for Qt offscreen and dbus-python
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libglib2.0-dev libegl1 libxkbcommon0 libfontconfig1
+      - name: Install
+        run: pip install pytest ruff PySide6 dbus-python
+      - name: Lint
+        run: ruff check ghelper_linux tests
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q

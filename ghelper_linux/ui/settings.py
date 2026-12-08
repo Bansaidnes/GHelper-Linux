@@ -13,7 +13,6 @@ from .. import __version__
 from ..backend import asusd, display, gfx
 from ..backend.sensors import Sensors, Snapshot
 from ..backend.updates import local_bios
-from . import theme
 from .theme import ColorButton, RButton, Slider, combo, px, small_font, tip, title_row, unavailable
 
 log = logging.getLogger("ghelper")

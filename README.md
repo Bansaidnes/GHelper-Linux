@@ -1,8 +1,12 @@
 # G-Helper Linux
 
-A Linux remake of [G-Helper](https://github.com/seerge/g-helper) by seerge, built for the
-ASUS ROG Zephyrus G16 GU605CW on CachyOS / KDE Plasma 6. It copies G-Helper's layout and
-behaviour (main window, Fans + Power, Extra, Slash, Updates, tray) with Linux backends:
+A Linux port of [G-Helper](https://github.com/seerge/g-helper) by seerge: the same compact control
+center for ASUS ROG, TUF, Zenbook, Vivobook, ProArt and ROG Ally devices, with the same windows
+(main, Fans + Power, Extra, Slash, Updates, tray) driven by Linux backends.
+
+> **Status:** being generalised from a remake for one laptop (ROG Zephyrus G16 GU605CW, KDE Plasma 6)
+> into a port for every model G-Helper supports. Anything that can't be ported is listed, with the
+> reason, in [docs/NOT-PORTED.md](docs/NOT-PORTED.md).
 
 | G-Helper feature | Linux backend |
 |---|---|
@@ -18,12 +22,11 @@ behaviour (main window, Fans + Power, Extra, Slash, Updates, tray) with Linux ba
 | Keyboard backlight timeout | `idle-helper/ghelper-idle`: KWin input-idle notification (ext-idle-notify v2) |
 | BIOS / driver updates | ROG support API (same as G-Helper), pacman |
 
-Features with no Linux backend on this laptop stay in the layout, greyed out, with a tooltip
-that says why (FPPT, CPU temp limit, undervolting, Visual Mode, keyboard timeout, Windows-only
-options). Power limits need a custom fan curve: asusd only accepts them with "PPT group" tuning on,
-which the app switches on (with the current curve points) on the first power-limit change. The NVML **GPU Power Limit** slider
-`nvmlDeviceSetPowerManagementLimit` on laptop GPUs; GPU power is set through asusd's
-GPU Power (TGP) + Dynamic Boost instead.
+Controls are shown only when the laptop has the hardware and a working Linux backend for them.
+Power limits need a custom fan curve on many models: asusd only accepts them with "PPT group"
+tuning on, which the app switches on (with the current curve points) on the first power-limit change.
+GPU power is set through the ASUS TGP + Dynamic Boost attributes; NVIDIA's driver refuses
+`nvmlDeviceSetPowerManagementLimit` on laptop GPUs.
 
 ## Install
 
@@ -46,7 +49,7 @@ M4 (ROG key) opens the window. Change bindings in Extra.
 
 ## Tests
 
-    python3 -m unittest -v
+    python3 -m pytest -q        # or: python3 -m unittest -v
 
 ## License and credits
 

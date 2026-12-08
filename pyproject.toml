@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ghelper-linux"
+dynamic = ["version"]
+description = "Linux port of G-Helper (seerge/g-helper): control center for ASUS ROG, TUF, Zenbook, Vivobook, ProArt and ROG Ally"
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.10"
+dependencies = ["PySide6>=6.5", "dbus-python>=1.3"]
+
+[project.scripts]
+ghelper-linux = "ghelper_linux.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/Bansaidnes/GHelper-Linux"
+Upstream = "https://github.com/seerge/g-helper"
+
+[tool.setuptools.dynamic]
+version = { attr = "ghelper_linux.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["ghelper_linux*"]
+
+[tool.setuptools.package-data]
+ghelper_linux = ["icons/*", "kwin/*.js", "**/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82", "F401", "F841"]
