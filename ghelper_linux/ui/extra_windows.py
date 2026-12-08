@@ -18,3 +18,8 @@ from .windows import register as _register_peripherals  # noqa: E402
 
 _register_peripherals("mouse", lambda ctl: _peripherals_ui.window_for(ctl, 0))
 _register_peripherals("mouse2", lambda ctl: _peripherals_ui.window_for(ctl, 1))
+
+# shell (hardware overlay settings)
+from ..overlay.window import register as _register_overlay  # noqa: E402
+
+_register_overlay()
