@@ -116,6 +116,7 @@ These run the AppImage's own `install.sh` in your terminal, and `sudo` asks for 
 
 | Option | Effect |
 | --- | --- |
+| `--install` | Sets up the menu entry, autostart, launcher and shortcuts, then installs the root files. The [quick install](getting-started/install.md#quick-install) script runs this. |
 | `--setup-system` | Installs the root helper, polkit policy, udev rules and GPU unit. The same as answering Yes to "Finish setting up" in the app. |
 | `--uninstall` | Removes everything the AppImage installed, like `install.sh --uninstall`. Delete the AppImage file yourself afterwards. See [Uninstall](getting-started/uninstall.md). |
 
@@ -130,6 +131,7 @@ These run the AppImage's own `install.sh` in your terminal, and `sudo` asks for 
 | `--simulate FIXTURE` | Shows the UI for another laptop model, from `tests/fixtures/sysfs/FIXTURE`, or from a folder path. Nothing is written to the machine. The AppImage has no fixtures: give it the path of a `tests/fixtures/sysfs/...` folder from a checkout. |
 | `--shots DIR` | With `--simulate`, saves a PNG of every window to `DIR` and exits. |
 | `-v`, `--verbose` | Prints informational messages to the terminal. |
+| `--version` | Prints the version and exits. |
 
 See [Development](reference/development.md) for the fixture list and [Logs](troubleshooting/logs.md).
 

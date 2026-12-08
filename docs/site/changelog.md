@@ -10,7 +10,8 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 ### Added
 
 - An AppImage, `GHelper-Linux-x86_64.AppImage`, attached to each release. It brings its own Python, Qt, dbus-python, numpy and python-evdev, so nothing needs to be installed, and it runs on any x86_64 distribution with glibc 2.35 or newer, including Ubuntu 22.04 and 24.04, which don't package PySide6. On its first start it sets up the menu entry, autostart, launcher and shortcuts, and asks once to install the root helper, polkit policy and udev rules. It updates itself: **Download Update** downloads the new AppImage, checks its checksum and replaces the old file. See [Install](getting-started/install.md#appimage).
-- `--setup-system` and `--uninstall` for the AppImage.
+- A one-line install: `curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.sh | bash`. It downloads the latest AppImage to `~/Applications`, checks its checksum, sets everything up (one `sudo` password) and starts the app. Run it again to update; add `-s -- --uninstall` to remove. See [Quick install](getting-started/install.md#quick-install).
+- `--install`, `--setup-system` and `--uninstall` for the AppImage, and `--version`.
 - The app checks the system files at start. When the root helper, polkit policy, udev rules or GPU unit are missing or older than its own copies (for example after a `git pull` without `install.sh --system`), it offers to install them, once per version.
 
 ### Fixed

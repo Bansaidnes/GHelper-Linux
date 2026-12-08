@@ -5,7 +5,13 @@ description: Remove G-Helper Linux and its system files, and delete your setting
 
 ## Run the uninstaller
 
-For the AppImage, run it with `--uninstall`, then delete the AppImage file:
+If you used the quick install:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.sh | bash -s -- --uninstall
+```
+
+For an AppImage you installed by hand, run it with `--uninstall`, then delete the AppImage file:
 
 ```bash
 ~/Applications/GHelper-Linux-x86_64.AppImage --uninstall

@@ -46,7 +46,11 @@ small polkit-gated helper with a path allowlist.
 
 ## Install
 
-**AppImage (recommended):** download `GHelper-Linux-x86_64.AppImage` from the
+**Quick install** (as your normal user; it asks for sudo once):
+
+    curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.sh | bash
+
+**AppImage by hand:** download `GHelper-Linux-x86_64.AppImage` from the
 [latest release](https://github.com/Bansaidnes/GHelper-Linux/releases/latest), make it executable and run it.
 It brings its own Python and Qt, so it needs nothing installed, and runs on any x86_64 distribution with glibc
 2.35+ (Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch...). On the first start it adds itself to the app menu and

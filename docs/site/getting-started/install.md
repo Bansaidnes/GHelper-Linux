@@ -10,7 +10,27 @@ There are two ways to install G-Helper Linux:
 
 Either way, `asusctl` and `supergfxctl` from [asus-linux.org](https://asus-linux.org) are recommended for the full feature set. The app also works without them, through the kernel's own interfaces. See [Backends](hardware/backends.md).
 
+## Quick install
+
+Run this in a terminal, as your normal user (not with `sudo`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.sh | bash
+```
+
+It downloads the latest AppImage to `~/Applications`, checks it against the release's SHA-256 checksum, adds the app to your menu and autostart, asks for your password once (through `sudo`) to install the root helper and udev rules, and starts the app. Run it again any time to update to the latest release. To remove everything:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.sh | bash -s -- --uninstall
+```
+
+Set `GHELPER_DIR` to put the AppImage somewhere other than `~/Applications`. The script is [get.sh](https://github.com/Bansaidnes/GHelper-Linux/blob/main/get.sh) in the repository: read it first if you prefer.
+
+The script needs curl (or wget), `sha256sum` and FUSE (`fusermount3` or `fusermount`), which desktop installs have.
+
 ## AppImage
+
+The same AppImage, installed by hand:
 
 1. Download `GHelper-Linux-x86_64.AppImage` from the [latest release](https://github.com/Bansaidnes/GHelper-Linux/releases/latest).
 2. Move it somewhere it can stay, for example `~/Applications`. The menu entry and autostart point at this file, so don't delete it or move it later. If you do move it, start it once from the new place and it updates them.

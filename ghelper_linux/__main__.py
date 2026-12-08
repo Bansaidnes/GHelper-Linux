@@ -6,6 +6,8 @@ import argparse
 import logging
 import sys
 
+from . import __version__
+
 EPILOG = """\
 Operations run in the tray app when it is running (so its settings stay current), otherwise directly.
 
@@ -51,6 +53,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--setup-system", action="store_true", dest="setup_system",
                    help="AppImage: install the root helper, polkit policy and udev rules (asks for sudo)")
     p.add_argument("--uninstall", action="store_true", help="AppImage: remove what it installed (asks for sudo)")
+    p.add_argument("--install", action="store_true",
+                   help="AppImage: set up the menu entry, autostart and shortcuts, then the root files (asks for sudo)")
+    p.add_argument("--version", action="version", version=f"G-Helper Linux {__version__}")
     p.add_argument("-v", "--verbose", action="store_true")
     return p
 
@@ -62,22 +67,33 @@ def ops_of(a) -> list:
 
 
 def appimage_install(arg: str) -> int:
-    """--setup-system / --uninstall: run the AppImage's install.sh in this terminal (sudo asks for the password)."""
+    """--install / --setup-system / --uninstall: run the AppImage's install.sh in this terminal (sudo asks for the
+    password). --install first sets up the user files from inside the AppImage, then the root files."""
     import os
+    import subprocess
     from .services import appimage
     img = appimage.path()
     if img is None:
-        print("ghelper-linux: this is not the AppImage. From a git checkout, run: bash install.sh " + arg,
-              file=sys.stderr)
+        print("ghelper-linux: this is not the AppImage. From a git checkout, run: bash install.sh "
+              + ("" if arg == "--install" else arg), file=sys.stderr)
         return 2
+    env = appimage.user_setup_env(img)
+    if arg == "--install":
+        if subprocess.run(appimage.user_setup_cmd(), env=env).returncode:
+            return 1
+        from . import config
+        cfg = config.load()
+        cfg["appimage_setup"] = __version__
+        config.save(cfg)
+        arg = "--system"
     stage = appimage.stage_system()       # sudo's root can't read the AppImage's mount either
-    os.execve("/bin/bash", ["bash", str(stage / "install.sh"), arg], appimage.user_setup_env(img))
+    os.execve("/bin/bash", ["bash", str(stage / "install.sh"), arg], env)
 
 
 def main(argv=None) -> int:
     a = build_parser().parse_args(argv)
-    if a.setup_system or a.uninstall:
-        return appimage_install("--system" if a.setup_system else "--uninstall")
+    if a.setup_system or a.uninstall or a.install:
+        return appimage_install("--system" if a.setup_system else "--uninstall" if a.uninstall else "--install")
     if a.simulate:
         from .simulate import run
         return 1 if run(a.simulate, a.shots) else 0
