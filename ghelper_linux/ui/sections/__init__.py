@@ -5,10 +5,11 @@ from .gpu import GpuSection
 from .keyboard import KeyboardSection
 from .matrix import MatrixSection
 from .performance import PerformanceSection
+from .peripherals import PeripheralsSection
 from .screen import ScreenSection
 from .slash import SlashSection
 from .visual import VisualSection
 
 # Order of panels top to bottom. Matrix, peripherals and handheld sections are added by their workstreams.
 ORDER = [PerformanceSection, GpuSection, ScreenSection, VisualSection, MatrixSection, SlashSection, KeyboardSection,
-         BatterySection, FooterSection]
+         PeripheralsSection, BatterySection, FooterSection]
