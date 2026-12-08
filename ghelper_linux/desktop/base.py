@@ -17,7 +17,7 @@ from ..backend.display import DisplayError
 log = logging.getLogger("ghelper")
 
 PANEL_RE = re.compile(r"^(?:eDP|LVDS|DSI)", re.I)
-IDLE_CANDIDATES = [Path.home() / ".local/lib/ghelper-linux/ghelper-idle",
+IDLE_CANDIDATES = [Path.home() / ".local/lib/ghelper-linux/ghelper-idle", Path("/usr/lib/ghelper-linux/ghelper-idle"),
                    Path(__file__).resolve().parent.parent.parent / "idle-helper/ghelper-idle"]
 
 

@@ -51,7 +51,7 @@ def _load_builtin():
 
     def updates(ctl):
         from .updates import UpdatesWindow
-        return UpdatesWindow()
+        return UpdatesWindow(ctl)
 
     for n, f in (("fans", fans), ("extra", extra), ("slash", slash), ("updates", updates)):
         _FACTORIES.setdefault(n, f)

@@ -16,7 +16,9 @@ import shutil
 import subprocess
 
 ROOT = os.environ.get("GHELPER_SYSFS_ROOT", "")
-HELPER = "/usr/local/libexec/ghelper-linux-helper"
+# install.sh puts the root helper in /usr/local/libexec; distro packages use /usr/lib/ghelper-linux
+HELPER = next((h for h in ("/usr/local/libexec/ghelper-linux-helper", "/usr/lib/ghelper-linux/ghelper-linux-helper")
+               if os.path.exists(h)), "/usr/local/libexec/ghelper-linux-helper")
 
 
 class SysfsError(RuntimeError):

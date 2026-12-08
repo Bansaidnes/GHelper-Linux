@@ -1,0 +1,64 @@
+# Maintainer: Bansaidnes
+# Not published to the AUR yet: build locally with `makepkg -si` from this directory.
+pkgname=ghelper-linux
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Linux port of G-Helper: control center for ASUS ROG, TUF, Zephyrus, Strix, Flow, Zenbook, Vivobook and ROG Ally"
+arch=('x86_64')
+url="https://github.com/Bansaidnes/GHelper-Linux"
+license=('GPL-3.0-only')
+depends=('python' 'pyside6' 'python-dbus' 'polkit')
+makedepends=('gcc' 'make' 'wayland')
+optdepends=('asusctl: asusd backend (recommended)'
+            'supergfxctl: GPU mode switching (recommended)'
+            'python-numpy: faster audio analysis for audio-reactive lighting'
+            'python-evdev: hotkey decoding'
+            'ryzenadj: AMD power limits and Curve Optimizer'
+            'mangohud: ROG Ally FPS limit'
+            'nvidia-utils: NVIDIA clock offsets (NVML)')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "GHelper-Linux-$pkgver"
+  make -C idle-helper
+  QT_QPA_PLATFORM=offscreen python - ghelper_linux/ui/icons/standard.ico ghelper-linux.png <<'PY'
+import sys
+from PySide6.QtGui import QGuiApplication, QIcon
+app = QGuiApplication([])
+QIcon(sys.argv[1]).pixmap(256, 256).save(sys.argv[2])
+PY
+}
+
+package() {
+  cd "GHelper-Linux-$pkgver"
+  local site
+  site=$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+  install -d "$pkgdir$site"
+  cp -r ghelper_linux "$pkgdir$site/"
+  find "$pkgdir$site" -name '__pycache__' -prune -exec rm -rf {} +
+
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/ghelper-linux" <<'SH'
+#!/bin/sh
+exec python3 -m ghelper_linux "$@"
+SH
+  install -Dm755 idle-helper/ghelper-idle "$pkgdir/usr/lib/ghelper-linux/ghelper-idle"
+
+  # root helper + polkit policy at the distro path
+  install -Dm755 helper/ghelper-linux-helper "$pkgdir/usr/lib/ghelper-linux/ghelper-linux-helper"
+  sed 's|/usr/local/libexec/ghelper-linux-helper|/usr/lib/ghelper-linux/ghelper-linux-helper|' \
+    helper/org.ghelperlinux.helper.policy > policy
+  install -Dm644 policy "$pkgdir/usr/share/polkit-1/actions/org.ghelperlinux.helper.policy"
+
+  install -Dm644 packaging/70-ghelper-linux-hotkeys.rules "$pkgdir/usr/lib/udev/rules.d/70-ghelper-linux-hotkeys.rules"
+  install -Dm644 packaging/70-ghelper-linux-hid.rules "$pkgdir/usr/lib/udev/rules.d/70-ghelper-linux-hid.rules"
+  sed 's|/usr/local/libexec/ghelper-linux-helper|/usr/lib/ghelper-linux/ghelper-linux-helper|g' \
+    packaging/ghelper-linux-gpu.service > gpu.service
+  install -Dm644 gpu.service "$pkgdir/usr/lib/systemd/system/ghelper-linux-gpu.service"
+  sed 's|@BIN@|/usr/bin/ghelper-linux|g' packaging/ghelper-linux-charge.service > charge.service
+  install -Dm644 charge.service "$pkgdir/usr/lib/systemd/user/ghelper-linux-charge.service"
+  sed 's|@BIN@|/usr/bin/ghelper-linux|g' packaging/ghelper-linux.desktop > ghelper-linux.desktop
+  install -Dm644 ghelper-linux.desktop "$pkgdir/usr/share/applications/ghelper-linux.desktop"
+  install -Dm644 ghelper-linux.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/ghelper-linux.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
