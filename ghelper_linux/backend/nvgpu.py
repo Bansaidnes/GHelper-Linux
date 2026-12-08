@@ -27,9 +27,15 @@ def gpu_present() -> bool:
     return pci.nvidia() is not None
 
 
+def _open() -> Nvml:
+    """NVML on the NVIDIA GPU found on the PCI bus (by bus id, so a second GPU or an eGPU isn't picked)."""
+    g = pci.nvidia()
+    return Nvml(bus_id=g.bus_id) if g is not None else Nvml()
+
+
 def info() -> dict:
     """Clock offset ranges/values and power-limit info. Wakes the dGPU briefly."""
-    nv = Nvml()
+    nv = _open()
     try:
         out = {"name": nv.name()}
         try:
@@ -60,7 +66,7 @@ def _helper(*args) -> str:
 
 
 def max_core_clock() -> int:
-    nv = Nvml()
+    nv = _open()
     try:
         return nv.max_clock_mhz()
     finally:

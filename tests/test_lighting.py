@@ -497,8 +497,8 @@ class TestService(FixtureCase):
     fixture = "strix_g634"
 
     def test_software_modes(self):
-        from PySide6.QtCore import QCoreApplication
-        _app = QCoreApplication.instance() or QCoreApplication([])  # noqa: F841
+        from PySide6.QtWidgets import QApplication
+        _app = QApplication.instance() or QApplication([])  # noqa: F841 - a full app, later tests need fonts/widgets
         from ghelper_linux.services.lighting import LightingService, ambient_colors
         svc = LightingService(self.ctl)
         self.lt.software = svc

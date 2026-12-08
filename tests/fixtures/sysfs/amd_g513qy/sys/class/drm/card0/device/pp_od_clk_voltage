@@ -1,0 +1,8 @@
+OD_SCLK:
+0: 500Mhz
+1: 2475Mhz
+OD_MCLK:
+1: 1000MHz
+OD_RANGE:
+SCLK:     500Mhz       2800Mhz
+MCLK:     674Mhz       1200Mhz

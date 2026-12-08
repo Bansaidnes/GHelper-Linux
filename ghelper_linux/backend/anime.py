@@ -141,6 +141,9 @@ def valid_format(fmt: str) -> bool:
 # ------------------------------------------------------------------ fonts
 def default_font_family() -> str | None:
     """MatrixFont.FindInstalled: the ASUS AniMe / ROG font if it is installed."""
+    from PySide6.QtGui import QGuiApplication
+    if not isinstance(QGuiApplication.instance(), QGuiApplication):
+        return None                     # the font database aborts without a GUI application
     fams = set(QFontDatabase.families())
     for name in ("AniMe Matrix Font", "ROG Fonts v1.5"):
         if name in fams:

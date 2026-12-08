@@ -6,10 +6,50 @@ from dataclasses import dataclass, field
 from .. import sysfs
 from . import pci
 
-# TODO(model layer): fan limits differ per laptop. Put real values in FAN_MAX_BY_MODEL (keyed by
-# DMI product name, e.g. "GU605CW") or pass fan_max_rpm= to Sensors(); 6800 is only a generic default.
-FAN_MAX_RPM = 6800
-FAN_MAX_BY_MODEL: dict[str, int] = {}
+# Fan speed limits per model, from G-Helper's app/Fan/FanSensorControl.cs (GetDefaultMax / GetDefaultMin),
+# in upstream's unit of 100 RPM: (CPU, GPU, Mid). First substring match of the DMI product name wins, in
+# upstream's order. Calibrate in Fans + Power measures the real maximum and stores it as cfg["fan_max_<n>"].
+FAN_DEFAULT_MIN, FAN_DEFAULT_MAX, FAN_XGM_MAX, FAN_INADEQUATE_MAX = 18, 58, 72, 104
+FAN_MAX_BY_MODEL: dict[str, tuple[int, int, int]] = {
+    "GA401I": (78, 76, 58), "GA401": (71, 73, 58), "GA402": (55, 56, 58),
+    "G513R": (58, 60, 58), "G513Q": (69, 69, 58), "GA503": (64, 64, 58),
+    "GU603": (62, 64, 58),
+    "FA507R": (63, 57, 58), "FA507X": (63, 68, 58),
+    "FX607J": (74, 72, 58),
+    "GX650": (62, 62, 58),
+    "G732": (61, 60, 58), "G713": (56, 60, 58),
+    "Z301": (72, 64, 58),
+    "GV601": (78, 59, 85),
+    "GA403": (68, 68, 80), "GU605": (62, 62, 92),
+}
+FAN_MIN_BY_MODEL: dict[str, tuple[int, int, int]] = {
+    "GA403": (22, 22, 22), "GU605": (22, 22, 22), "HN7306": (22, 22, 22),
+}
+FAN_MAX_RPM = 6800      # 100 % for the header percentages; the controller sets it from the model's CPU fan
+
+
+def _by_model(table: dict, product: str, default: tuple) -> tuple:
+    p = (product or "").lower()
+    return next((v for k, v in table.items() if k.lower() in p), default)
+
+
+def fan_max(product: str, fan: int, cfg: dict | None = None) -> int:
+    """FanSensorControl.GetFanMax in 100 RPM units; fan 0 = CPU, 1 = GPU, 2 = Mid, 3 = XG Mobile."""
+    if fan == 3:
+        return FAN_XGM_MAX
+    v = (cfg or {}).get(f"fan_max_{fan}")
+    if v is None:
+        v = _by_model(FAN_MAX_BY_MODEL, product, (FAN_DEFAULT_MAX,) * 3)[fan]
+    v = int(v)
+    return FAN_DEFAULT_MAX if v < 0 or v > FAN_INADEQUATE_MAX else v
+
+
+def fan_min(product: str, fan: int) -> int:
+    """FanSensorControl.GetFanMin in 100 RPM units."""
+    if fan == 3:
+        return FAN_DEFAULT_MIN
+    return _by_model(FAN_MIN_BY_MODEL, product, (FAN_DEFAULT_MIN,) * 3)[fan]
+
 
 FAN_FALLBACK_LABELS = {1: "cpu_fan", 2: "gpu_fan", 3: "mid_fan"}
 HWMON = "/sys/class/hwmon"
