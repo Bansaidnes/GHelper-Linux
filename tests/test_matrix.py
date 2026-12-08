@@ -82,3 +82,114 @@ def test_audio_pattern():
 
 def test_parse_custom():
     assert slash.parse_custom("00-FF-10") == b"\x00\xff\x10" and slash.parse_custom("") == b""
+
+
+# ---------------------------------------------------------------- AniMe Matrix
+import datetime as dt  # noqa: E402
+
+import pytest  # noqa: E402
+from PySide6.QtGui import QColor, QGuiApplication, QImage  # noqa: E402
+
+from ghelper_linux.backend import anime  # noqa: E402
+
+
+@pytest.fixture(scope="module", autouse=True)
+def qapp():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    return QGuiApplication.instance() or QGuiApplication([])
+
+
+def test_anime_packets_match_upstream():
+    assert anime.WAKE_UP[:15] == b"\x5eASUS Tech.Inc." and len(anime.WAKE_UP) == 640
+    assert anime.brightness_cmd(3)[:4] == bytes([0x5E, 0xC0, 0x04, 0x03])
+    assert anime.display_cmd(True)[:4] == bytes([0x5E, 0xC3, 0x01, 0x00])
+    assert anime.display_cmd(False)[3] == 0x80
+    assert anime.builtin_enable_cmd(False)[:4] == bytes([0x5E, 0xC4, 0x01, 0x80])
+    assert anime.builtin_anim_cmd(0x0A)[:3] == bytes([0x5E, 0xC5, 0x0A])
+    assert anime.FLUSH[:3] == bytes([0x5E, 0xC0, 0x03])
+    pg = anime.page_cmd(490, bytes([7] * 490))
+    assert pg[:7] == bytes([0x5E, 0xC0, 0x02, 0xEB, 0x01, 0xEA, 0x01]) and pg[7:497] == bytes([7] * 490)
+    assert anime.builtin_byte(1, 1, 1, 1) == 0x0F and anime.builtin_byte(0, 1, 0, 1) == 0x0A
+    assert anime.builtin_byte(1, 0, 1, 0) == 0x05
+
+
+@pytest.mark.parametrize("product,rows,total", [("GA401IV", 55, 1245), ("GA402XY", 61, 1450), ("GU604VY", 92, 1711)])
+def test_geometry_fills_the_led_buffer(product, rows, total):
+    m = anime.AnimeMatrix(product)
+    # row start at MaxRows is the LED count (GA401 1245, GA402 1449+start, GU604 1711)
+    end = m.row_to_linear(m.max_rows)
+    if product.startswith("GU604"):
+        assert end == 1861 and m.led_count == total     # upstream's own table runs past the buffer; clipped by SetLedLinear
+    else:
+        assert end in (total, total - 1), (end, total)
+    assert m.led_count == total
+    # every addressed LED is unique and in range
+    seen = set()
+    for y in range(m.max_rows):
+        for x in range(m.row_first[y], m.row_width[y]):
+            a = m.row_start[y] - m.row_first[y] + x
+            assert a >= 0 and a not in seen
+            seen.add(a)
+    pages = m.present_packets()
+    assert len(pages) == -(-total // m.update_page) + 1 and pages[-1] == anime.FLUSH
+
+
+def test_strix_geometry():
+    m = anime.AnimeMatrix("G835LX")
+    assert m.kind == "STRIX" and m.led_count == 810 and m.width(10) == 6
+    assert m.row_to_linear(m.max_rows) == 810
+
+
+def test_planar_and_diagonal_mapping():
+    m = anime.AnimeMatrix("GA402XY")
+    assert m.planar(0, 0, 0, 0) == (0, 0) and m.planar(3, 1, 0, 0) == (1, 4)
+    assert m.planar(0, 1, 0, 0) == (-1, 1)                  # dx - dy == -1 special case
+    m.set_led_planar(5, 20, 200)
+    snap = m.led_snapshot()
+    assert snap[5][20] == 200 and sum(map(sum, snap)) == 200
+    m.set_led_planar(99, 20, 1)                               # out of the row: ignored
+    assert sum(map(sum, m.led_snapshot())) == 200
+
+
+def test_picture_renders_both_rotations():
+    img = QImage(40, 40, QImage.Format_RGB32)
+    img.fill(QColor(255, 255, 255))
+    for rot in (0, 1):
+        m = anime.AnimeMatrix("GA402XY", {"matrix_rotation": rot})
+        m.generate_picture_frame(img, 0, 0)
+        assert sum(1 for v in m.buf if v) > 200
+    dark = QImage(40, 40, QImage.Format_RGB32)
+    dark.fill(QColor(0, 0, 0))
+    m = anime.AnimeMatrix("GA402XY", {"matrix_rotation": 1})
+    m.generate_picture_frame(dark, 0, 0)
+    assert not any(m.buf)
+
+
+def test_text_and_clock_draw():
+    m = anime.AnimeMatrix("GA402XY", {"matrix_text": "Hi", "matrix_battery": 0}, battery=lambda: 80)
+    m.present_text()
+    assert any(m.buf)
+    m.cfg["matrix_text_running"] = 1
+    assert m.set_text() and len(m.frames) > m.max_rows
+    m.present_clock(now=dt.datetime(2026, 12, 7, 13, 5, 0))
+    assert any(m.buf)
+    m.cfg["matrix_clock_battery"] = 1
+    m.present_clock(now=dt.datetime(2026, 12, 7, 13, 5, 0))
+    assert any(m.buf)
+
+
+def test_bars_and_spectrogram():
+    for prod in ("GA402XY", "G835LX"):
+        m = anime.AnimeMatrix(prod)
+        m.draw_bar(10, 14)
+        assert any(m.buf)
+        m.clear()
+        m.draw_spectrogram_row(0, [200] * 20)
+        assert any(m.buf)
+
+
+def test_dotnet_format():
+    t = dt.datetime(2026, 12, 7, 15, 4, 9)
+    assert anime.dotnet_format(t, "HH:mm") == "15:04" and anime.dotnet_format(t, "yy.MM.dd") == "26.12.07"
+    assert anime.dotnet_format(t, "h:mm tt") == "3:04 PM" and anime.dotnet_format(t, "dddd d MMM yyyy") == "Monday 7 Dec 2026"
+    assert anime.dotnet_format(t, "HH'h'mm") == "15h04"
