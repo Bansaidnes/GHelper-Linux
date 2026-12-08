@@ -51,11 +51,11 @@ class GpuSection(Section):
         return not self.ctl.model.no_gpu            # AppConfig.NoGpu(): models without a dGPU
 
     def refresh(self):
-        ok, why = gfx.available()
+        ok, _why = gfx.available()
         if not ok:
-            for b in self.buttons.values():
-                unavailable(b, why)
+            self.hide()                     # no supergfxd and no firmware GPU switch
             return
+        self.show()
         try:
             gm = self.ctl.gpu_mode()
             sup = gfx.supported() + ["optimized"]

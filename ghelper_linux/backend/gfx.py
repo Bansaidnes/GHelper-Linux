@@ -41,29 +41,50 @@ def _call(method: str, *args):
         raise GfxError(f"supergfxd {method}: {_msg(e)}") from e
 
 
-def available() -> tuple[bool, str]:
+def _supergfxd() -> bool:
     if os.environ.get("GHELPER_OFFLINE"):
-        return False, "supergfxd is not running (simulation)"
+        return False
     try:
         _call("Version")
+        return True
+    except GfxError:
+        return False
+
+
+def backend() -> str:
+    """'supergfxd', 'sysfs' (ASUS firmware attributes, like G-Helper's ACPI calls) or '' (no GPU switching)."""
+    if _supergfxd():
+        return "supergfxd"
+    return "sysfs" if _attr("dgpu_disable") or _attr("gpu_mux_mode") else ""
+
+
+def available() -> tuple[bool, str]:
+    if backend():
         return True, ""
-    except GfxError as e:
-        return False, f"supergfxd is not running ({e})"
+    return False, "No GPU switching on this laptop (no supergfxd and no dgpu_disable/gpu_mux_mode firmware attribute)"
 
 
 def supported() -> list[str]:
+    if backend() == "sysfs":
+        return _sysfs_supported()
     return [GFX_TO_MODE[int(m)] for m in _call("Supported") if int(m) in GFX_TO_MODE]
 
 
 def mode() -> str:
+    if backend() == "sysfs":
+        return _sysfs_mode()
     return GFX_TO_MODE.get(int(_call("Mode")), "standard")
 
 
 def pending_mode() -> str | None:
+    if backend() == "sysfs":
+        return _pending.get("mode")
     return GFX_TO_MODE.get(int(_call("PendingMode")))
 
 
 def pending_action() -> str:
+    if backend() == "sysfs":
+        return "reboot" if sysfs.read(f"{ARMOURY}/pending_reboot") == "1" or _pending.get("mode") else "nothing"
     return ACTIONS.get(int(_call("PendingUserAction")), "nothing")
 
 
@@ -71,7 +92,80 @@ def set_mode(name: str) -> str:
     """Switch GPU mode. Returns what the user must do next: nothing / logout / reboot."""
     if name not in MODE_TO_GFX:
         raise GfxError(f"unknown GPU mode {name!r}")
+    if backend() == "sysfs":
+        return _sysfs_set_mode(name)
     return ACTIONS.get(int(_call("SetMode", dbus.UInt32(MODE_TO_GFX[name]))), "nothing")
+
+
+# ---------------------------------------------------------------- without supergfxd
+# G-Helper flips the same firmware switches through ACPI (GPUEco 0x00090020, GPUMux 0x00090016).
+# Linux also needs the dGPU detached from PCI before it is powered off, and a rescan after.
+ARMOURY = "/sys/class/firmware-attributes/asus-armoury/attributes"
+NB_WMI = "/sys/devices/platform/asus-nb-wmi"
+_pending: dict = {}
+
+
+def _attr(name: str) -> str | None:
+    """Writable path of a GPU firmware switch: asus-armoury, else the older asus-nb-wmi node."""
+    for path in (f"{ARMOURY}/{name}/current_value", f"{NB_WMI}/{name}"):
+        if sysfs.exists(path):
+            return path
+    return None
+
+
+def _sysfs_supported() -> list[str]:
+    out = []
+    if _attr("dgpu_disable"):
+        out += ["eco", "standard"]
+    if _attr("gpu_mux_mode"):
+        out += ["standard", "ultimate"] if "standard" not in out else ["ultimate"]
+    return out
+
+
+def _sysfs_mode() -> str:
+    mux = _attr("gpu_mux_mode")
+    if mux and sysfs.read_int(mux) == 0:
+        return "ultimate"
+    eco = _attr("dgpu_disable")
+    if eco and sysfs.read_int(eco) == 1:
+        return "eco"
+    return "standard"
+
+
+def _write(path: str, value):
+    try:
+        sysfs.write(path, value)
+    except sysfs.SysfsError as e:
+        raise GfxError(str(e)) from e
+
+
+def _sysfs_set_mode(name: str) -> str:
+    cur = _sysfs_mode()
+    if name == cur:
+        return "nothing"
+    mux = _attr("gpu_mux_mode")
+    if name == "ultimate" or cur == "ultimate":     # MUX switch: takes effect after a reboot
+        if not mux:
+            raise GfxError("This laptop has no GPU MUX")
+        _write(mux, 0 if name == "ultimate" else 1)
+        _pending["mode"] = name
+        return "reboot"
+    eco = _attr("dgpu_disable")
+    if not eco:
+        raise GfxError("This laptop can't turn the dGPU off")
+    if name == "eco":
+        if gpu_processes():
+            raise GfxError("Apps are still using the dGPU")
+        g = pci.dgpu()
+        if g:   # detach every function of the dGPU slot (GPU + HDMI audio), like supergfxd
+            slot = g.bdf.rsplit(".", 1)[0]
+            for fn in sysfs.glob(f"/sys/bus/pci/devices/{slot}.*"):
+                _write(f"{fn}/remove", 1)
+        _write(eco, 1)
+    else:
+        _write(eco, 0)
+        _write("/sys/bus/pci/rescan", 1)
+    return "nothing"
 
 
 # ---------------------------------------------------------------- apps holding the dGPU

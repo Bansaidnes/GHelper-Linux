@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
 
-from ..backend.sensors import Sensors, Snapshot
+from ..backend.sensors import Snapshot
+from ..events import events
 from .sections import ORDER
 from .theme import px
 
@@ -18,7 +19,6 @@ class SettingsWindow(QWidget):
     def __init__(self, ctl, open_fans, open_extra, open_slash, open_updates, quit_app, autostart):
         super().__init__()
         self.ctl = ctl
-        self.sensors_reader = Sensors()
         self.autostart = autostart
         self.open_fans, self.open_extra, self.open_slash = open_fans, open_extra, open_slash
         self.open_updates, self.quit_app = open_updates, quit_app
@@ -42,9 +42,10 @@ class SettingsWindow(QWidget):
             root.addWidget(sec)
             self.sections.append(sec)
 
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.refresh_sensors)
-        self.timer.start(2000)
+        self.ev = events()
+        self.on_battery = self.ev.on_battery
+        self.ev.tick.connect(self.on_tick)
+        self.ev.power_changed.connect(lambda b: setattr(self, "on_battery", b))
         self.refresh()
 
     # ---------------------------------------------------------------- shared helpers for sections
@@ -65,11 +66,11 @@ class SettingsWindow(QWidget):
     # ---------------------------------------------------------------- refresh
     def showEvent(self, e):
         self.refresh()
-        self.timer.start(2000)
+        self.ev.set_interval(2000)
         super().showEvent(e)
 
     def hideEvent(self, e):
-        self.timer.start(10000)  # keep background checks cheap while hidden
+        self.ev.set_interval(10000)  # keep background checks cheap while hidden
         super().hideEvent(e)
 
     def refresh(self):
@@ -81,13 +82,11 @@ class SettingsWindow(QWidget):
         self.refresh_sensors()
 
     def refresh_sensors(self):
-        s = self.sensors_reader.read()
-        if self.on_battery is not None and s.on_battery != self.on_battery:
+        self.ev.poll()
+
+    def on_tick(self, s):
+        if self.on_battery is None:
             self.on_battery = s.on_battery
-            self.ctl.on_power_change(s.on_battery)
-            self.refresh()
-            return
-        self.on_battery = s.on_battery
         if not self.isVisible():
             return
         for sec in self.sections:

@@ -83,7 +83,7 @@ def objects(refresh: bool = False) -> dict[str, dict[str, dict]]:
             _objects = {str(p): {str(i): {str(k): v for k, v in props.items()} for i, props in ifs.items()}
                         for p, ifs in raw.items()}
         except (dbus.DBusException, AsusdError):
-            _objects = {}
+            return {}           # don't cache a failure: asusd may still be starting
     return _objects
 
 

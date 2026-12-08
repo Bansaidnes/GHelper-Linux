@@ -215,12 +215,13 @@ def test_gfx_only_gfxerror_escapes():
     d = mock.Mock()
     for m in ("Supported", "Mode", "PendingMode", "PendingUserAction", "SetMode", "Version"):
         getattr(d, m).side_effect = dbus.DBusException("boom")
-    with mock.patch.object(gfx, "_d", return_value=d):
+    # no firmware GPU switches either, so there is no fallback: every call must raise GfxError only
+    with mock.patch.object(gfx, "_d", return_value=d), mock.patch.object(gfx, "_attr", return_value=None):
         for fn in (gfx.supported, gfx.mode, gfx.pending_mode, gfx.pending_action, lambda: gfx.set_mode("eco")):
             with pytest.raises(gfx.GfxError):
                 fn()
         ok, why = gfx.available()
-        assert not ok and "boom" in why
+        assert not ok and "supergfxd" in why
     with pytest.raises(gfx.GfxError):
         gfx.set_mode("bogus")
 
@@ -245,3 +246,21 @@ def test_gpu_processes_dri_render_node(model, tmp_path, monkeypatch):
     with mock.patch.object(pci, "dgpu", return_value=node):
         got = dict(gfx.gpu_processes())
     assert got == {4001: "game", 4003: "cuda-app"}
+
+
+def test_gfx_sysfs_fallback(tmp_path, monkeypatch):
+    """Without supergfxd the firmware attributes drive GPU modes (G-Helper's ACPI GPUEco / GPUMux)."""
+    att = tmp_path / "sys/class/firmware-attributes/asus-armoury/attributes"
+    for name, val in (("dgpu_disable", "1"), ("gpu_mux_mode", "1")):
+        (att / name).mkdir(parents=True)
+        (att / name / "current_value").write_text(val + "\n")
+    (tmp_path / "sys/bus/pci").mkdir(parents=True)
+    (tmp_path / "sys/bus/pci/rescan").write_text("")
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(gfx, "_supergfxd", lambda: False)
+    monkeypatch.setattr(gfx, "gpu_processes", lambda: [])
+    assert gfx.backend() == "sysfs" and gfx.mode() == "eco"
+    assert gfx.supported() == ["eco", "standard", "ultimate"]
+    assert gfx.set_mode("standard") == "nothing" and gfx.mode() == "standard"
+    assert gfx.set_mode("ultimate") == "reboot" and gfx.pending_action() == "reboot"
+    gfx._pending.clear()

@@ -1,0 +1,5 @@
+# G-Helper Linux: let the logged-in user talk to ASUS HID devices (Aura keyboards, AniMe Matrix / Slash,
+# ROG Ally controller, XG Mobile, ROG mice, keyboards and headsets), like G-Helper does on Windows.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0b05", TAG+="uaccess"
+# I2C-HID ASUS keyboards/touchpads (no USB idVendor): match the HID id instead
+SUBSYSTEM=="hidraw", KERNELS=="*:0B05:*", TAG+="uaccess"

@@ -40,19 +40,8 @@ def make(name, ctl):
         from .ui.settings import SettingsWindow
         noop = lambda: None  # noqa: E731
         return SettingsWindow(ctl, noop, noop, noop, noop, noop, Autostart())
-    if name == "fans":
-        from .ui.fans import FansWindow
-        return FansWindow(ctl)
-    if name == "extra":
-        from .ui.extra import ExtraWindow
-        return ExtraWindow(ctl)
-    if name == "slash":
-        from .ui.slash import SlashWindow
-        return SlashWindow(ctl)
-    if name == "updates":
-        from .ui.updates import UpdatesWindow
-        return UpdatesWindow()
-    raise ValueError(name)
+    from .ui import windows
+    return windows.create(name, ctl)
 
 
 def run(fixture: str, shots: str | None = None, windows=None) -> int:

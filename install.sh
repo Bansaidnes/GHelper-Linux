@@ -10,6 +10,7 @@ ICON="$HOME/.local/share/icons/hicolor/256x256/apps/ghelper-linux.png"
 HELPER=/usr/local/libexec/ghelper-linux-helper
 POLICY=/usr/share/polkit-1/actions/org.ghelperlinux.helper.policy
 UDEV=/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules
+UDEV_HID=/etc/udev/rules.d/70-ghelper-linux-hid.rules
 UNIT=/etc/systemd/system/ghelper-linux-gpu.service
 
 if [[ "${1:-}" == "--uninstall" ]]; then
@@ -17,7 +18,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   rm -rf "$HOME/.local/lib/ghelper-linux"
   rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$HOME/.config/autostart/ghelper-linux.desktop"
   sudo systemctl disable ghelper-linux-gpu.service 2>/dev/null || true
-  sudo rm -f "$HELPER" "$POLICY" "$UDEV" "$UNIT"
+  sudo rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT"
   sudo systemctl daemon-reload; sudo udevadm control --reload
   kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key _launch --delete 2>/dev/null || true
   echo "Uninstalled (settings kept in ~/.config/ghelper-linux)."
@@ -65,11 +66,13 @@ echo "== system files (sudo)"
 sudo install -Dm755 "$ROOT/helper/ghelper-linux-helper" "$HELPER"
 sudo install -Dm644 "$ROOT/helper/org.ghelperlinux.helper.policy" "$POLICY"
 sudo install -Dm644 "$ROOT/packaging/70-ghelper-linux-hotkeys.rules" "$UDEV"
+sudo install -Dm644 "$ROOT/packaging/70-ghelper-linux-hid.rules" "$UDEV_HID"
 sudo install -Dm644 "$ROOT/packaging/ghelper-linux-gpu.service" "$UNIT"
 sudo systemctl daemon-reload
 sudo systemctl enable ghelper-linux-gpu.service
 sudo udevadm control --reload
 sudo udevadm trigger --action=change --subsystem-match=input
+sudo udevadm trigger --action=change --subsystem-match=hidraw
 echo
 echo "Installed. Start it from the app menu (G-Helper Linux) or: ghelper-linux"
 echo "Shortcuts: Ctrl+Shift+F12 open, Ctrl+Shift+F5 / Fn+F5 performance mode, M4 (ROG key) open."

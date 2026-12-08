@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer
 
 from ...backend import asusd, display
-from ..theme import RButton, px, tip, title_row, unavailable
+from ..theme import RButton, px, tip, title_row
 from .base import Section, panel, table
 
 
@@ -53,13 +53,12 @@ class ScreenSection(Section):
     def refresh(self):
         try:
             d = display.internal()
-        except display.DisplayError as e:
-            for b in (self.btn_auto, self.btn_low, self.btn_high):
-                unavailable(b, str(e))
-            return
+        except display.DisplayError:
+            d = None
         if not d or not d.get("rates"):
-            self.hide()                     # no internal panel (desktop, external-only)
+            self.hide()     # no internal panel, or this desktop can't switch rates: see docs/NOT-PORTED.md
             return
+        self.show()
         lo, hi = min(d["rates"]), max(d["rates"])
         for b in (self.btn_auto, self.btn_low, self.btn_high):
             b.setEnabled(True)

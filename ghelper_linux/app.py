@@ -15,6 +15,7 @@ from .autostart import Autostart
 from .backend import asusd, gfx
 from .backend.sensors import Sensors
 from .controller import Controller
+from .events import events
 from .ui import theme
 
 log = logging.getLogger("ghelper")
@@ -69,7 +70,13 @@ class App:
             log.info("hotkeys off: %s", hotkeys.available()[1])
 
         self.ctl.update_idle(Sensors().read().on_battery)
+        ev = events()                      # power source, resume and lid, for every feature
+        ev.power_changed.connect(self.on_power_change)
+        ev.resumed.connect(self.on_resume)
         kwin.load(bool(self.ctl.cfg.get("topmost")))  # G-Helper window placement (bottom-right, sub-windows to the left)
+
+        from . import services
+        services.start_all(self.ctl)
 
         # Apply the current mode's saved limits once at start (G-Helper does this on launch).
         try:
@@ -81,23 +88,26 @@ class App:
     def open(self, name: str):
         w = self.windows.get(name)
         if w is None:
-            if name == "fans":
-                from .ui.fans import FansWindow
-                w = FansWindow(self.ctl)
-            elif name == "extra":
-                from .ui.extra import ExtraWindow
-                w = ExtraWindow(self.ctl)
-            elif name == "slash":
-                from .ui.slash import SlashWindow
-                w = SlashWindow(self.ctl)
-            elif name == "updates":
-                from .ui.updates import UpdatesWindow
-                w = UpdatesWindow()
+            from .ui import windows
+            w = windows.create(name, self.ctl)
             w.setWindowIcon(theme.icon("standard.ico"))
             self.windows[name] = w
         w.show()
         w.raise_()
         w.activateWindow()
+
+    def on_power_change(self, on_battery: bool):
+        self.ctl.on_power_change(on_battery)
+        self.update_tray()
+        if self.main.isVisible():
+            self.main.refresh()
+
+    def on_resume(self):
+        """Firmware can drop custom fan curves / limits across sleep (G-Helper re-applies on wake)."""
+        try:
+            self.ctl.apply_mode_settings(self.ctl.mode())
+        except Exception as e:  # noqa: BLE001
+            log.warning("resume apply: %s", e)
 
     def show_main(self):
         self.main.show()
@@ -111,6 +121,8 @@ class App:
             self.show_main()
 
     def quit(self):
+        from . import services
+        services.stop_all()
         self.ctl.idle.stop()
         kwin.unload()
         self.tray.hide()
@@ -209,7 +221,7 @@ class App:
             self.show_main()
         elif msg.startswith("key:") and msg[4:] in hotkeys.DEFAULT_BINDINGS:
             self.on_hotkey(msg[4:])
-        elif msg.startswith("open:") and msg[5:] in ("fans", "extra", "slash", "updates"):
+        elif msg.startswith("open:") and msg[5:] in __import__("ghelper_linux.ui.windows", fromlist=["names"]).names():
             self.show_main()
             self.open(msg[5:])
         elif msg.startswith("ops:"):
