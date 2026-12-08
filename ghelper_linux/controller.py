@@ -116,6 +116,11 @@ class Controller:
         self.cfg["performance_mode"] = mode
         self.remember_mode(mode)
         self.apply_mode(mode, old=old, set_profile=True)
+        if self.on_applied:        # let an open Fans window show the new mode at once, not after the sequence
+            try:
+                self.on_applied()
+            except Exception:  # noqa: BLE001
+                pass
         if notify:
             notify(f"{self.mode_name(mode)} mode")
 

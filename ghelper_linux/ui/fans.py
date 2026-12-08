@@ -324,7 +324,11 @@ class FansWindow(QWidget):
         self.show_tab(0)
         self._gpu_info_loaded = False
         self.calib = None
-        self.applied.connect(self.after_apply)
+        self._shown_mode = None                       # the mode whose curves/limits are on screen
+        self.applied.connect(self.mode_applied)
+        self._mode_watch = QTimer(self)               # catches mode changes made elsewhere (asusctl, Fn+F5,
+        self._mode_watch.setInterval(1000)            # power-profiles-daemon, AC/battery auto-switch)
+        self._mode_watch.timeout.connect(self.check_mode)
 
     # ================================================================== layout
     def _combo_panel(self, c):
@@ -629,6 +633,7 @@ class FansWindow(QWidget):
     def showEvent(self, e):
         self.ctl.on_applied = self.applied.emit       # Signal emit is thread-safe (queued to the UI)
         self.init_all()
+        self._mode_watch.start()
         if not self._gpu_info_loaded and nvgpu.gpu_present():
             self.load_gpu_info()
         super().showEvent(e)
@@ -636,6 +641,7 @@ class FansWindow(QWidget):
     def hideEvent(self, e):
         if self.ctl.on_applied == self.applied.emit:
             self.ctl.on_applied = None
+        self._mode_watch.stop()
         super().hideEvent(e)
 
     @property
@@ -707,6 +713,7 @@ class FansWindow(QWidget):
 
     def init_all(self):
         """Fans.InitAll for the current mode."""
+        self._shown_mode = self.mode
         self.fill_modes()
         self.init_fans()
         self.init_power()
@@ -714,6 +721,19 @@ class FansWindow(QWidget):
         self.init_uv()
         self.init_gpu()
         self.after_apply()
+
+    def mode_applied(self):
+        """A mode was set or finished applying (main window, tray, hotkey, CLI or this window): show the
+        new mode's curves, limits and GPU settings if it isn't the one on screen."""
+        if self.isVisible() and self.mode != self._shown_mode:
+            self.init_all()
+        else:
+            self.after_apply()
+
+    def check_mode(self):
+        if self.calib is None and not self.combo_mode.isEditable() and QApplication.mouseButtons() == Qt.NoButton:
+            if self.mode != self._shown_mode:
+                self.init_all()
 
     def after_apply(self):
         res = self.ctl.fans_result
