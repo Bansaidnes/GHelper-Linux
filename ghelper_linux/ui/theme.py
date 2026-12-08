@@ -508,8 +508,17 @@ def unavailable(widget: QWidget, reason: str):
     widget.setToolTip(reason)
 
 
-def small_font(bold=True) -> QFont:
+def ui_font(px_size=12, bold=False) -> QFont:
+    """Segoe UI 9 pt (12 px); Selawik is its metric-compatible stand-in on Linux."""
     f = QFont()
+    f.setFamilies(["Segoe UI", "Selawik", "Noto Sans"])
+    f.setPixelSize(px_size)
+    f.setBold(bold)
+    return f
+
+
+def small_font(bold=True) -> QFont:
+    f = ui_font()
     f.setPixelSize(10)  # 7.125 pt
     f.setBold(bold)
     return f

@@ -78,8 +78,7 @@ class FanChart(QWidget):
             q.drawLine(QPointF(a.left() - 3, y), QPointF(a.left(), y))
             q.drawText(QRectF(0, y - 7, a.left() - 5, 14), Qt.AlignRight | Qt.AlignVCenter,
                        "OFF" if p == 0 else f"{p}%")
-        tf = QFont()
-        tf.setPixelSize(12)
+        tf = theme.ui_font(12)
         q.setFont(tf)
         q.setPen(fore)
         q.drawText(QRectF(0, 4, self.width(), 18), Qt.AlignHCenter | Qt.AlignTop, self.title)
