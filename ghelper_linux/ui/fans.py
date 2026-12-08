@@ -250,6 +250,10 @@ class FansWindow(QWidget):
             r.released.connect(lambda v, k=key: self.limit_changed(k, v))
             self.gpu_rows[key] = r
             right.addWidget(r)
+        self.gpu_rows["nv_tgp"].setToolTip(
+            "Watts the firmware adds on top of the 80 W base (G-Helper on Windows: 0-75 with this vBIOS).\n"
+            "Measured under load: +20 = 90 W, +40 = 124 W, +60 = 143 W, +75 and above = ~164 W (plateau).\n"
+            "The Linux minimum (80) is already past Windows G-Helper's maximum.")
         self.row_nvml = SliderRow("GPU Power Limit", "W", 5, 175)
         unavailable(self.row_nvml, nvgpu.POWER_LIMIT_REASON)
         right.addWidget(self.row_nvml)
