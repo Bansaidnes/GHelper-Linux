@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.2.1 (2026-12-08)
 
 ### Added
 
@@ -16,6 +16,15 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 - The Fans and Power window now follows mode changes made anywhere while it is open (main window, tray, hotkey, command line, asusctl, AC/battery switching).
 - The red nvidia-powerd warning in the GPU tab is shorter, now that the button does the work.
+- `--key` accepts every key you can bind in Extra (`m1` to `m5`, `fn_f4`, `fn_f5`, `fnc`, `fnv`, `fne`, `cc`, `paddle`), so keys no driver reports can run their action from a desktop shortcut. See [Keys and Extra](features/keys-and-extra.md).
+
+### Fixed
+
+- `install.sh --uninstall` removes every shortcut the app added: all three KDE entries and the GNOME custom keybindings. It used to remove only the KDE `Ctrl+Shift+F12` entry.
+
+### Documentation
+
+- This documentation site.
 
 ## 0.2.0 (2026-12-08)
 

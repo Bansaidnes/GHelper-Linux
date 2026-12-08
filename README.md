@@ -5,6 +5,8 @@ center for ASUS ROG, TUF, Zephyrus, Strix, Flow, Zenbook, Vivobook, ProArt and R
 same windows (main, Fans + Power, Extra, Slash, AniMe Matrix, Handheld, Mouse, Updates, overlay, tray)
 driven by Linux backends.
 
+**Documentation:** [bansaidn.es/ghelper-linux/docs](https://bansaidn.es/ghelper-linux/docs/)
+
 Controls appear only when the laptop has the hardware **and** a working Linux backend for it; model
 quirks follow upstream's `AppConfig` model checks. Everything that is not ported, and why, is in
 [docs/NOT-PORTED.md](docs/NOT-PORTED.md).
