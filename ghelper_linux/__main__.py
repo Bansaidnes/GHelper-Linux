@@ -38,6 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kbd", choices=["up", "down"])
     p.add_argument("--aura", choices=["next", "prev"], help="cycle the keyboard lighting mode")
     p.add_argument("--overlay", choices=["on", "off", "toggle"], help="hardware overlay")
+    p.add_argument("--import-windows", metavar="CONFIG_JSON", dest="import_windows",
+                   help="add the custom modes from Windows G-Helper's config.json (%%APPDATA%%\\GHelper)")
     p.add_argument("--open", metavar="WINDOW", help="open a window in the running app (fans, extra, slash, updates...)")
     p.add_argument("--tab", choices=list(TABS), help="with --open fans: the tab to show")
     p.add_argument("--action", help="run a hotkey action (mode, aura, screen, gpu) in the running app")
@@ -50,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def ops_of(a) -> list:
     """The machine-changing operations in the order upstream's hotkeys would apply them."""
-    return [(k, getattr(a, k)) for k in ("mode", "gpu", "charge", "refresh", "kbd", "aura", "overlay")
+    return [(k, getattr(a, k)) for k in ("import_windows", "mode", "gpu", "charge", "refresh", "kbd", "aura", "overlay")
             if getattr(a, k) is not None]
 
 
@@ -61,6 +63,9 @@ def main(argv=None) -> int:
         return 1 if run(a.simulate, a.shots) else 0
     logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING, format="%(name)s: %(message)s")
 
+    if a.import_windows:
+        import os
+        a.import_windows = os.path.abspath(os.path.expanduser(a.import_windows))   # the tray app has another cwd
     ops = ops_of(a)
     bad = next((v for k, v in ops if k == "mode" and v not in ("next", "prev")), None)
     if bad is not None:

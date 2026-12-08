@@ -81,3 +81,26 @@ def set_clock_limit(mhz: int) -> str:
 def apply_offsets(core: int, memory: int) -> str:
     """Set clock offsets through the polkit-gated root helper. Returns helper output."""
     return _helper("offsets", int(core), int(memory))
+
+
+# ------------------------------------------------------------------ nvidia-powerd (Dynamic Boost daemon)
+def _systemctl(*args) -> int:
+    try:
+        return subprocess.run(["systemctl", *args], capture_output=True, timeout=5).returncode
+    except (OSError, subprocess.SubprocessError):
+        return -1
+
+
+def powerd_installed() -> bool:
+    """The unit exists (nvidia-utils ships it); `systemctl cat` fails for unknown units."""
+    return _systemctl("cat", "nvidia-powerd.service") == 0
+
+
+def powerd_running() -> bool:
+    return _systemctl("is-active", "--quiet", "nvidia-powerd.service") == 0
+
+
+def powerd_start_cmd() -> list[str]:
+    """Arguments for pkexec: clear systemd's start limit and (re)enable + start the daemon, in one password prompt."""
+    return ["/bin/sh", "-c", "systemctl reset-failed nvidia-powerd.service; "
+            "systemctl enable --now nvidia-powerd.service"]

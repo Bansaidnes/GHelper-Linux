@@ -423,8 +423,46 @@ class FansWindow(QWidget):
         self.lab_vbios = tip()
         self.lab_vbios.setContentsMargins(px(10), px(10), px(10), 0)
         gl.addWidget(self.lab_vbios)
+        # nvidia-powerd down (asusd restarts it on every GPU write; too many restarts and systemd gives up):
+        # one button that asks for the admin password through polkit and brings it back
+        row = QHBoxLayout()
+        row.setContentsMargins(px(10), px(8), px(10), 0)
+        self.btn_powerd = RButton("Start nvidia-powerd", secondary=True, radius=2, height=px(48))
+        self.btn_powerd.setToolTip("Runs systemctl reset-failed + enable --now nvidia-powerd as root "
+                                   "(asks for your password)")
+        self.btn_powerd.clicked.connect(self.start_powerd)
+        self.btn_powerd.hide()
+        row.addWidget(self.btn_powerd)
+        row.addStretch(1)
+        gl.addLayout(row)
         gl.addStretch(1)
         return gpu
+
+    # ------------------------------------------------------------------ nvidia-powerd
+    def start_powerd(self):
+        from PySide6.QtCore import QProcess
+        if getattr(self, "_powerd_proc", None):
+            return
+        self.btn_powerd.setEnabled(False)
+        self.btn_powerd.setText("Waiting for password...")
+        proc = QProcess(self)
+        proc.finished.connect(lambda code, _st: self._powerd_done(code, proc))
+        proc.errorOccurred.connect(lambda _e: self._powerd_done(-1, proc))
+        self._powerd_proc = proc
+        proc.start("pkexec", nvgpu.powerd_start_cmd())
+
+    def _powerd_done(self, code, proc):
+        if getattr(self, "_powerd_proc", None) is not proc:
+            return
+        self._powerd_proc = None
+        err = bytes(proc.readAllStandardError()).decode(errors="replace").strip()
+        self.btn_powerd.setEnabled(True)
+        self.btn_powerd.setText("Start nvidia-powerd")
+        if code in (126, 127) and not err:          # pkexec: dialog dismissed / not authorised
+            return
+        if code != 0 or not nvgpu.powerd_running():
+            self._err("Starting nvidia-powerd", err or f"exit code {code}")
+        self.load_gpu_info()
 
     def _tgp_fmt(self, v):
         r = self.gpu_rows.get("nv_tgp")
@@ -1052,15 +1090,11 @@ class FansWindow(QWidget):
             self.lab_vbios.setText(f"vBIOS power range {lo}-{hi} W (default {info.get('power_default')} W), "
                                    f"live limit now {info.get('power_enforced')} W. nvidia-powerd sets the live "
                                    f"limit under load; keep it running.")
-            import subprocess
-            try:
-                down = subprocess.run(["systemctl", "is-active", "--quiet", "nvidia-powerd"]).returncode
-            except OSError:
-                down = 0
+            down = nvgpu.powerd_installed() and not nvgpu.powerd_running()
+            self.btn_powerd.setVisible(down)
             if down:
                 self.lab_vbios.setText(f"<span style='color:{theme.COLOR_TURBO}'>nvidia-powerd is not running: the GPU "
-                                       f"is held at its {info.get('power_default')} W base. Run: sudo systemctl "
-                                       f"reset-failed nvidia-powerd; sudo systemctl start nvidia-powerd</span>")
+                                       f"is held at its {info.get('power_default')} W base.</span>")
 
     def gpu_offsets(self):
         mc = self.mc()

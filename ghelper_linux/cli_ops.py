@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from . import actions, osd
 
-OWN = ("charge", "aura", "overlay")
+OWN = ("charge", "aura", "overlay", "import_windows")
 
 
 def charge_limit(ctl, value) -> str:
@@ -32,7 +32,12 @@ def run_ops(ctl, ops: list, overlay=None) -> list[str]:
         if kind not in OWN:
             rest.append((kind, val))
             continue
-        if kind == "charge":
+        if kind == "import_windows":
+            from .backend import winconfig
+            added = winconfig.import_file(ctl.cfg, val)
+            ctl.save()
+            out.append("imported modes: " + ", ".join(added) if added else "no new custom modes to import")
+        elif kind == "charge":
             out.append(charge_limit(ctl, val))
         elif kind == "aura":
             if val not in ("next", "prev"):

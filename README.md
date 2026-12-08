@@ -61,6 +61,7 @@ names for pacman, apt, dnf and zypper. An Arch `PKGBUILD` is in [packaging/aur](
     ghelper-linux --refresh toggle|auto|low|high
     ghelper-linux --kbd up|down      --aura next|prev      --overlay on|off|toggle
     ghelper-linux --open fans|extra|slash|matrix|updates [--tab cpu|gpu|uv]
+    ghelper-linux --import-windows config.json        # custom modes from Windows G-Helper (%APPDATA%\GHelper)
     ghelper-linux --simulate <fixture> [--shots DIR]   # render the UI as another model would see it
 
 Commands go to the running tray app when there is one. Default shortcuts on KDE: Ctrl+Shift+F12 opens the
