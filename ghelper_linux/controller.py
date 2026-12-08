@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 
 from . import config, model
-from .backend import asusd, display, gfx, nvgpu, sensors
+from .backend import asusd, display, gfx, nvgpu, platform_sysfs, sensors
 from .idle import IdleWatcher
 
 log = logging.getLogger("ghelper")
@@ -20,9 +20,13 @@ class Controller:
     def __init__(self):
         self.cfg = config.load()
         self.model = model.current(self.cfg)
-        self.platform = asusd.Platform()
-        self.fans = asusd.FanCurves()
-        self.armoury = asusd.Armoury()
+        self.backend = "asusd" if asusd.available()[0] or not platform_sysfs.available() else "sysfs"
+        if self.backend == "asusd":
+            self.platform, self.fans, self.armoury = asusd.Platform(), asusd.FanCurves(), asusd.Armoury()
+        else:   # no asusd: talk to the kernel directly (root helper for writes)
+            self.platform = platform_sysfs.SysfsPlatform()
+            self.fans = platform_sysfs.SysfsFanCurves()
+            self.armoury = platform_sysfs.SysfsArmoury()
         self.aura = asusd.Aura()
         self.slash = asusd.Slash()
         self.anime = asusd.Anime()
@@ -50,6 +54,10 @@ class Controller:
         try:
             from .backend.sensors import Sensors
             on_battery = Sensors().read().on_battery
+            self.cfg["mode_battery" if on_battery else "mode_ac"] = mode
+            self.save()
+            if not getattr(self.platform, "native_auto_switch", True):
+                return
             a = self.platform.auto_switch()
             ac = a["ac_mode"] if on_battery else mode
             bat = mode if on_battery else a["battery_mode"]
@@ -212,7 +220,15 @@ class Controller:
 
     # ------------------------------------------------------------ power source
     def on_power_change(self, on_battery: bool):
-        """Charger plugged/unplugged (asusd already switches the performance mode itself)."""
+        """Charger plugged/unplugged. asusd switches the performance mode itself; without it the
+        mode last used on this power source is restored here (G-Helper's per-source mode memory)."""
+        if not getattr(self.platform, "native_auto_switch", True):
+            want = self.cfg.get("mode_battery" if on_battery else "mode_ac")
+            try:
+                if want and want != self.mode():
+                    self.platform.set_mode(want)
+            except asusd.AsusdError as e:
+                log.warning("auto mode: %s", e)
         if self.cfg.get("gpu_auto"):
             try:
                 target = self.optimized_target(on_battery)
