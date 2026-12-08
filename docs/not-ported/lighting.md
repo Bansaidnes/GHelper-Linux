@@ -55,6 +55,10 @@ Only the GU605CW (asusd, single-zone RGB, LampArray with one lamp) was available
 - Strix per-key Custom mode, Gradient, Zone Test and the per-key editor: rendered against a G634 fixture only.
 - Audio Spectrum / Pulse: `audio.shared()` is rebinned into upstream's eight 750 Hz bands; the brightness curve
   is upstream's. Not checked against the Windows look.
-- Z13 rear light (PID 0x18C6), Ally lighting, Duo mic-mute LED, ambient light sensor (IIO `in_illuminance_*`).
+- Z13 rear light (PID 0x18C6) and its Settings panel (never rendered: there is no Z13 fixture), Ally lighting,
+  Duo mic-mute LED, ambient light sensor (IIO `in_illuminance_*`).
+- Ambient mode's X11 screen grab (`QScreen.grabWindow`): never run, since this machine runs Wayland.
+- Software modes under asusd assume the daemon has `DirectAddressingRaw`. Nothing probes for it first; if it's
+  missing, the call fails and is logged.
 - Lid close/open backlight handling, and re-applying power flags on AC plug/unplug for the per-zone
   "Battery" boxes.

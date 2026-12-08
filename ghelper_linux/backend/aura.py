@@ -463,9 +463,9 @@ class HidBackend(_Backend):
 class Lighting:
     """Drop-in for asusd.Aura + the G-Helper Aura API. `ctl` needs .cfg, .model and .save()."""
 
-    def __init__(self, ctl, backend: _Backend | None = None):
+    def __init__(self, ctl, backend: _Backend | None | object = ...):
         self.ctl = ctl
-        self.backend = backend if backend is not None else self._pick()
+        self.backend = self._pick() if backend is ... else backend
         self._family: P.Family | None = None
         self.software = None          # set by services/lighting.py: runs the timed software modes
 
@@ -565,8 +565,12 @@ class Lighting:
         self.ctl.save()
 
     def import_asusd(self):
-        """First run on asusd: take mode/colours/speed from asusd so the app doesn't reset the keyboard."""
-        if "aura_mode" in self.cfg or not isinstance(self.backend, AsusdBackend):
+        """First run on asusd: take mode/colours/speed and the per-zone power states from asusd, so the app
+        doesn't reset the keyboard (and the Extra boxes show what asusd has)."""
+        if not isinstance(self.backend, AsusdBackend):
+            return
+        self.import_power_states()
+        if "aura_mode" in self.cfg:
             return
         try:
             st = self.backend.aura.state()
@@ -574,6 +578,22 @@ class Lighting:
             return
         self.cfg.update(aura_mode=st.mode, aura_color=P.to_argb(st.colour1), aura_color2=P.to_argb(st.colour2),
                         aura_speed=SPEED_FROM_ASUSD.get(st.speed, P.NORMAL))
+
+    POWER_SUFFIX = {Z_KEYBOARD: "", Z_KBD_AND_BAR: "", Z_ALLY: "", Z_LOGO: "_logo", Z_LIGHTBAR: "_bar",
+                    Z_LID: "_lid", Z_REARGLOW: "_lid"}
+
+    def import_power_states(self):
+        """Seed missing keyboard_{awake,boot,sleep,shutdown}<zone> keys from asusd's LedPower."""
+        try:
+            states = self.backend.power_states()
+        except AsusdError:
+            return
+        for zone, (boot, awake, sleep, shutdown) in states.items():
+            sfx = self.POWER_SUFFIX.get(zone)
+            if sfx is None:
+                continue
+            for name, val in (("awake", awake), ("boot", boot), ("sleep", sleep), ("shutdown", shutdown)):
+                self.cfg.setdefault(f"keyboard_{name}{sfx}", int(bool(val)))
 
     # ---------------------------------------------------------------- apply
     def apply(self):
@@ -595,8 +615,8 @@ class Lighting:
         self.backend.apply_mode(mode, c1, c2, speed, fam)
         self.apply_rear()
 
-    def apply_software_once(self, mode: int):
-        """The one-shot part of the software modes (the service repeats the timed ones)."""
+    def apply_software_once(self, mode: int, init: bool = True):
+        """The one-shot part of the software modes (the service repeats the timed ones with init=False)."""
         fam = self.family
         if mode == P.GPUMODE:
             from . import gfx
@@ -615,7 +635,7 @@ class Lighting:
         elif mode == P.HEATMAP:
             from .sensors import Sensors
             t = Sensors().read().cpu_temp or 0
-            self.direct_one(P.heatmap_color(t, P.HeatmapConfig.from_cfg(self.cfg)), init=True)
+            self.direct_one(P.heatmap_color(t, P.HeatmapConfig.from_cfg(self.cfg)), init=init)
         elif mode == P.GRADIENT:
             if not fam.is_strix:
                 self.direct_one(self.color1(), init=True)

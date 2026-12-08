@@ -4,9 +4,8 @@ paints a key (keys whose LEDs repeat under one legend, like Space or Backspace, 
 from __future__ import annotations
 
 import logging
-import threading
 
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
@@ -155,6 +154,10 @@ class AuraKeysWindow(QWidget):
 
         root.addWidget(self.grid)
         self.grid.painted.connect(self.on_painted)
+        self.apply_timer = QTimer(self)          # coalesce quick clicks into one frame, on the UI thread
+        self.apply_timer.setSingleShot(True)
+        self.apply_timer.setInterval(30)
+        self.apply_timer.timeout.connect(self.apply)
         self.adjustSize()
 
     def showEvent(self, e):
@@ -185,16 +188,16 @@ class AuraKeysWindow(QWidget):
         self.close()
 
     def on_painted(self):
-        """KeyGrid_Painted: store, then apply off the UI thread."""
-        colors = list(self.grid.colors)
-        self.lt.store_key_colors(colors)
+        """KeyGrid_Painted: store, then apply (upstream runs it as a Task; here one coalesced frame on the UI
+        thread, so D-Bus and hidraw writes never interleave with the lighting service)."""
+        self.lt.store_key_colors(list(self.grid.colors))
+        self.apply_timer.start()
 
-        def go():
-            try:
-                self.lt.apply_keys(colors)
-            except Exception as e:  # noqa: BLE001
-                log.warning("aura keys: %s", e)
-        threading.Thread(target=go, daemon=True).start()
+    def apply(self):
+        try:
+            self.lt.apply_keys(list(self.grid.colors))
+        except Exception as e:  # noqa: BLE001
+            log.warning("aura keys: %s", e)
 
 
 register("aura_keys", lambda ctl: AuraKeysWindow(ctl))

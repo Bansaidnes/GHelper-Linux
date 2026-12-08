@@ -59,6 +59,7 @@ class BacklightPanel(QWidget):
             return
         try:
             self.lt.migrate_power_cfg()
+            self.lt.import_asusd()          # seed power boxes from asusd's LedPower
             fam = self.lt.family
             power = bool(self.lt.supported_power_zones())
         except Exception as e:  # noqa: BLE001 - never break the Extra window

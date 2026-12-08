@@ -140,6 +140,18 @@ class TestDirect(unittest.TestCase):
         self.assertEqual(list(p[9:12]), [0xFF, 0, 0])
 
 
+class TestPinnedTables(unittest.TestCase):
+    """The LED tables were checked once against Aura.cs; pin them so later edits can't drift."""
+
+    def test_hashes(self):
+        import hashlib
+        want = {"PACKET_MAP": "e428dd77ae1b772d", "PACKET_ZONE": "a84c02f99e10478e",
+                "PACKET_ZONE_NUMPAD": "03dece5b9aec4b49", "PACKET_4ZONE": "1927d38ac48a51f2",
+                "PACKET_4ZONE_FLIPPED": "7af41800bcffe8a8"}
+        got = {n: hashlib.sha256(repr(list(getattr(P, n))).encode()).hexdigest()[:16] for n in want}
+        self.assertEqual(got, want)
+
+
 class TestModes(unittest.TestCase):
     def test_white(self):
         self.assertEqual(list(P.get_modes(P.Family(is_white=True))), [P.STATIC, P.BREATHE, P.STROBE])
@@ -436,12 +448,49 @@ class TestGu605Offline(FixtureCase):
         self.assertEqual(feats[0][:7], bytes([0x5D, 0xB3, 0, 0, 10, 20, 30]))
 
 
+class _FakeAsusdAura:
+    path = "/xyz/ljones/aura/fake"
+
+    def __init__(self, states):
+        self.states = states
+        self.written = []
+
+    def state(self):
+        raise A.AsusdError("no state")
+
+    def power_states(self):
+        return dict(self.states)
+
+    def set_power_states(self, zone, states):
+        self.written.append((zone, list(states)))
+        self.states[zone] = list(states)
+
+
 class TestMigration(unittest.TestCase):
     def test_power_cfg(self):
         ctl = FakeCtl("/", {"kbd_awake": {"1": False, "0": True}, "kbd_battery": {"1": True}})
         lt = A.Lighting(ctl, backend=None)
         lt.migrate_power_cfg()
         self.assertEqual(ctl.cfg, {"keyboard_awake": 0, "keyboard_awake_logo": 1, "keyboard_awake_bat": 1})
+
+    def test_power_states_seeded_from_asusd(self):
+        """A zone with Sleep off in asusd must not be switched on by the first apply_power."""
+        aura = _FakeAsusdAura({A.Z_KEYBOARD: [True, True, False, True]})      # boot, awake, sleep, shutdown
+        backend = A.AsusdBackend(aura)
+        backend.power_zones = lambda: [A.Z_KEYBOARD]
+        ctl = FakeCtl("/", {"aura_mode": P.STATIC, "keyboard_awake": 1})
+        lt = A.Lighting(ctl, backend=backend)
+        lt.migrate_power_cfg()
+        lt.import_asusd()
+        self.assertEqual((ctl.cfg["keyboard_sleep"], ctl.cfg["keyboard_boot"], ctl.cfg["keyboard_shutdown"]),
+                         (0, 1, 1))
+        self.assertEqual(ctl.cfg["keyboard_awake"], 1)                       # existing keys are kept
+        fam = P.Family()
+        backend.apply_power(P.power_flags(ctl.cfg, False, False, False), fam)
+        self.assertEqual(aura.written, [])                                    # nothing to change
+
+    def test_explicit_none_skips_probe(self):
+        self.assertIsNone(A.Lighting(FakeCtl("/"), backend=None).backend)
 
 
 class TestService(FixtureCase):
@@ -466,6 +515,17 @@ class TestService(FixtureCase):
         self.ctl.cfg["aura_mode"] = P.STATIC
         self.lt.apply()
         self.assertFalse(svc.timer.isActive())
+        self.ctl.cfg["aura_mode"] = P.HEATMAP                 # ApplyHeatmap(true) once, then ticks without init
+        hid.FAKE_LOG.clear()
+        self.lt.apply()
+        inits = lambda: [d for _n, k, d in hid.FAKE_LOG if k == "feature" and d.rstrip(b"\0") == b"\x5d\xbc"]  # noqa: E731
+        self.assertEqual(len(inits()), 1)
+        hid.FAKE_LOG.clear()
+        svc.tick()
+        self.assertTrue(hid.FAKE_LOG)
+        self.assertEqual(inits(), [])
+        self.ctl.cfg["aura_mode"] = P.STATIC
+        self.lt.apply()
         pix = [[(255, 0, 0)] * 4, [(0, 0, 255)] * 4]
         self.assertEqual(len(ambient_colors(pix, True, 3)), 8)
         self.assertEqual(ambient_colors(pix, False, 3)[0], P.up_saturation((127, 0, 127), 0.3))

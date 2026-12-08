@@ -155,7 +155,7 @@ class LightingService(Service):
             if self.mode == P.AMBIENT:
                 self.ambient()
             else:
-                self.lt.apply_software_once(self.mode)
+                self.lt.apply_software_once(self.mode, init=False)
         except Exception as e:  # noqa: BLE001
             log.warning("aura %s: %s", P.NAMES.get(self.mode), e)
 
@@ -218,7 +218,7 @@ class LightingService(Service):
                 gm = None
             if gm and gm != self.gpu_mode:
                 if self.gpu_mode is not None:
-                    self.lt.apply_software_once(P.GPUMODE)
+                    self.lt.apply_software_once(P.GPUMODE, init=False)
                 self.gpu_mode = gm
         if self.ctl.model.is_duo:
             muted = leds.mic_muted()
@@ -244,9 +244,9 @@ class LightingService(Service):
         try:
             if closed:
                 self.lid_saved = self.lt.brightness_level()
-                self.lt.backend.set_brightness(0)
+                self.lt.set_brightness(0)
             elif self.lid_saved is not None:
-                self.lt.backend.set_brightness(self.lid_saved)
+                self.lt.set_brightness(self.lid_saved)
                 self.lid_saved = None
         except Exception as e:  # noqa: BLE001
             log.warning("aura lid: %s", e)
@@ -276,7 +276,7 @@ class LightingService(Service):
         bat = Sensors().read().on_battery
         user = int(self.ctl.cfg.get("kbd_brightness_battery" if bat else "kbd_brightness_ac", 1))
         try:
-            self.lt.backend.set_brightness(min(level, user))
+            self.lt.set_brightness(min(level, user))
         except Exception as e:  # noqa: BLE001
             log.warning("ambient light: %s", e)
 
