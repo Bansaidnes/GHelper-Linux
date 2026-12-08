@@ -57,8 +57,7 @@ class AllySection(Section):
         return self.ac.present()
 
     def open_handheld(self):
-        from ..handheld import open_window
-        open_window(self, toggle=True)
+        self.win.toggle_window("handheld")
 
     def refresh(self):
         try:

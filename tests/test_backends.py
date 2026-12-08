@@ -65,7 +65,7 @@ class UpdatesTest(unittest.TestCase):
         with mock.patch.object(updates, "local_bios", return_value=("GU605CW", "311")), \
                 mock.patch("urllib.request.urlopen", return_value=resp):
             r = updates.bios_updates()
-        self.assertEqual([x["status"] for x in r], ["update", "ok"])
+        self.assertEqual([x["status"] for x in r], ["update"])     # same title twice in a row: one row (UpdatesController)
 
 
 class HotkeyTest(unittest.TestCase):

@@ -2,17 +2,20 @@
 Read-only: shows status and links."""
 from __future__ import annotations
 
+import os
 import threading
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
+from .. import __version__
 from ..backend import nvgpu, updates
 from . import theme
 from .theme import Picture, RButton, px
 
 SYMBOL_UPDATED, SYMBOL_NEW = "•", "⬤"
+SERIAL_HINT = "Click to show the serial number (asks for permission)"
 COLS = (23, 40, 15, 0, 22)   # tableBios column styles (percent; col 3 is 44 px absolute)
 
 
@@ -49,8 +52,10 @@ def _table():
 
 
 class UpdatesWindow(QWidget):
-    def __init__(self):
+    def __init__(self, ctl=None):
         super().__init__()
+        self.ctl = ctl
+        self.anchor: QWidget | None = None
         model, bios = updates.local_bios()
         self.setWindowTitle(f"BIOS and Driver Updates: {model} {bios}")
         self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowMaximizeButtonHint)  # MinimizeBox/MaximizeBox as in the Designer
@@ -98,16 +103,41 @@ class UpdatesWindow(QWidget):
         legend.addWidget(lab, 1, 0)
         self.text_serial = QLineEdit()
         self.text_serial.setReadOnly(True)
+        self.text_serial.mousePressEvent = lambda e: (self.read_serial(), QLineEdit.mousePressEvent(self.text_serial, e))
         self.text_serial.setStyleSheet(f"background: {theme.FORM_BACK}; border: 1px solid {theme.BORDER_MAIN};")
         legend.addWidget(self.text_serial, 1, 1)
         for c in range(1, 4):
             legend.setColumnStretch(c, 1)
         root.addLayout(legend)
 
+        self._serial_busy = False
         self.loader = _Loader()
         self.loader.done.connect(self.show_results)
         self.loader.serial.connect(self.text_serial.setText)
         self.started = False
+
+    def position(self):
+        """Updates_Shown: same height as the settings window, 5 px to its left."""
+        a = self.anchor
+        if a is not None and a.isVisible():
+            g = a.frameGeometry()
+            self.resize(self.width(), a.height())
+            self.move(g.left() - self.frameGeometry().width() - 5, g.top())
+
+    def read_serial(self):
+        """The DMI serial is root-only: asked for with a click so the window itself never prompts."""
+        if self.text_serial.text() not in ("", SERIAL_HINT) or self._serial_busy:
+            return
+        self._serial_busy = True
+        threading.Thread(target=self._serial, daemon=True).start()
+
+    def _serial(self):
+        try:
+            self.loader.serial.emit(nvgpu._helper("serial"))
+        except Exception as e:  # noqa: BLE001
+            self.loader.serial.emit(f"unavailable: {e}")
+        finally:
+            self._serial_busy = False
 
     def showEvent(self, e):
         if not self.started:
@@ -125,20 +155,23 @@ class UpdatesWindow(QWidget):
         threading.Thread(target=self._fetch, daemon=True).start()
 
     def _fetch(self):
-        try:
-            self.loader.serial.emit(nvgpu._helper("serial"))
-        except Exception:
-            pass
+        """LoadUpdates: the serial (if readable without a prompt), the BIOS list, the Linux software table."""
+        if os.environ.get("GHELPER_OFFLINE"):
+            self.loader.serial.emit("")
+        else:
+            self.loader.serial.emit(updates.serial_number() or SERIAL_HINT)
         err = None
-        bios = drv = []
+        bios = []
         try:
             bios = updates.bios_updates()
         except Exception as e:
             err = f"BIOS check failed: {e}"
+        from .. import config
+        latest = (self.ctl.cfg if self.ctl is not None else config.load()).get("update_latest")
         try:
-            drv = [updates.nvidia_driver()]
-        except Exception as e:
-            err = (err + "; " if err else "") + f"driver check failed: {e}"
+            drv = updates.linux_software(latest, __version__)
+        except Exception as e:  # noqa: BLE001
+            drv, err = [], (err + "; " if err else "") + f"software check failed: {e}"
         self.loader.done.emit(bios, drv, err)
 
     def _row(self, grid, r, item):
@@ -167,7 +200,9 @@ class UpdatesWindow(QWidget):
             color = "#808080"
         link.setFont(f)
         link.setStyleSheet(f"color: {color};")
-        if item.get("installed"):
+        if item.get("tip"):
+            link.setToolTip(item["tip"])
+        elif item.get("installed"):
             link.setToolTip(f"Installed: {item['installed']}")
         if item.get("url"):
             link.setCursor(Qt.PointingHandCursor)
@@ -176,17 +211,9 @@ class UpdatesWindow(QWidget):
         grid.addWidget(link, r, 4)
 
     def show_results(self, bios, drv, err):
-        seen, latest = set(), []                     # one row per item, newest version (G-Helper)
-        for b in bios:
-            if ("bios" in b["category"].lower() or "bios" in b["title"].lower()) and \
-                    (b["category"], b["title"]) not in seen:
-                seen.add((b["category"], b["title"]))
-                latest.append(b)
-        bios = latest
         for r, item in enumerate(bios):
             self._row(self.grid_bios, r, item)
         for r, item in enumerate(drv):
-            item.setdefault("category", "Graphics")
             self._row(self.grid_drv, r, item)
         n = sum(1 for i in bios + drv if i["status"] == "update")
         f = QFont(self.lab_updates.font())

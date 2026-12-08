@@ -31,6 +31,9 @@ def setup_env(name: str):
     os.environ["GHELPER_OFFLINE"] = "1"
     os.environ.setdefault("GHELPER_DESKTOP", "generic")
     os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="ghelper-sim-")
+    canned = os.path.join(os.path.dirname(FIXTURES), "updates", "GetPDBIOS.json")   # the Updates window, offline
+    if os.path.exists(canned):
+        os.environ.setdefault("GHELPER_UPDATES_JSON", canned)
 
 
 def make(name, ctl):
