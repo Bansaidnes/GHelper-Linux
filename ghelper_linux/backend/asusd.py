@@ -14,10 +14,11 @@ ROOT = "/xyz/ljones"
 ARMOURY = "/xyz/ljones/asus_armoury"
 PROPS = "org.freedesktop.DBus.Properties"
 
-# asusd PlatformProfile enum -> G-Helper mode names
-PROFILE_BALANCED, PROFILE_PERFORMANCE, PROFILE_QUIET = 0, 1, 2
+# asusd PlatformProfile enum (rog-platform/src/platform.rs) -> G-Helper mode names
+PROFILE_BALANCED, PROFILE_PERFORMANCE, PROFILE_QUIET, PROFILE_LOWPOWER, PROFILE_CUSTOM = 0, 1, 2, 3, 4
 MODE_TO_PROFILE = {"silent": PROFILE_QUIET, "balanced": PROFILE_BALANCED, "turbo": PROFILE_PERFORMANCE}
-PROFILE_TO_MODE = {v: k for k, v in MODE_TO_PROFILE.items()}
+PROFILE_TO_MODE = {PROFILE_QUIET: "silent", PROFILE_LOWPOWER: "silent", PROFILE_BALANCED: "balanced",
+                   PROFILE_PERFORMANCE: "turbo", PROFILE_CUSTOM: "balanced"}
 
 # asusd Aura basic modes (names as G-Helper shows them)
 AURA_MODES = {0: "Static", 1: "Breathe", 2: "Color Cycle", 3: "Rainbow", 4: "Star", 5: "Rain",
@@ -30,7 +31,10 @@ class AsusdError(RuntimeError):
 
 
 def _bus():
-    return dbus.SystemBus()
+    try:
+        return dbus.SystemBus()
+    except dbus.DBusException as e:
+        raise AsusdError(f"system bus not reachable: {e.get_dbus_message()}") from e
 
 
 def _iface(path: str, iface: str):
@@ -54,12 +58,50 @@ def _set(path: str, iface: str, prop: str, value):
         raise AsusdError(f"{prop}: {e.get_dbus_message()}") from e
 
 
+def _call(path: str, iface: str, method: str, *args):
+    """Call an asusd method; every D-Bus failure becomes AsusdError."""
+    try:
+        return getattr(_iface(path, iface), method)(*args)
+    except dbus.DBusException as e:
+        raise AsusdError(f"{method}: {e.get_dbus_message()}") from e
+
+
+_objects: dict | None = None
+
+
+def objects(refresh: bool = False) -> dict[str, dict[str, dict]]:
+    """asusd's object tree via ObjectManager: {path: {interface: {prop: value}}}. Cached; {} if asusd is absent.
+    Object paths differ per machine (e.g. /xyz/ljones/aura/19b6_3_6), so never hardcode them."""
+    global _objects
+    if _objects is None or refresh:
+        try:
+            om = dbus.Interface(_bus().get_object(BUS, "/"), "org.freedesktop.DBus.ObjectManager")
+            raw = om.GetManagedObjects()
+            _objects = {str(p): {str(i): {str(k): v for k, v in props.items()} for i, props in ifs.items()}
+                        for p, ifs in raw.items()}
+        except (dbus.DBusException, AsusdError):
+            _objects = {}
+    return _objects
+
+
+def find(iface: str) -> list[str]:
+    """Object paths exposing an interface, sorted."""
+    return sorted(p for p, ifs in objects().items() if iface in ifs)
+
+
 def available() -> tuple[bool, str]:
     try:
         str(_get(ROOT, "xyz.ljones.Platform", "Version"))
         return True, ""
     except AsusdError as e:
         return False, f"asusd is not running ({e})"
+
+
+def version() -> str:
+    try:
+        return str(_get(ROOT, "xyz.ljones.Platform", "Version"))
+    except AsusdError:
+        return ""
 
 
 # ---------------------------------------------------------------- platform
@@ -69,8 +111,22 @@ class Platform:
     def mode(self) -> str:
         return PROFILE_TO_MODE.get(int(_get(ROOT, self.IF, "PlatformProfile")), "balanced")
 
+    def choices(self) -> list[int]:
+        try:
+            return [int(c) for c in _get(ROOT, self.IF, "PlatformProfileChoices")]
+        except AsusdError:
+            return [PROFILE_QUIET, PROFILE_BALANCED, PROFILE_PERFORMANCE]
+
+    def profile_for(self, mode: str) -> int:
+        """asusd profile for a G-Helper base mode; Silent falls back to LowPower where Quiet is missing."""
+        p = MODE_TO_PROFILE.get(mode, PROFILE_BALANCED)
+        ch = self.choices()
+        if p == PROFILE_QUIET and PROFILE_QUIET not in ch and PROFILE_LOWPOWER in ch:
+            return PROFILE_LOWPOWER
+        return p
+
     def set_mode(self, mode: str):
-        _set(ROOT, self.IF, "PlatformProfile", dbus.UInt32(MODE_TO_PROFILE[mode]))
+        _set(ROOT, self.IF, "PlatformProfile", dbus.UInt32(self.profile_for(mode)))
 
     def next_mode(self, current: str, reverse: bool = False) -> str:
         order = ["silent", "balanced", "turbo"]
@@ -100,19 +156,19 @@ class Platform:
         _set(ROOT, self.IF, "ChargeControlEndThreshold", dbus.Byte(max(20, min(100, int(pct)))))
 
     def full_charge_once(self):
-        _iface(ROOT, self.IF).OneShotFullCharge()
+        _call(ROOT, self.IF, "OneShotFullCharge")
 
     def auto_switch(self) -> dict:
         g = lambda p: _get(ROOT, self.IF, p)  # noqa: E731
         return {"on_ac": bool(g("ChangePlatformProfileOnAc")), "on_battery": bool(g("ChangePlatformProfileOnBattery")),
-                "ac_mode": PROFILE_TO_MODE[int(g("PlatformProfileOnAc"))],
-                "battery_mode": PROFILE_TO_MODE[int(g("PlatformProfileOnBattery"))]}
+                "ac_mode": PROFILE_TO_MODE.get(int(g("PlatformProfileOnAc")), "balanced"),
+                "battery_mode": PROFILE_TO_MODE.get(int(g("PlatformProfileOnBattery")), "balanced")}
 
     def set_auto_switch(self, on_ac: bool, on_battery: bool, ac_mode: str, battery_mode: str):
         _set(ROOT, self.IF, "ChangePlatformProfileOnAc", dbus.Boolean(on_ac))
         _set(ROOT, self.IF, "ChangePlatformProfileOnBattery", dbus.Boolean(on_battery))
-        _set(ROOT, self.IF, "PlatformProfileOnAc", dbus.UInt32(MODE_TO_PROFILE[ac_mode]))
-        _set(ROOT, self.IF, "PlatformProfileOnBattery", dbus.UInt32(MODE_TO_PROFILE[battery_mode]))
+        _set(ROOT, self.IF, "PlatformProfileOnAc", dbus.UInt32(self.profile_for(ac_mode)))
+        _set(ROOT, self.IF, "PlatformProfileOnBattery", dbus.UInt32(self.profile_for(battery_mode)))
 
 
 # ---------------------------------------------------------------- fan curves
@@ -135,8 +191,11 @@ class FanCurve:
 class FanCurves:
     IF = "xyz.ljones.FanCurves"
 
+    def available(self) -> bool:
+        return ROOT in find(self.IF)
+
     def get(self, mode: str) -> list[FanCurve]:
-        data = _iface(ROOT, self.IF).FanCurveData(dbus.UInt32(MODE_TO_PROFILE[mode]))
+        data = _call(ROOT, self.IF, "FanCurveData", dbus.UInt32(Platform().profile_for(mode)))
         return [FanCurve(str(name), [int(t) for t in temp], [int(p) for p in pwm], bool(en))
                 for name, pwm, temp, en in data]
 
@@ -145,13 +204,13 @@ class FanCurves:
                                dbus.Struct([dbus.Byte(p) for p in curve.pwm], signature="yyyyyyyy"),
                                dbus.Struct([dbus.Byte(t) for t in curve.temps], signature="yyyyyyyy"),
                                dbus.Boolean(curve.enabled)), signature="s(yyyyyyyy)(yyyyyyyy)b")
-        _iface(ROOT, self.IF).SetFanCurve(dbus.UInt32(MODE_TO_PROFILE[mode]), payload)
+        _call(ROOT, self.IF, "SetFanCurve", dbus.UInt32(Platform().profile_for(mode)), payload)
 
     def set_enabled(self, mode: str, enabled: bool):
-        _iface(ROOT, self.IF).SetFanCurvesEnabled(dbus.UInt32(MODE_TO_PROFILE[mode]), dbus.Boolean(enabled))
+        _call(ROOT, self.IF, "SetFanCurvesEnabled", dbus.UInt32(Platform().profile_for(mode)), dbus.Boolean(enabled))
 
     def reset(self, mode: str):
-        _iface(ROOT, self.IF).SetCurvesToDefaults(dbus.UInt32(MODE_TO_PROFILE[mode]))
+        _call(ROOT, self.IF, "SetCurvesToDefaults", dbus.UInt32(Platform().profile_for(mode)))
 
 
 # ---------------------------------------------------------------- power limits
@@ -171,19 +230,13 @@ class Armoury:
     IF = "xyz.ljones.AsusArmoury"
 
     def keys(self) -> list[str]:
-        try:
-            xml = _iface(ARMOURY, "org.freedesktop.DBus.Introspectable").Introspect()
-        except dbus.DBusException:
-            return []
-        import re
-        return re.findall(r'<node name="([a-z0-9_]+)"', str(xml))
+        return [p.rsplit("/", 1)[1] for p in find(self.IF) if p.startswith(ARMOURY + "/")]
 
     def has(self, key: str) -> bool:
         return key in self.keys()
 
     def get(self, key: str) -> Limit:
-        p = f"{ARMOURY}/{key}"
-        props = _iface(p, PROPS).GetAll(self.IF)
+        props = _call(f"{ARMOURY}/{key}", PROPS, "GetAll", self.IF)
         return Limit(key, int(props["CurrentValue"]), int(props["MinValue"]), int(props["MaxValue"]),
                      int(props["DefaultValue"]), max(1, int(props.get("ScalarIncrement", 1))),
                      [int(v) for v in props.get("PossibleValues", [])])
@@ -192,18 +245,29 @@ class Armoury:
         _set(f"{ARMOURY}/{key}", self.IF, "CurrentValue", dbus.Int32(int(value)))
 
     def restore_default(self, key: str):
-        _iface(f"{ARMOURY}/{key}", self.IF).RestoreDefault()
+        _call(f"{ARMOURY}/{key}", self.IF, "RestoreDefault")
 
 
 # ---------------------------------------------------------------- aura / slash
+# rog-aura AuraDeviceType: which asusd Aura object is the laptop keyboard
+# rog-aura AuraDeviceType: LaptopKeyboard2021=0, LaptopKeyboardPre2021=1, LaptopKeyboardTuf=2,
+# ScsiExtDisk=3, Ally=4, AnimeOrSlash=5, Unknown=255
+AURA_LAPTOP_TYPES = (0, 1, 2, 4)   # the built-in keyboard (or the Ally's lighting) comes first
+
+
+def aura_paths() -> list[str]:
+    """All asusd Aura devices (keyboard, lightbar, Ally, external), laptop keyboards first."""
+    paths = find("xyz.ljones.Aura")
+
+    def rank(p):
+        t = objects().get(p, {}).get("xyz.ljones.Aura", {}).get("DeviceType")
+        return (0 if t is not None and int(t) in AURA_LAPTOP_TYPES else 1, p)
+    return sorted(paths, key=rank)
+
+
 def _aura_path() -> str | None:
-    try:
-        xml = str(_iface("/xyz/ljones/aura", "org.freedesktop.DBus.Introspectable").Introspect())
-    except AsusdError:
-        return None
-    import re
-    nodes = re.findall(r'<node name="([^"]+)"', xml)
-    return f"/xyz/ljones/aura/{nodes[0]}" if nodes else None
+    paths = aura_paths()
+    return paths[0] if paths else None
 
 
 @dataclass
@@ -243,6 +307,18 @@ class Aura:
     def brightness(self) -> int:
         return int(_get(self.path, self.IF, "Brightness"))
 
+    def max_brightness(self) -> int:
+        try:
+            return max(int(b) for b in _get(self.path, self.IF, "SupportedBrightness"))
+        except (AsusdError, ValueError):
+            return 3
+
+    def supported_power_zones(self) -> list[int]:
+        try:
+            return [int(z) for z in _get(self.path, self.IF, "SupportedPowerZones")]
+        except AsusdError:
+            return []
+
     # Lighting per power state: zone -> [boot, awake, sleep, shutdown]
     def power_states(self) -> dict[int, list[bool]]:
         data = _get(self.path, self.IF, "LedPower")
@@ -256,11 +332,14 @@ class Aura:
         _set(self.path, self.IF, "LedPower", dbus.Struct((arr,), signature="a(ubbbb)"))
 
     def set_brightness(self, level: int):
-        _set(self.path, self.IF, "Brightness", dbus.UInt32(max(0, min(3, int(level)))))
+        _set(self.path, self.IF, "Brightness", dbus.UInt32(max(0, min(self.max_brightness(), int(level)))))
 
 
-SLASH_MODES = ["Static", "Bounce", "Slash", "Loading", "BitStream", "Transmission", "Flow", "Flux",
-               "Phantom", "Spectrum", "Hazard", "Interfacing", "Ramp", "GameOver", "Start", "Buzzer"]
+# Slash animation codes (G-Helper app/AnimeMatrix/SlashDevice.cs; asusd's Slash.Mode byte uses the same ids)
+SLASH_CODES = {"Static": 0x06, "Bounce": 0x10, "Slash": 0x12, "Loading": 0x13, "BitStream": 0x1D,
+               "Transmission": 0x1A, "Flow": 0x19, "Flux": 0x25, "Phantom": 0x24, "Spectrum": 0x26,
+               "Hazard": 0x32, "Interfacing": 0x33, "Ramp": 0x34, "GameOver": 0x42, "Start": 0x43, "Buzzer": 0x44}
+SLASH_MODES = list(SLASH_CODES)
 
 
 EPP = {"performance": 1, "balance_performance": 2, "balance_power": 3, "power": 4}
@@ -270,14 +349,8 @@ class Slash:
     IF = "xyz.ljones.Slash"
 
     def __init__(self):
-        p = _aura_path()
-        self.path = None
-        if p:
-            try:
-                _get(p, self.IF, "Enabled")
-                self.path = p
-            except AsusdError:
-                pass
+        paths = find(self.IF)
+        self.path = paths[0] if paths else None
 
     def available(self) -> tuple[bool, str]:
         return (self.path is not None, "" if self.path else "This laptop has no Slash lighting")
@@ -286,22 +359,17 @@ class Slash:
         v = _get(self.path, self.IF, prop)
         return bool(v) if isinstance(v, dbus.Boolean) else int(v)
 
+    def has(self, prop: str) -> bool:
+        return prop in objects().get(self.path or "", {}).get(self.IF, {})
+
     def mode(self) -> str:
-        """Current animation name (asusd's numeric ids don't follow the list order)."""
-        import subprocess
-        out = subprocess.run(["asusctl", "slash", "get"], capture_output=True, text=True).stdout
-        for line in out.splitlines():
-            if line.startswith("Mode:"):
-                return line.split(":", 1)[1].strip()
-        return SLASH_MODES[0]
+        code = int(_get(self.path, self.IF, "Mode"))
+        return next((n for n, c in SLASH_CODES.items() if c == code), SLASH_MODES[0])
 
     def set_mode(self, name: str):
-        import subprocess
-        if name not in SLASH_MODES:
+        if name not in SLASH_CODES:
             raise AsusdError(f"unknown Slash mode {name}")
-        r = subprocess.run(["asusctl", "slash", "set", "--mode", name], capture_output=True, text=True)
-        if r.returncode:
-            raise AsusdError(r.stderr.strip() or "asusctl slash set failed")
+        _set(self.path, self.IF, "Mode", dbus.Byte(SLASH_CODES[name]))
 
     def set(self, prop: str, value):
         current = _get(self.path, self.IF, prop)
@@ -310,3 +378,44 @@ class Slash:
         else:
             value = dbus.Byte(int(value))
         _set(self.path, self.IF, prop, value)
+
+
+class Anime:
+    """AniMe Matrix (xyz.ljones.Anime): display on/off, brightness, built-in animations, raw frames."""
+    IF = "xyz.ljones.Anime"
+
+    def __init__(self):
+        paths = find(self.IF)
+        self.path = paths[0] if paths else None
+
+    def available(self) -> tuple[bool, str]:
+        return (self.path is not None, "" if self.path else "This laptop has no AniMe Matrix")
+
+    def get(self, prop: str):
+        return _get(self.path, self.IF, prop)
+
+    def set(self, prop: str, value):
+        _set(self.path, self.IF, prop, value)
+
+    def call(self, method: str, *args):
+        return _call(self.path, self.IF, method, *args)
+
+
+class Backlight:
+    """xyz.ljones.Backlight on /xyz/ljones: primary panel and ScreenPad brightness."""
+    IF = "xyz.ljones.Backlight"
+
+    def available(self) -> bool:
+        return ROOT in find(self.IF)
+
+    def has_screenpad(self) -> bool:
+        try:
+            return int(_get(ROOT, self.IF, "ScreenpadBrightness")) >= 0
+        except AsusdError:
+            return False
+
+    def get(self, prop: str):
+        return _get(ROOT, self.IF, prop)
+
+    def set(self, prop: str, value):
+        _set(ROOT, self.IF, prop, value)

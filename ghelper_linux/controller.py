@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 
-from . import config
+from . import config, model
 from .backend import asusd, display, gfx, nvgpu, sensors
 from .idle import IdleWatcher
 
@@ -19,11 +19,14 @@ GPU_LIMITS = [("nv_dynamic_boost", "Dynamic Boost"), ("nv_temp_target", "Thermal
 class Controller:
     def __init__(self):
         self.cfg = config.load()
+        self.model = model.current(self.cfg)
         self.platform = asusd.Platform()
         self.fans = asusd.FanCurves()
         self.armoury = asusd.Armoury()
         self.aura = asusd.Aura()
         self.slash = asusd.Slash()
+        self.anime = asusd.Anime()
+        self.backlight = asusd.Backlight()
         self.idle = IdleWatcher(on_idle=self.kbd_idle, on_resume=self.kbd_wake)
         self.kbd_saved = None  # brightness before the idle timeout turned it off
 
@@ -105,14 +108,17 @@ class Controller:
             except Exception as e:
                 log.warning("gpu clock limit: %s", e)
 
-    NO_TURBO = "/sys/devices/system/cpu/intel_pstate/no_turbo"
+    NO_TURBO = "/sys/devices/system/cpu/intel_pstate/no_turbo"     # Intel: 0 = boost on
+    CPUFREQ_BOOST = "/sys/devices/system/cpu/cpufreq/boost"         # AMD / acpi-cpufreq: 1 = boost on
 
     def cpu_boost(self) -> bool | None:
-        try:
-            with open(self.NO_TURBO) as f:
-                return f.read().strip() == "0"
-        except OSError:
-            return None
+        for path, on in ((self.NO_TURBO, "0"), (self.CPUFREQ_BOOST, "1")):
+            try:
+                with open(path) as f:
+                    return f.read().strip() == on
+            except OSError:
+                continue
+        return None
 
     def set_cpu_boost(self, on: bool):
         if self.cpu_boost() is None or self.cpu_boost() == on:
@@ -135,6 +141,15 @@ class Controller:
         if self.armoury.get(key).value == int(value):
             return
         self.armoury.set(key, int(value))
+
+    # ------------------------------------------------------------ battery
+    def set_charge_limit(self, pct: int) -> int:
+        """Charge limit with upstream's 60/80/100 snapping on models that only accept those."""
+        pct = self.model.snap_charge_limit(int(pct))
+        self.platform.set_charge_limit(pct)
+        self.cfg["charge_limit"] = pct
+        self.save()
+        return pct
 
     # ------------------------------------------------------------ GPU mode
     def gpu_mode(self) -> str:
@@ -166,12 +181,18 @@ class Controller:
 
     def kbd_idle(self):
         if self.aura.path and self.kbd_saved is None:
-            self.kbd_saved = self.aura.brightness()
-            self.aura.set_brightness(0)
+            try:
+                self.kbd_saved = self.aura.brightness()
+                self.aura.set_brightness(0)
+            except asusd.AsusdError as e:
+                log.warning("kbd idle: %s", e)
 
     def kbd_wake(self):
         if self.aura.path and self.kbd_saved is not None:
-            self.aura.set_brightness(self.kbd_saved)
+            try:
+                self.aura.set_brightness(self.kbd_saved)
+            except asusd.AsusdError as e:
+                log.warning("kbd wake: %s", e)
             self.kbd_saved = None
 
     # ------------------------------------------------------------ screen
@@ -197,7 +218,7 @@ class Controller:
                 target = self.optimized_target(on_battery)
                 if gfx.mode() != target and gfx.pending_action() == "nothing":
                     gfx.set_mode(target)
-            except gfx.GfxError as e:
+            except Exception as e:  # noqa: BLE001 - supergfxd missing or refusing
                 log.warning("optimized gpu: %s", e)
         if self.cfg.get("screen_auto"):
             try:
@@ -212,4 +233,7 @@ class Controller:
                 log.warning("kbd brightness: %s", e)
         self.update_idle(on_battery)
         self.apply_led_battery(on_battery)
-        self.apply_mode_settings(self.mode())
+        try:
+            self.apply_mode_settings(self.mode())
+        except asusd.AsusdError as e:
+            log.warning("mode settings: %s", e)

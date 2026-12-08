@@ -1,0 +1,13 @@
+"""Main-window sections, in G-Helper's panel order (app/Settings.Designer.cs)."""
+from .battery import BatterySection
+from .footer import FooterSection
+from .gpu import GpuSection
+from .keyboard import KeyboardSection
+from .performance import PerformanceSection
+from .screen import ScreenSection
+from .slash import SlashSection
+from .visual import VisualSection
+
+# Order of panels top to bottom. Matrix, peripherals and handheld sections are added by their workstreams.
+ORDER = [PerformanceSection, GpuSection, ScreenSection, VisualSection, SlashSection, KeyboardSection,
+         BatterySection, FooterSection]
