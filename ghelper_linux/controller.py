@@ -7,6 +7,7 @@ import logging
 
 from . import config, model
 from .backend import asusd, display, gfx, nvgpu, platform_sysfs, sensors
+from .backend.aura import Lighting
 from .idle import IdleWatcher
 
 log = logging.getLogger("ghelper")
@@ -27,7 +28,7 @@ class Controller:
             self.platform = platform_sysfs.SysfsPlatform()
             self.fans = platform_sysfs.SysfsFanCurves()
             self.armoury = platform_sysfs.SysfsArmoury()
-        self.aura = asusd.Aura()
+        self.aura = Lighting(self)   # asusd Aura, kernel kbd_rgb_mode or hidraw (backend/aura.py)
         self.slash = asusd.Slash()
         self.anime = asusd.Anime()
         self.backlight = asusd.Backlight()
