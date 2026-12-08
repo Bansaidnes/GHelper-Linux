@@ -131,8 +131,8 @@ class App:
     # ------------------------------------------------------------ tray
     def _menu(self) -> QMenu:
         m = QMenu()
-        for mode in ("silent", "balanced", "turbo"):
-            a = QAction(mode.capitalize(), m)
+        for mode in self.ctl.modes():                       # Silent, Balanced, Turbo, then custom modes
+            a = QAction(self.ctl.mode_name(mode), m)
             a.triggered.connect(lambda _=False, mode=mode: self.run(lambda: self.ctl.set_mode(mode, osd.show)))
             m.addAction(a)
         m.addSeparator()

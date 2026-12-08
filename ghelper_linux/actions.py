@@ -53,6 +53,9 @@ def run_ops(ctl, ops: list) -> list[str]:
             if val in ("next", "prev"):
                 ctl.cycle_mode(reverse=val == "prev", notify=osd.show)
             else:
+                from .backend import power
+                if not power.exists(ctl.cfg, val):
+                    raise ValueError(f"unknown mode {val!r} (have: {', '.join(ctl.modes())})")
                 ctl.set_mode(val, notify=osd.show)
         elif kind == "gpu":
             act = ctl.set_gpu_mode(val, _on_battery())

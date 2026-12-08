@@ -11,7 +11,7 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="ghelper-linux", description="G-Helper for Linux (ASUS ROG)")
     p.add_argument("--tray", action="store_true", help="start in the tray (autostart)")
     p.add_argument("--show", action="store_true", help="open the main window")
-    p.add_argument("--mode", choices=["next", "prev", "silent", "balanced", "turbo"])
+    p.add_argument("--mode", metavar="MODE", help="next, prev, silent, balanced, turbo or a custom mode id")
     p.add_argument("--gpu", choices=["eco", "standard", "optimized", "ultimate"])
     p.add_argument("--refresh", choices=["toggle", "auto", "low", "high"])
     p.add_argument("--kbd", choices=["up", "down"])

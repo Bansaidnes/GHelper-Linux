@@ -1,8 +1,5 @@
 # Sensors / GPU discovery / root helper: not made generic
 
-- **Fan maximum RPM** is still a single default (6800). `sensors.FAN_MAX_BY_MODEL` and
-  `Sensors(fan_max_rpm=...)` / `set_fan_max_rpm()` exist but nothing fills them: the model layer must
-  supply per-model values (TODO in `sensors.py`).
 - **AMD iGPU detection** relies on `boot_vga` or being on PCI bus 00. Ryzen iGPUs normally sit on a
   non-zero bus, so an AMD iGPU is only recognised as integrated while it is the boot GPU. A hybrid
   laptop in dGPU-mux mode where the NVIDIA GPU is boot VGA could list the AMD iGPU as a "dGPU"
