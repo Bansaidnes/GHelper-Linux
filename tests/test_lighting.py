@@ -310,3 +310,132 @@ class TestLampArray(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------- backends on fixture trees
+import os  # noqa: E402
+import shutil  # noqa: E402
+import tempfile  # noqa: E402
+
+from ghelper_linux import hid, sysfs  # noqa: E402
+from ghelper_linux.backend import aura as A  # noqa: E402
+
+FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "sysfs")
+
+
+class FakeCtl:
+    def __init__(self, root, cfg=None):
+        dmi = {k: (sysfs.read(f"/sys/class/dmi/id/{k}", "") or "") for k in ("product_name", "bios_version")}
+        self.cfg = cfg if cfg is not None else {}
+        self.model = Model(dmi, self.cfg)
+        self.saved = 0
+
+    def save(self):
+        self.saved += 1
+
+
+class FixtureCase(unittest.TestCase):
+    fixture = ""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.root = os.path.join(self.tmp, "root")
+        shutil.copytree(os.path.join(FIX, self.fixture), self.root, symlinks=True)
+        self._old = sysfs.ROOT
+        sysfs.ROOT = self.root
+        os.environ["GHELPER_OFFLINE"] = "1"
+        hid.FAKE_LOG.clear()
+        self.ctl = FakeCtl(self.root)
+        self.lt = A.Lighting(self.ctl)
+
+    def tearDown(self):
+        sysfs.ROOT = self._old
+        shutil.rmtree(self.tmp)
+
+    def led(self, attr):
+        with open(os.path.join(self.root, "sys/class/leds/asus::kbd_backlight", attr)) as f:
+            return f.read()
+
+
+class TestTuf(FixtureCase):
+    fixture = "tuf_fa507"
+
+    def test_backend(self):
+        self.assertEqual(self.lt.kind, "sysfs")
+        self.assertTrue(self.lt.family.is_acpi)
+        self.assertEqual(list(self.lt.modes()), [0, 1, 2, 10, 20, 21, 22, 23, 26, 27])
+        self.assertEqual(self.lt.brightness(), 2)
+
+    def test_apply_and_power(self):
+        self.lt.set(P.BREATHE, (255, 0, 0), (0, 0, 255), "High")
+        self.assertEqual(self.led("kbd_rgb_mode"), "1 1 255 0 0 2")
+        self.assertEqual(self.ctl.cfg["aura_mode"], P.BREATHE)
+        self.ctl.cfg["keyboard_sleep"] = 0
+        self.lt.apply_power(on_battery=False)
+        self.assertEqual(self.led("kbd_rgb_state"), "1 1 1 0 1")
+        self.lt.set_brightness(3)
+        self.assertEqual(self.led("brightness"), "3")
+
+    def test_software_static(self):
+        self.ctl.cfg["aura_mode"] = P.GPUMODE
+        self.lt.apply()
+        self.assertTrue(self.led("kbd_rgb_mode").startswith("1 0 "))
+
+
+class TestStrixHid(FixtureCase):
+    fixture = "strix_g634"
+
+    def test_family(self):
+        f = self.lt.family
+        self.assertEqual(self.lt.kind, "hidraw")
+        self.assertTrue(f.per_key and f.has_logo and f.has_lightbar and f.has_rear_strip and f.has_wheel)
+        self.assertIn(P.CUSTOM, self.lt.modes())
+        self.assertEqual(self.ctl.cfg["backlight_type"], 3)
+
+    def test_apply_mode(self):
+        _ = self.lt.family
+        hid.FAKE_LOG.clear()
+        self.lt.set(P.RAINBOW, (1, 2, 3), (0, 0, 0), "Med")
+        out = [d for _n, k, d in hid.FAKE_LOG if k == "output"]
+        self.assertEqual(out, P.apply_aura_messages(P.RAINBOW, (1, 2, 3), (0, 0, 0), 0xEB))
+
+    def test_power_and_custom(self):
+        _ = self.lt.family
+        hid.FAKE_LOG.clear()
+        self.lt.apply_power(on_battery=False)
+        self.assertEqual(hid.FAKE_LOG[-1][2], bytes([0x5D, 0xBD, 1, 0xFF, 0x1F, 0xFF, 0xFF, 0xFF]))
+        rows, targets = self.lt.key_layout()
+        self.assertEqual(sum(len(r) for r in rows), len(targets))
+        hid.FAKE_LOG.clear()
+        self.lt.apply_keys(self.lt.key_colors(), init=True)
+        feats = [d for _n, k, d in hid.FAKE_LOG if k == "feature"]
+        self.assertEqual(feats[0][:3], bytes([0x5D, 0xBC, 0]))
+        self.assertEqual(len(feats), 1 + 11 + 1 + 3)       # init, 11 key packets, tail, 3 rear strip
+
+    def test_brightness(self):
+        hid.FAKE_LOG.clear()
+        self.lt.set_brightness(1)
+        self.assertIn(bytes([0x5A, 0xBA, 0xC5, 0xC4, 1]), [d[:5] for _n, _k, d in hid.FAKE_LOG])
+        self.assertEqual(self.led("brightness"), "1")
+
+
+class TestGu605Offline(FixtureCase):
+    fixture = "gu605cw"
+
+    def test_single_zone(self):
+        f = self.lt.family
+        self.assertEqual(f.backlight_type, P.BL_SINGLE)
+        self.assertTrue(f.no_direct_rgb)
+        self.assertNotIn(P.RAINBOW, self.lt.modes())
+        hid.FAKE_LOG.clear()
+        self.lt.direct_one((10, 20, 30))
+        feats = [d for _n, k, d in hid.FAKE_LOG if k == "feature"]
+        self.assertEqual(feats[0][:7], bytes([0x5D, 0xB3, 0, 0, 10, 20, 30]))
+
+
+class TestMigration(unittest.TestCase):
+    def test_power_cfg(self):
+        ctl = FakeCtl("/", {"kbd_awake": {"1": False, "0": True}, "kbd_battery": {"1": True}})
+        lt = A.Lighting(ctl, backend=None)
+        lt.migrate_power_cfg()
+        self.assertEqual(ctl.cfg, {"keyboard_awake": 0, "keyboard_awake_logo": 1, "keyboard_awake_bat": 1})
