@@ -18,7 +18,8 @@ Upstream: `app/Display/*` (ScreenControl, VisualControl, ScreenCCD, ColorProfile
   charge_mode, dgpu_disable, gpu_mux_mode, nv_*, panel_overdrive, ppt_*; no dimming attribute).
 - **ELMB** (`ScreenELMB.cs`, models G835LXG/G835LWG) — upstream writes DPCD register 0x44C through the Intel/NVIDIA AUX
   channel. On Linux that is `/dev/drm_dp_aux*`, which needs root; the root helper allowlist (`helper/`, frozen for this
-  workstream) has no entry for it. Needs a helper change: write one byte at offset 0x44C of the eDP aux node.
+  workstream) has no entry for it. Decision: not added. Raw DisplayPort AUX writes from a root helper can put a
+  panel in a bad state, and nobody here has a G835 to verify the register; revisit with a tester who owns one.
 - **HDR Control button** (`ScreenControl.SetHDRControl`, ACPI `ScreenHDRControl`) — no kernel attribute. HDR itself is a
   toggle (below).
 - **"Visual Modes are not available when HDR is active" label click-through** (`LabelVisual_Click`, forceVisual) — the
