@@ -39,6 +39,8 @@ class Controller:
         self._lock = threading.Lock()
         self._gen = 0
         self.sync = False           # tests: run the apply sequence inline
+        self._cycle_timer: threading.Timer | None = None
+        self._cycle_pending: str | None = None
         self.delay_scale = 1.0      # tests: 0 skips the 100 ms / 1 s firmware settle delays
         self.on_applied = None      # UI hook, called from the worker thread when a mode finished applying
         self.custom_fans, self.custom_power = False, 0
@@ -152,9 +154,31 @@ class Controller:
             log.warning("led battery: %s", e)
 
     def cycle_mode(self, reverse=False, notify=None) -> str:
-        nxt = power.next_mode(self.cfg, self.mode(), reverse)
-        self.set_mode(nxt, notify)
+        """CyclePerformanceMode: pick the next mode and show it now, apply it once the key has been
+        left alone for mode_delay ms (default 1000), so a quick run of presses applies only the last."""
+        with self._lock:
+            nxt = power.next_mode(self.cfg, self._cycle_pending or self.mode(), reverse)
+            self._cycle_pending = nxt
+            if self._cycle_timer:
+                self._cycle_timer.cancel()
+            delay = max(0, int(self.cfg.get("mode_delay", 1000))) / 1000
+            self._cycle_timer = None if self.sync or not delay else threading.Timer(delay, self._cycle_apply)
+        if notify:
+            notify(f"{self.mode_name(nxt)} mode")
+        if self._cycle_timer:
+            self._cycle_timer.start()
+        else:
+            self._cycle_apply()
         return nxt
+
+    def _cycle_apply(self):
+        with self._lock:
+            m, self._cycle_pending, self._cycle_timer = self._cycle_pending, None, None
+        if m:
+            try:
+                self.set_mode(m)
+            except Exception as e:  # noqa: BLE001 - timer thread: nothing above to catch it
+                log.warning("mode %s: %s", m, e)
 
     def add_mode(self) -> str | None:
         """Fans + Power '+': a custom mode on the current base with the current mode's settings."""

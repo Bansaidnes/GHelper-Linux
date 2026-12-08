@@ -1,10 +1,9 @@
 # Performance modes, fans and power limits: not ported
 
 - **Full Speed mode** (`app/Mode/Modes.cs` InitFullSpeed, `AsusACPI.PerformanceFullSpeed`): VivoBook-only
-  firmware thermal policy 3, offered when WMI `VivoBookMode` has bit 0x40000. Linux exposes only the
-  platform_profile choices (quiet/balanced/performance), with no fourth policy and no VivoBookMode read.
-  A "fans at 100 %" substitute would need `pwm1_enable=0` on the plain `asus` hwmon, which the frozen
-  helper deliberately refuses. Not shown.
+  firmware thermal policy 3, offered when WMI `VivoBookMode` has bit 0x40000. In mainline `asus-wmi.c` the
+  throttle policy stops at 2 (`PLATFORM_PROFILE_MAX 2`), platform_profile offers only quiet, balanced and
+  performance, and VivoBookMode is not read. The kernel has no way to request policy 3, so the mode is not offered.
 - **XG Mobile fan curve** (`app/Fans.cs`, `AsusFan.XGM`): the chart exists as a hidden stub. The kernel has
   no XGM fan-curve attribute (the XGM is driven over its own USB HID).
 - **Fan hysteresis** (`app/Fans.cs`, ACPI `0x00110034`): there is no kernel attribute for it.
@@ -16,11 +15,10 @@
 - **Manual mode for G733** (`app/Mode/ModeControl.cs` manual fan mode): there is no kernel interface for it.
 - **StatusMode / mode_command hooks** (`app/Mode/ModeControl.cs`): the Windows status LEDs and the
   per-mode shell commands are not ported.
-- **Hotkey mode-cycle debounce** (`app/Mode/ModeControl.cs`, 1 s timer): the hotkey path is in frozen
-  `app.py`/`actions.py`. A quick repeat press starts a new apply, which cancels the stale one (generation counter).
 - **Ryzen "Read Limits"** (`app/Ryzen/RyzenControl.cs`): needs `ryzenadj -i`, which the helper refuses.
-- **Per-core Curve Optimizer** (`cpu_uv_cores`, `app/Ryzen/RyzenSmu.cs`): only the all-core and iGPU
-  offsets are ported.
+- **Per-core Curve Optimizer** (`cpu_uv_cores`, `app/Pawn/RyzenSmu.cs` SetCoPer): upstream sets it from config
+  only, with no UI. ryzenadj applies one `--set-coper` per run, and Raphael needs CCD-encoded selectors.
+  Untestable without hardware, so only the all-core and iGPU offsets are ported.
 - **Periodic Ryzen re-apply timer for Renoir/Mobile APUs** (`app/Mode/ModeControl.cs`): limits are re-applied
   on mode change, AC change and resume only.
 - **AMD dGPU controls**: upstream has no UI for them. `backend/amdgpu.py` (OD table parse, core offset,
@@ -30,6 +28,8 @@
   and are hidden when asusd is not running.
 - **Main-window fan % raising the stored maximum** (`app/Fan/FanSensorControl.cs`): the per-model max is set
   through `sensors.set_fan_max_rpm`, but the auto-raise on a higher reading would need frozen `ui/settings.py`.
+- **Fan curves on models without `asus_custom_fan_curve`** (`app/Fans.cs` shows the charts anyway): the charts
+  are read-only, and Factory Defaults, Clamp, Calibrate and Apply Fan Curve are hidden.
 - **Tray menu / CLI custom modes**: frozen `app.py` lists only Silent/Balanced/Turbo, and `--mode` accepts
   only those values. Custom modes are reachable from the Fans + Power window and the mode-cycle key.
 

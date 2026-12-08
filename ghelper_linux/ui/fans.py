@@ -212,6 +212,7 @@ def adjust_levels(temps: list, pct: list, index: int, x: float, y: float):
                 temps[i] = x
 
 
+EPP_TIP = "CPU energy preference (EPP) for this performance mode,\nthe Linux counterpart of Windows power modes."
 POWER_MODES = [("Best power efficiency", asusd.EPP["power"]), ("Balanced power", asusd.EPP["balance_power"]),
                ("Balanced performance", asusd.EPP["balance_performance"]), ("Best performance", asusd.EPP["performance"])]
 
@@ -343,8 +344,7 @@ class FansWindow(QWidget):
         self.combo_epp = combo()
         for text, val in POWER_MODES:
             self.combo_epp.addItem(text, val)
-        self.combo_epp.setToolTip("CPU energy preference (EPP) for this performance mode,\n"
-                                  "the Linux counterpart of Windows power modes.")
+        self.combo_epp.setToolTip(EPP_TIP)
         self.combo_epp.currentIndexChanged.connect(self.set_epp)
         self.epp_widgets = [fans_title("icons8-gauge-32.png", "Power Mode")[0], self._combo_panel(self.combo_epp)]
         self.combo_boost = combo()
@@ -532,6 +532,9 @@ class FansWindow(QWidget):
             c.hint.connect(self.drag_hint)
             # CPU/GPU always (G-Helper shows both), Mid when the fan has a curve, XG Mobile: no Linux backend
             c.setVisible(fan in ("cpu", "gpu") or (fan == "mid" and "mid" in backend_fans))
+            if not self.has_curves:                     # read-only: nothing to write the curve to
+                c.setEnabled(False)
+                c.setToolTip("This model exposes no custom fan curves (no asus_custom_fan_curve hwmon)")
             self.charts[fan] = c
             charts.addWidget(c, 1)
         count = sum(not c.isHidden() for c in self.charts.values())
@@ -558,6 +561,7 @@ class FansWindow(QWidget):
         self.check_curve.setFixedHeight(px(48))
         self.check_curve.toggled.connect(self.toggle_curve)
         self.check_curve.setVisible(self.has_curves)
+        b_def.setVisible(self.has_curves)
         bl.addWidget(b_def, 0, Qt.AlignBottom)
         bl.addWidget(self.btn_calib, 0, Qt.AlignBottom)
         bl.addStretch(1)
@@ -572,6 +576,7 @@ class FansWindow(QWidget):
         self.check_clamp.move(px(18) + px(8), px(80))
         self.check_clamp.adjustSize()
         self.check_clamp.raise_()
+        self.check_clamp.setVisible(self.has_curves)
         for c in self.charts.values():
             c.clamp = self.check_clamp.isChecked()
         return fans_w
@@ -934,18 +939,18 @@ class FansWindow(QWidget):
         self.combo_boost.blockSignals(True)
         self.combo_boost.setCurrentIndex(max(0, self.combo_boost.findData(int(boost))))
         self.combo_boost.blockSignals(False)
-        epp = None
-        if self.ctl.backend == "asusd":
-            try:
-                epp = mc.get("epp", self.ctl.platform.epp(self.ctl.mode_base()))
-            except Exception:  # noqa: BLE001
-                epp = None
-        for w in self.epp_widgets:
-            w.setVisible(epp is not None)
-        if epp is not None:
+        # Shown as before the port: disabled with the reason when asusd (which owns per-profile EPP) is absent
+        try:
+            if self.ctl.backend != "asusd":
+                raise asusd.AsusdError("Power Mode needs asusd (per-profile energy preference)")
+            epp = mc.get("epp", self.ctl.platform.epp(self.ctl.mode_base()))
+            self.combo_epp.setEnabled(True)
+            self.combo_epp.setToolTip(EPP_TIP)
             self.combo_epp.blockSignals(True)
             self.combo_epp.setCurrentIndex(max(0, self.combo_epp.findData(int(epp))))
             self.combo_epp.blockSignals(False)
+        except Exception as e:  # noqa: BLE001
+            theme.unavailable(self.combo_epp, str(e))
 
     def set_boost(self, _i):
         mc = self.mc()

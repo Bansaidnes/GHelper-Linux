@@ -2,6 +2,7 @@
 helpers (AsusACPI.FixFanCurve / Fans.AdjustAllLevels), ryzenadj encoding (RyzenSmu.cs), PPD sync,
 amdgpu overdrive parsing and the sysfs fan-curve write order."""
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
@@ -412,3 +413,61 @@ def test_sysfs_curve_write_leaves_custom_curve_enabled(monkeypatch, tmp_path):
     last_point = max(i for i, w in enumerate(writes) if w[0].startswith("pwm1_auto"))
     assert writes.index(("pwm1_enable", "1")) > last_point
     assert all(c.enabled for c in f.get("turbo"))
+
+
+# ------------------------------------------------------------------ threaded path, resume, old config
+def test_threaded_apply_runs_the_whole_sequence(ctl):
+    c = ctl()
+    c.sync = False
+    config.mode_cfg(c.cfg, "turbo").update(auto_apply=True, auto_apply_power=True, limits={"ppt_pl1_spl": 70})
+    t = c.apply_mode("turbo")
+    assert t is not None and not t.daemon
+    t.join(10)
+    assert not t.is_alive()
+    kinds = [e[0] for e in c.log]
+    assert kinds[0] == "profile" and kinds.index("enable") < kinds.index("limit")
+
+
+def test_resume_reapplies_ryzen_settings(ctl, monkeypatch):
+    c = ctl(product="ROG Zephyrus G14 GA403UV_GA403UV")
+    monkeypatch.setattr(sysfs, "ROOT", str(FIX / "amd_ga403"))
+    monkeypatch.setattr(ryzen, "available", lambda: True)
+    sent = []
+    monkeypatch.setattr(ryzen, "apply", lambda **kw: sent.append(kw) or "")
+    config.mode_cfg(c.cfg, "balanced").update(auto_uv=True, cpu_uv=-10, igpu_uv=-5, cpu_temp=85)
+    c.apply_mode_settings("balanced")                # app.py on_resume
+    assert sent and sent[-1]["coall"] == -10 and sent[-1]["tctl"] == 85
+    assert ("profile", "balanced") not in c.log      # resume doesn't switch the firmware mode
+
+
+def test_pre_port_config_keeps_working(ctl):
+    """Config written before custom modes: base modes only, limits incl. the old ppt_fppt name, no curves."""
+    c = ctl(backend="asusd")
+    c.cfg.update({"performance_mode": "turbo", "modes": {
+        "turbo": {"auto_apply_power": True, "limits": {"ppt_pl1_spl": 70, "ppt_fppt": 100, "nv_dynamic_boost": 15},
+                  "cpu_boost": 1, "gpu_core": 100, "gpu_memory": 200, "gpu_clock_limit": 0}}})
+    c.fans.enabled = True
+    c.platform._mode = "turbo"
+    assert c.modes() == ["silent", "balanced", "turbo"] and c.mode() == "turbo"
+    c.set_mode("turbo")
+    mc = config.mode_cfg(c.cfg, "turbo")
+    assert mc["auto_apply"] is True and len(mc["fan_cpu"]) == 16      # seeded from asusd
+    assert c.mode_limits("turbo")["ppt_pl3_fppt"] == 100
+    assert ("limit", "ppt_pl1_spl", 70) in c.log and ("limit", "nv_dynamic_boost", 15) in c.log
+
+
+def test_cycle_debounce_applies_only_the_last_press(ctl):
+    c = ctl()
+    c.sync = False
+    c.cfg["mode_delay"] = 50
+    shown = []
+    c.platform._mode = "balanced"
+    assert c.cycle_mode(notify=shown.append) == "turbo"
+    assert c.cycle_mode(notify=shown.append) == "silent"    # counts from the pending mode, not the firmware
+    timer = c._cycle_timer
+    assert shown == ["Turbo mode", "Silent mode"] and not any(e[0] == "profile" for e in c.log)
+    timer.join(5)
+    for t in threading.enumerate():
+        if t.name == "ghelper-mode":
+            t.join(5)
+    assert [e[1] for e in c.log if e[0] == "profile"] == ["silent"]
