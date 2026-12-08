@@ -38,6 +38,7 @@ dep_hints() {
 
 if [[ "${1:-}" == "--uninstall" ]]; then
   pkill -x -f "python3 -m ghelper_linux.*" 2>/dev/null || true
+  PYTHONPATH="$ROOT" python3 -m ghelper_linux.shortcuts --remove 2>/dev/null || true   # GNOME custom keybindings
   rm -rf "$HOME/.local/lib/ghelper-linux"
   rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$HOME/.config/autostart/ghelper-linux.desktop"
   systemctl --user disable ghelper-linux-charge.service 2>/dev/null || true
@@ -46,7 +47,9 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   sudo rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT"
   sudo systemctl daemon-reload; sudo udevadm control --reload
   if have kwriteconfig6; then
-    kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key _launch --delete 2>/dev/null || true
+    for key in _launch mode m4; do
+      kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key "$key" --delete 2>/dev/null || true
+    done
   fi
   echo "Uninstalled (settings kept in ~/.config/ghelper-linux)."
   exit 0

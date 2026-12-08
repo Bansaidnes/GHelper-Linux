@@ -271,6 +271,21 @@ class GNOME(Desktop):
             log.info("GNOME shortcuts not registered: %s", e)
             return self.register_portal_shortcuts(mapping)
 
+    def unregister_shortcuts(self) -> bool:
+        try:
+            current = parse_str_list(run(["gsettings", "get", KB_SCHEMA, "custom-keybindings"]))
+            ours = [p for p in current if p.startswith(KB_BASE + KB_PREFIX)]
+            for path in ours:
+                run(["gsettings", "reset-recursively", f"{KB_ITEM}:{path}"], check=False)
+            if ours:
+                keep = [p for p in current if p not in ours]
+                run(["gsettings", "set", KB_SCHEMA, "custom-keybindings",
+                     "[" + ", ".join(gvariant_str(p) for p in keep) + "]" if keep else "@as []"])
+            return True
+        except DisplayError as e:
+            log.info("GNOME shortcuts not removed: %s", e)
+            return False
+
     # ---- idle
     def idle_supported(self) -> bool:
         return name_has_owner(IDLE[0])

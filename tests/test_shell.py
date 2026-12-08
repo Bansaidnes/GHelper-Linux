@@ -547,3 +547,9 @@ def test_cli_rejects_unknown_mode(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("ghelper_linux.app.send_to_running", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("sent")))
     assert m.main(["--mode", "bogus"]) == 2
     assert "unknown mode" in capsys.readouterr().err
+
+
+def test_cli_key_names_match_bindings():
+    from ghelper_linux import hotkeys
+    from ghelper_linux.__main__ import KEY_NAMES
+    assert sorted(KEY_NAMES) == sorted(hotkeys.DEFAULTS)

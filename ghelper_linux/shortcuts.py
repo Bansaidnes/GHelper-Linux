@@ -42,5 +42,17 @@ def register() -> bool:
         return False
 
 
+def unregister() -> bool:
+    from . import desktop
+    try:
+        return desktop.get().unregister_shortcuts()
+    except Exception as e:
+        print(f"shortcuts not removed: {e}", file=sys.stderr)
+        return False
+
+
 if __name__ == "__main__":
+    if "--remove" in sys.argv[1:]:
+        unregister()
+        sys.exit(0)
     sys.exit(0 if register() else 1)

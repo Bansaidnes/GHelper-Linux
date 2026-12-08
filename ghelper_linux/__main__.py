@@ -19,10 +19,12 @@ Operations run in the tray app when it is running (so its settings stay current)
   --overlay on|off|toggle                         hardware overlay
   --open fans|extra|slash|updates|matrix|...      open a window; with fans, --tab cpu|gpu|uv picks the tab
   --action mode|aura|screen|gpu|...               run a hotkey action in the running app
-  --key m4|fn_f4|fn_f5                            act as if that ASUS key was pressed (uses its binding)
+  --key m1..m5|fn_f4|fn_f5|fnc|fnv|fne|cc|paddle  act as if that ASUS key was pressed (uses its binding)
 """
 
 TABS = {"cpu": 0, "gpu": 1, "uv": 2}
+# the bindable ASUS keys (hotkeys.DEFAULTS; listed here so --help needs no evdev import)
+KEY_NAMES = ["m1", "m2", "m3", "m4", "m5", "fn_f4", "fn_f5", "fnc", "fnv", "fne", "cc", "paddle"]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,7 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--open", metavar="WINDOW", help="open a window in the running app (fans, extra, slash, updates...)")
     p.add_argument("--tab", choices=list(TABS), help="with --open fans: the tab to show")
     p.add_argument("--action", help="run a hotkey action (mode, aura, screen, gpu) in the running app")
-    p.add_argument("--key", choices=["m4", "fn_f4", "fn_f5"], help="act as if an ASUS key was pressed (uses its binding)")
+    p.add_argument("--key", choices=KEY_NAMES, help="act as if an ASUS key was pressed (uses its binding)")
     p.add_argument("--simulate", metavar="FIXTURE", help="show the UI for another model from tests/fixtures/sysfs")
     p.add_argument("--shots", metavar="DIR", help="with --simulate: save PNGs of every window and exit")
     p.add_argument("-v", "--verbose", action="store_true")

@@ -362,6 +362,21 @@ def test_gnome_shortcuts_preserve_existing(monkeypatch):
     assert not [c for c in f.calls if c[1] == "set" and c[2] == gnome.KB_SCHEMA]
 
 
+def test_gnome_unregister_keeps_other_shortcuts(monkeypatch):
+    other = gnome.KB_BASE + "custom0/"
+    ours = gnome.KB_BASE + "ghelper-linux-mode/"
+    f = fake(monkeypatch, {("gsettings", "get"): str([other, ours]), ("gsettings", "set"): "",
+                           ("gsettings", "reset-recursively"): ""})
+    assert GNOME().unregister_shortcuts() is True
+    assert ["gsettings", "reset-recursively", f"{gnome.KB_ITEM}:{ours}"] in f.calls
+    final = [c for c in f.calls if c[1] == "set"][-1]
+    assert other in final[4] and ours not in final[4]
+    f = fake(monkeypatch, {("gsettings", "get"): str([ours]), ("gsettings", "set"): "",
+                           ("gsettings", "reset-recursively"): ""})
+    GNOME().unregister_shortcuts()
+    assert [c for c in f.calls if c[1] == "set"][-1][-1] == "@as []"
+
+
 def test_gnome_osd_falls_back_to_notification(monkeypatch):
     seen = []
     monkeypatch.setattr(gnome, "session_bus", lambda private=False: (_ for _ in ()).throw(DisplayError("x")))

@@ -394,6 +394,10 @@ class Desktop:
         """mapping = {action_id: (description, default_key 'Ctrl+Shift+F12', command_argv)}."""
         return self.register_portal_shortcuts(mapping)
 
+    def unregister_shortcuts(self) -> bool:
+        """Remove the shortcuts register_shortcuts added (install.sh --uninstall). False: nothing to do here."""
+        return False
+
     def register_portal_shortcuts(self, mapping: dict) -> bool:
         """Best-effort XDG GlobalShortcuts portal. Needs a running GLib loop thread (PyGObject) and lives only
         as long as this process; see docs/not-ported/desktop.md."""

@@ -66,8 +66,9 @@ Each area also lists what is ported but **untested on real hardware** (developme
 - Fan calibration (Turbo plus 100 % curves, 15 s)
 - Reset-required path (GA403UV-style models): switch to balanced, then the target mode
 - amdgpu OD writes
-- nv_tgp: shown as base + offset because asus-armoury reports min == nv_base_tgp. Whether firmware takes
-  the value as absolute or additive is not verified on hardware.
+- nv_tgp on models other than the GU605CW: shown as base + offset because asus-armoury reports
+  min == nv_base_tgp. On the GU605CW it is measured as watts added to the 80 W base (drawn only while
+  nvidia-powerd runs); other models are not measured.
 
 ## Keyboard lighting (Aura) and LEDs
 
@@ -238,8 +239,8 @@ out like `AsusMouseSettings.Designer.cs`.
 **libratbag / ratbagd (Piper) coexistence.** G-Helper's protocol is independent of libratbag. Both can address the
 same mouse; if Piper or `ratbagd` is running, changes made there can be overwritten by G-Helper (and the other way
 round) because each only writes what the user changes. Stop `ratbagd` if the two fight over a device. Reads and
-writes use the hidraw node directly and need access to it (the udev rules in `packaging/` cover the laptop keyboard;
-mice need `uaccess` or membership of the group that owns `/dev/hidraw*`).
+writes use the hidraw node directly and need access to it (`packaging/70-ghelper-linux-hid.rules`, installed by
+`install.sh`, tags every ASUS `0b05` hidraw device `uaccess`, mice and the OMNI receiver included).
 
 ### Not ported
 - **Keyboards and headsets** (`AsusKeyboard.cs`, `AsusHeadset.cs`, all their model classes, Omni keyboard handling) — only the mouse part of the workstream was in scope; keyboards in the receiver's pair list are skipped.
