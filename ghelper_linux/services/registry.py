@@ -3,3 +3,4 @@ from . import lighting  # noqa: F401
 from . import matrix  # noqa: F401 - AniMe Matrix / Slash control
 from . import input  # noqa: F401 - tablet-mode switch
 from . import ally  # noqa: F401 - ROG Ally controller
+from . import peripherals  # noqa: F401 - ASUS mice hotplug and battery

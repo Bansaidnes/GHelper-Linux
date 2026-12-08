@@ -11,3 +11,10 @@ from .windows import register as _register_handheld  # noqa: E402
 
 _register_handheld("handheld", lambda ctl: __import__("ghelper_linux.ui.handheld", fromlist=["HandheldWindow"]).HandheldWindow(ctl))
 # --- end ally
+
+# peripherals (ASUS mouse settings)
+from . import peripherals as _peripherals_ui  # noqa: F401,E402
+from .windows import register as _register_peripherals  # noqa: E402
+
+_register_peripherals("mouse", lambda ctl: _peripherals_ui.window_for(ctl, 0))
+_register_peripherals("mouse2", lambda ctl: _peripherals_ui.window_for(ctl, 1))
