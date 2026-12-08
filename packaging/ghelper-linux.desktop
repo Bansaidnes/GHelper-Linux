@@ -9,7 +9,10 @@ Categories=System;Settings;HardwareSettings;
 Keywords=asus;rog;fan;gpu;power;ghelper;
 StartupNotify=false
 SingleMainWindow=true
-Actions=m4;mode;screen;gpu;
+# Ambient lighting grabs the screen through KWin's ScreenShot2 interface, which KDE only grants to apps whose
+# desktop file asks for it (KDE Wayland).
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
+Actions=m4;mode;screen;gpu;overlay;
 
 [Desktop Action mode]
 Name=Toggle performance mode
@@ -26,3 +29,7 @@ Exec=@BIN@ --action gpu
 [Desktop Action m4]
 Name=M4 key (open G-Helper)
 Exec=@BIN@ --key m4
+
+[Desktop Action overlay]
+Name=Toggle hardware overlay
+Exec=@BIN@ --overlay toggle

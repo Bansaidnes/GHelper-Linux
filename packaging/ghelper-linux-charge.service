@@ -1,0 +1,15 @@
+# G-Helper Linux: put the saved battery charge limit back at login (upstream schedules `GHelper charge` at boot).
+# asusd remembers its own limit, so this only matters with the plain sysfs backend (no asusd), where the firmware
+# forgets the threshold on some models after a reboot. Runs `ghelper-linux --charge`, which asks the running tray app
+# or, if it isn't running yet, writes the limit itself through the polkit helper (no password prompt in an active
+# session).
+#   systemctl --user enable --now ghelper-linux-charge.service
+[Unit]
+Description=G-Helper Linux: re-apply the saved battery charge limit
+
+[Service]
+Type=oneshot
+ExecStart=@BIN@ --charge
+
+[Install]
+WantedBy=default.target

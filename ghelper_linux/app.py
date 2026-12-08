@@ -65,7 +65,10 @@ class App:
         self.server.newConnection.connect(self._on_message)
 
         from . import overlay
+        from .backend import battery
+        osd.install_toast()
         self.overlay = overlay.controller(self.ctl)
+        self.charge = battery.FullCharge(self.ctl)
         self._icon_state = None
         self._snap = None
         self.tray = QSystemTrayIcon(theme.icon("standard.ico"))
@@ -98,6 +101,8 @@ class App:
         services.start_all(self.ctl)
         self.overlay.apply()               # "if (AppConfig.IsOverlay()) hardwareOverlay.StartOverlay()"
 
+        self.run_quiet(lambda: self.charge.auto(init=True))     # AutoBattery(init): the saved charge limit
+
         # Apply the current mode's saved limits once at start (G-Helper does this on launch).
         try:
             self.ctl.apply_mode_settings(self.ctl.mode())
@@ -114,12 +119,14 @@ class App:
 
     def on_power_change(self, on_battery: bool):
         self.ctl.on_power_change(on_battery)
+        self.run_quiet(self.charge.auto)
         self.update_tray()
         if self.main.isVisible():
             self.main.refresh()
 
     def on_resume(self):
         """Firmware can drop custom fan curves / limits across sleep (G-Helper re-applies on wake)."""
+        self.run_quiet(self.charge.auto)
         try:
             self.ctl.apply_mode_settings(self.ctl.mode())
         except Exception as e:  # noqa: BLE001
@@ -242,8 +249,15 @@ class App:
         if reason == QSystemTrayIcon.Trigger:               # left click: TrayIcon_MouseClick -> SettingsToggle
             self.settings_toggle(tray_click=True)
 
+    def run_quiet(self, fn):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001 - no charge control on this battery, asusd missing...
+            log.info("%s", e)
+
     def on_tick(self, snap):
         self._snap = snap
+        self.run_quiet(lambda: self.charge.tick(snap.battery_pct))
         self.update_tray()
 
     def update_tray(self):
