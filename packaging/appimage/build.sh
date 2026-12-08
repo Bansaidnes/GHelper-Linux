@@ -85,6 +85,7 @@ cat > "$APPDIR/AppRun" <<'SH'
 #!/bin/sh
 # -E: ignore PYTHONPATH/PYTHONHOME from the host; -s: ignore the user's site-packages
 HERE="$(dirname "$(readlink -f "$0")")"
+export APPDIR="${APPDIR:-$HERE}"
 exec "$HERE/usr/python/bin/python3" -E -s -m ghelper_linux "$@"
 SH
 chmod +x "$APPDIR/AppRun"

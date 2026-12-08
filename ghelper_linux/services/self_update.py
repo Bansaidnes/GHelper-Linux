@@ -131,11 +131,12 @@ def restart_cmd(pid: int) -> list[str]:
     """Start a new instance once process `pid` (this one) has exited: while it still holds the single-instance
     socket, a new start would just hand over to it. Gives up waiting after 15 s."""
     launcher = Path.home() / ".local/bin/ghelper-linux"
-    appimage = os.environ.get("APPIMAGE")
+    from . import appimage
+    img = appimage.path()
     if launcher.exists():
         exe = f'"{launcher}"'
-    elif appimage:
-        exe = f'"{appimage}"'
+    elif img:
+        exe = f'"{img}"'
     else:
         exe = f'PYTHONPATH="{ROOT}" python3 -m ghelper_linux'
     wait = f"i=0; while kill -0 {int(pid)} 2>/dev/null && [ $i -lt 75 ]; do sleep 0.2; i=$((i+1)); done"

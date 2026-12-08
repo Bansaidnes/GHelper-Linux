@@ -19,6 +19,7 @@ def fake_appimage(tmp_path, monkeypatch):
     img.write_bytes(b"old appimage")
     img.chmod(0o755)
     monkeypatch.setenv("APPIMAGE", str(img))
+    monkeypatch.setenv("APPDIR", str(ROOT))          # as if this checkout were the mounted image
     return img
 
 
@@ -29,6 +30,19 @@ def test_detects_appimage_only_with_the_env_and_file(fake_appimage, monkeypatch)
     assert appimage.path() is None
     monkeypatch.delenv("APPIMAGE")
     assert not appimage.active()
+
+
+def test_another_apps_appimage_env_is_ignored(fake_appimage, tmp_path, monkeypatch):
+    """A git copy started from a terminal inside some other AppImage app inherits its APPIMAGE and APPDIR."""
+    other = tmp_path / "other-appdir"
+    other.mkdir()
+    monkeypatch.setenv("APPDIR", str(other))
+    assert appimage.path() is None
+    assert self_update.status().kind != "appimage"
+    monkeypatch.delenv("APPDIR")
+    assert appimage.path() is None
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    assert str(fake_appimage) not in self_update.restart_cmd(1)[-1]
 
 
 def test_user_setup_needed_until_the_launcher_runs_this_appimage(fake_appimage, tmp_path):

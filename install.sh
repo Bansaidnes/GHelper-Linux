@@ -4,8 +4,9 @@
 #   bash install.sh --uninstall
 #   bash install.sh --user     only the user files (no root): launcher, desktop entries, idle helper, shortcuts
 #   bash install.sh --system   only the root files (run as root, e.g. through pkexec by the in-app updater)
-# The AppImage runs this same script from inside itself with APPIMAGE (set by the AppImage runtime) and GHELPER_PYTHON
-# (its bundled Python): the launcher then starts the AppImage, and the Python checks use the bundled Python.
+# The AppImage runs this same script from inside itself with GHELPER_APPIMAGE (its own file) and GHELPER_PYTHON (its
+# bundled Python): the launcher then starts the AppImage, and the Python checks use the bundled Python. (Not the
+# runtime's APPIMAGE: a terminal inside some other AppImage app has that set too.)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BIN="$HOME/.local/bin/ghelper-linux"
@@ -18,7 +19,7 @@ UDEV_HID=/etc/udev/rules.d/70-ghelper-linux-hid.rules
 UNIT=/etc/systemd/system/ghelper-linux-gpu.service
 CHARGE_UNIT="$HOME/.config/systemd/user/ghelper-linux-charge.service"
 PY="${GHELPER_PYTHON:-python3}"
-APPIMAGE="${APPIMAGE:-}"
+APPIMAGE="${GHELPER_APPIMAGE:-}"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 MODE=all
@@ -52,9 +53,9 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$HOME/.config/autostart/ghelper-linux.desktop"
   systemctl --user disable ghelper-linux-charge.service 2>/dev/null || true
   rm -f "$CHARGE_UNIT"
-  sudo systemctl disable ghelper-linux-gpu.service 2>/dev/null || true
-  sudo rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT"
-  sudo systemctl daemon-reload; sudo udevadm control --reload
+  $SUDO systemctl disable ghelper-linux-gpu.service 2>/dev/null || true
+  $SUDO rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT"
+  $SUDO systemctl daemon-reload; $SUDO udevadm control --reload
   if have kwriteconfig6; then
     for key in _launch mode m4; do
       kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key "$key" --delete 2>/dev/null || true

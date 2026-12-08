@@ -43,7 +43,14 @@ class Autostart:
             FILE.parent.mkdir(parents=True, exist_ok=True)
             root = Path(__file__).resolve().parent.parent
             bin_ = Path.home() / ".local/bin/ghelper-linux"
-            exe = f"{bin_} --tray" if bin_.exists() else f"env PYTHONPATH={root} {_exec()}"
+            from .services import appimage
+            img = appimage.path()             # never record the AppImage's mount path: it changes every start
+            if bin_.exists():
+                exe = f"{bin_} --tray"
+            elif img:
+                exe = f'"{img}" --tray'
+            else:
+                exe = f"env PYTHONPATH={root} {_exec()}"
             FILE.write_text(entry(exe))
         elif FILE.exists():
             FILE.unlink()

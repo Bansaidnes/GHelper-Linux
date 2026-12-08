@@ -44,11 +44,18 @@ SYSTEM_FILES = {
 
 
 def path() -> Path | None:
-    """The AppImage file this copy runs from, or None when it isn't one."""
-    p = os.environ.get("APPIMAGE")
-    if p and Path(p).is_file() and (ROOT / "install.sh").is_file():
-        return Path(p)
-    return None
+    """The AppImage file this copy runs from, or None when it isn't one. APPIMAGE alone is not enough: a git copy
+    started from a terminal inside some other AppImage inherits that app's APPIMAGE and APPDIR, so this code must
+    also live inside APPDIR (the mounted or extracted image)."""
+    p, appdir = os.environ.get("APPIMAGE"), os.environ.get("APPDIR")
+    if not p or not appdir or not Path(p).is_file() or not (ROOT / "install.sh").is_file():
+        return None
+    try:
+        if not ROOT.is_relative_to(Path(appdir).resolve()):
+            return None
+    except OSError:
+        return None
+    return Path(p)
 
 
 def active() -> bool:
@@ -70,7 +77,8 @@ def needs_user_setup(cfg: dict, appimage: Path, launcher: Path = LAUNCHER) -> bo
 
 
 def user_setup_env(appimage: Path) -> dict:
-    return {**os.environ, "APPIMAGE": str(appimage), "GHELPER_PYTHON": sys.executable}
+    """install.sh reads GHELPER_APPIMAGE (never APPIMAGE, which may belong to another app) for the launcher."""
+    return {**os.environ, "GHELPER_APPIMAGE": str(appimage), "GHELPER_PYTHON": sys.executable}
 
 
 def user_setup_cmd(root: Path = ROOT) -> list[str]:
