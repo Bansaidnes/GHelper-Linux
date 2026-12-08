@@ -1,51 +1,197 @@
-"""ASUS hotkeys (M4/ROG key, Fn+F5, Fn+F4) read straight from the asus-nb-wmi input device,
-like G-Helper listens to ASUS ACPI events. A udev rule (installed by install.sh) gives the
-logged-in user read access to just this device. Keys above 255 (Fn+F5) can't be KDE shortcuts,
-which is why this reader exists."""
+"""ASUS hotkeys (G-Helper app/Input/InputDispatcher.cs, app/Extra.cs SetKeyCombo).
+
+Key sources, all read-only (no device is ever grabbed):
+  * the "Asus WMI hotkeys" node (asus-nb-wmi): ROG key on some models, Fn+F4, Fn+F5, Fn+V, Fn+NumpadEnter, M3;
+  * the ASUS keyboard's own event node (hid-asus): the ROG/M4 key arrives as KEY_PROG1 here on e.g. the GU605;
+  * on desktops with global shortcuts (KDE, GNOME) shortcuts.py registers M4 as a normal shortcut. When that
+    exists the keyboard node's KEY_PROG1 is NOT read as well, or one press would run twice.
+A udev rule (installed by install.sh) gives the logged-in user read access to these nodes.
+
+Bindings live in cfg['bindings'][key] as an action id; a missing key means the upstream default for that key.
+'custom:<command or key combo>' stores the "Custom" action together with its text, so every consumer that only
+looks at the binding value (app.on_hotkey) keeps working."""
 from __future__ import annotations
 
 import os
-import struct
-import threading
 
 from PySide6.QtCore import QObject, Signal
 
-DEVICE = "/dev/input/by-path/platform-asus-nb-wmi-event"
-EV_KEY = 1
-KEYS = {202: "m4", 470: "fn_f5", 203: "fn_f4"}  # KEY_PROG3, KEY_FN_F5, KEY_PROG4
-ACTIONS = {"none": "Do nothing", "app": "Open G-Helper window", "mode": "Toggle performance mode",
-           "aura": "Toggle Aura mode", "screen": "Toggle refresh rate", "gpu": "Toggle Eco / Standard"}
-DEFAULT_BINDINGS = {"m4": "app", "fn_f5": "mode", "fn_f4": "aura"}
-_FMT = "llHHi"
-_SIZE = struct.calcsize(_FMT)
+from .backend import input as inp
+
+DEVICE = "/dev/input/by-path/platform-asus-nb-wmi-event"      # kept for the udev rule / old callers
+_FMT, EV_KEY = inp._FMT, inp.EV_KEY
+KEYS = {inp.KEY_PROG3: "m4", inp.KEY_FN_F5: "fn_f5", inp.KEY_PROG4: "fn_f4"}    # old name, WMI subset
+
+EMPTY = "--------------"
+# id -> label, the SetKeyCombo list in upstream order (Strings.resx), then the Linux-side extras
+ACTIONS = {
+    "none": "Do nothing",
+    "volume_down": "Volume Down", "volume_up": "Volume Up", "backlight_down": "Backlight Down",
+    "backlight_up": "Backlight Up", "mute": "Volume Mute", "screenshot": "PrintScreen", "play": "Play / Pause",
+    "aura": "Toggle Aura", "mode": "Mode", "screen_off": "Toggle Screen", "lock": "Lock Screen",
+    "miniled": "Toggle Miniled (if supported)", "fnlock": "Toggle Fn-Lock", "brightness_down": "Brightness Down",
+    "brightness_up": "Brightness Up", "visual": "Visual Mode", "touchpad": "Toggle Touchpad",
+    "touchscreen": "Toggle Touchscreen", "micmute": "Mute Mic", "app": "Open G-Helper window",
+    "calculator": "Calculator", "screenpad_down": "Screenpad Brightness Down",
+    "screenpad_up": "Screenpad Brightness Up", "custom": "Custom",
+    # not upstream: kept from the first Linux version and used by --action / the tray
+    "screen": "Toggle refresh rate", "gpu": "Toggle Eco / Standard",
+}
+UPSTREAM_ORDER = ["volume_down", "volume_up", "backlight_down", "backlight_up", "mute", "screenshot", "play",
+                  "aura", "mode", "screen_off", "lock", "miniled", "fnlock", "brightness_down", "brightness_up",
+                  "visual", "touchpad", "touchscreen", "micmute", "app", "custom"]
+# upstream's default action per key (the "" entry of the combo); None = the desktop already handles the key
+DEFAULTS = {"m1": ("none", "Volume Down"), "m2": ("none", "Volume Up"), "m3": ("none", "Mute Mic"),
+            "m4": ("app", "Open G-Helper window"), "m5": ("mode", "Mode"), "fn_f4": ("aura", "Toggle Aura"),
+            "fn_f5": ("mode", "Mode"), "fnc": ("fnlock", "Toggle Fn-Lock"), "fnv": ("visual", "Visual Mode"),
+            "fne": ("none", "Calculator"), "cc": ("none", EMPTY), "paddle": ("none", EMPTY)}
+DEFAULT_BINDINGS = {k: v[0] for k, v in DEFAULTS.items()}
+# upstream action ids that differ from ours (stored configs from Windows G-Helper stay readable)
+UPSTREAM_IDS = {"ghelper": "app", "performance": "mode", "screen": "screen_off"}
+
+
+def default_action(key: str) -> str:
+    return DEFAULTS.get(key, ("none", ""))[0]
+
+
+def rows(model) -> list[tuple[str, str]]:
+    """The visible binding rows [(key, label)] in Extra.Designer order (M1, M2, M3, M5, M4, FN+F4, FN+C, FN+V, FN+NmEnt),
+    after the model rules of the Extra constructor."""
+    r = {"m1": "M1:", "m2": "M2:", "m3": "M3:", "m5": "M4:", "m4": "M4/ROG:", "fn_f4": "FN+F4:",
+         "fnc": "FN+C:", "fnv": "FN+V:", "fne": "FN+NmEnt:"}
+    show = {k: True for k in r}
+    show["m5"] = False
+    if model.is_arcnm:
+        r["m3"] = "FN+F6:"
+        show.update(m1=False, m2=False, m4=False, fn_f4=False)
+    if model.no_m_keys:
+        r.update(m1="FN+F2:", m2="FN+F3:", m3="FN+F4:")
+        show["m4"] = model.is_m4_button
+        show["fn_f4"] = False
+    if model.is_vivo_zen_pro:
+        show.update(m1=False, m2=False, m3=False, fn_f4=False)
+        r["m4"] = "FN+F12:"
+    if model.is_proart:
+        show["fnc"] = False
+        r["fnv"] = "FN+C:"
+    if model.media_keys:
+        show["fn_f4"] = False
+    if not model.is_fn_numpad:
+        show["fne"] = False
+    if model.is_no_fnv:
+        show["fnv"] = False
+    if model.is_ally:
+        show.update(m1=False, m2=False, fnc=False, fnv=False)
+        r.update(m3="Cmd Center:", m4="ROG:", fn_f4="Back Paddles:")
+    if model.is_strix:
+        r["m4"] = "M5/ROG:"
+        show["m5"] = True
+    order = ["m1", "m2", "m3", "m5", "m4", "fn_f4", "fnc", "fnv", "fne"]
+    return [(k, r[k]) for k in order if show[k]]
+
+
+def storage_key(key: str, model) -> str:
+    """Ally rows use their own config keys (cc, paddle)."""
+    if model.is_ally:
+        return {"m3": "cc", "fn_f4": "paddle"}.get(key, key)
+    return key
+
+
+def combo_actions(key: str, model) -> list[tuple[str, str]]:
+    """SetKeyCombo's list for one key: [(id, label)], first entry '' = the default action."""
+    skey = storage_key(key, model)
+    acts = {i: ACTIONS[i] for i in UPSTREAM_ORDER}
+    if model.is_duo:
+        acts.update(screenpad_down=ACTIONS["screenpad_down"], screenpad_up=ACTIONS["screenpad_up"])
+    default_label = DEFAULTS.get(skey, ("none", EMPTY))[1]
+    drop = {"m1": ("volume_down", "volume_up"), "m2": ("volume_down", "volume_up"), "m3": ("micmute",),
+            "m4": ("app",), "m5": ("mode",), "fn_f4": ("aura",), "fnc": ("fnlock",), "fnv": ("visual",)}.get(skey, ())
+    for d in drop:
+        acts.pop(d, None)
+    return [("", default_label)] + list(acts.items())
+
+
+def effective(cfg: dict, key: str) -> str:
+    return cfg.get("bindings", {}).get(key) or default_action(key)
+
+
+def normalize(action: str) -> str:
+    base, sep, rest = action.partition(":")
+    return UPSTREAM_IDS.get(base, base) + sep + rest
+
+
+def set_binding(cfg: dict, key: str, action: str, custom: str = ""):
+    b = cfg.setdefault("bindings", {})
+    if not action:
+        b.pop(key, None)
+    elif action == "custom":
+        b[key] = "custom:" + custom
+    else:
+        b[key] = action
+
+
+def reset(cfg: dict):
+    cfg.pop("bindings", None)
+
+
+# ---------------------------------------------------------------- sources
+def sources() -> list[tuple[inp.InputDevice, dict[int, str]]]:
+    """[(device, {key code: binding key})] for the readable hotkey nodes."""
+    out = []
+    for d in inp.hotkey_devices():
+        if not d.readable():
+            continue
+        if d.kind == "wmi":
+            out.append((d, dict(inp.WMI_KEYS)))
+        else:
+            table = dict(inp.KBD_KEYS)
+            if _desktop_owns_m4():
+                table.pop(inp.KEY_PROG1, None)
+            if table:                      # nothing to listen for: don't open the keyboard node at all
+                out.append((d, table))
+    return out
+
+
+def _desktop_owns_m4() -> bool:
+    try:
+        from . import desktop
+        return desktop.get().name in ("kde", "gnome") and desktop.get().shortcuts_supported()
+    except Exception:                                    # noqa: BLE001
+        return False
 
 
 def available() -> tuple[bool, str]:
-    if not os.path.exists(DEVICE):
-        return False, "asus-nb-wmi hotkey device not found"
-    if not os.access(DEVICE, os.R_OK):
+    if sources():
+        return True, ""
+    if _desktop_owns_m4():
+        return True, ""                                  # M4 comes through the desktop's global shortcut
+    devs = inp.hotkey_devices()
+    if devs:
+        return False, "No read access to the ASUS hotkey devices (run install.sh for the udev rule, then log out and in)"
+    if os.path.exists(DEVICE):
         return False, "No read access to the ASUS hotkey device (run install.sh for the udev rule, then log out and in)"
-    return True, ""
+    return False, "no ASUS hotkey device found"
 
 
 class HotkeyReader(QObject):
     pressed = Signal(str)
 
-    def start(self):
-        ok, _ = available()
-        if ok:
-            threading.Thread(target=self._run, daemon=True).start()
-        return ok
+    def __init__(self):
+        super().__init__()
+        self.readers: list[inp.EventReader] = []
 
-    def _run(self):
-        try:
-            with open(DEVICE, "rb", buffering=0) as f:
-                while True:
-                    data = f.read(_SIZE)
-                    if len(data) < _SIZE:
-                        return
-                    _s, _us, typ, code, value = struct.unpack(_FMT, data)
-                    if typ == EV_KEY and value == 1 and code in KEYS:
-                        self.pressed.emit(KEYS[code])
-        except OSError:
-            return
+    def start(self):
+        srcs = sources()
+        for dev, table in srcs:
+            def on_event(typ, code, value, table=table):
+                if typ == inp.EV_KEY and value == 1 and code in table:
+                    self.pressed.emit(table[code])
+            r = inp.EventReader(dev.path, on_event)
+            r.start()
+            self.readers.append(r)
+        return bool(srcs)
+
+    def stop(self):
+        for r in self.readers:
+            r.stop()
+        self.readers.clear()
