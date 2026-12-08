@@ -668,10 +668,11 @@ class Controller:
         d = display.internal()
         if not d:
             return
+        low, high = display.low_high(d["rates"], self.cfg)          # honours min_rate / max_rate
         if which == "auto":
-            hz = min(d["rates"]) if on_battery else max(d["rates"])
+            hz = low if on_battery else high
         else:
-            hz = min(d["rates"]) if which == "low" else max(d["rates"])
+            hz = low if which == "low" else high
         if d["current"] != hz:
             display.set_rate(hz)
 

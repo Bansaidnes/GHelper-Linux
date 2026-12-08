@@ -71,28 +71,19 @@ MINI_LED = Attr("mini_led_mode", "mini_led_mode")
 
 
 # ---------------------------------------------------------------- MiniLED
-MINILED_NAMES = {"one": "One Zone", "multi": "Multi Zone", "strong": "Multi Zone Strong"}
-
-
+# Kernel numbering (asus-armoury ABI): 0 one zone, 1 multi zone, 2 multi zone strong. The logic lives in
+# backend/display.py; these wrappers keep older callers working.
 def miniled_next(current: int, three_state: bool) -> tuple[int, str]:
-    """ScreenControl.ToogleMiniled: (new value, toast name). Two-state panels flip 1<->0; three-state ones
-    (MiniLED2) go one-zone(1)->2->0->1."""
-    if not three_state:
-        return (0, MINILED_NAMES["one"]) if current == 1 else (1, MINILED_NAMES["multi"])
-    if current == 1:
-        return 2, MINILED_NAMES["one"]
-    if current == 2:
-        return 0, MINILED_NAMES["multi"]
-    return 1, MINILED_NAMES["strong"]
+    from . import display
+    return display.miniled_next(current, three_state)
 
 
 def miniled_toggle(armoury=None) -> str:
-    cur = MINI_LED.get()
-    if cur is None:
-        raise HwError("This laptop has no MiniLED mode")
-    new, name = miniled_next(cur, 2 in MINI_LED.options())
-    MINI_LED.set(new, armoury)
-    return name
+    from . import display
+    try:
+        return display.miniled_toggle(armoury)
+    except display.DisplayError as e:
+        raise HwError(str(e)) from e
 
 
 # ---------------------------------------------------------------- Screenpad

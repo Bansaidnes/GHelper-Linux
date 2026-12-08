@@ -113,7 +113,8 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(sp.screenpad_get(), 50)
 
     def test_miniled_cycle(self):
-        self.assertEqual(sp.miniled_next(1, True), (2, "One Zone"))
+        # kernel numbering: 0 one zone, 1 multi zone, 2 strong (see backend/display.py)
+        self.assertEqual(sp.miniled_next(1, True), (2, "Multi Zone Strong"))
         self.assertEqual(sp.miniled_next(2, True)[0], 0)
         self.assertEqual(sp.miniled_next(0, True)[0], 1)
         self.assertEqual(sp.miniled_next(1, False)[0], 0)

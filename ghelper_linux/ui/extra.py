@@ -200,7 +200,7 @@ class ExtraWindow(QWidget):
 
     def miniled_combo(self):
         opts = screenpad.MINI_LED.options()
-        names = {0: "Multi Zone", 1: "One Zone"} if 2 not in opts else {1: "One Zone", 2: "Multi Zone", 0: "Multi Zone Strong"}
+        from ..backend.display import MINILED_NAMES as names       # kernel numbering
         row = QHBoxLayout()
         row.setContentsMargins(px(5), px(3), 0, px(3))
         row.addWidget(QLabel("MiniLED"))
