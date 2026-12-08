@@ -4,6 +4,8 @@
 #   bash install.sh --uninstall
 #   bash install.sh --user     only the user files (no root): launcher, desktop entries, idle helper, shortcuts
 #   bash install.sh --system   only the root files (run as root, e.g. through pkexec by the in-app updater)
+# The AppImage runs this same script from inside itself with APPIMAGE (set by the AppImage runtime) and GHELPER_PYTHON
+# (its bundled Python): the launcher then starts the AppImage, and the Python checks use the bundled Python.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BIN="$HOME/.local/bin/ghelper-linux"
@@ -15,6 +17,8 @@ UDEV=/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules
 UDEV_HID=/etc/udev/rules.d/70-ghelper-linux-hid.rules
 UNIT=/etc/systemd/system/ghelper-linux-gpu.service
 CHARGE_UNIT="$HOME/.config/systemd/user/ghelper-linux-charge.service"
+PY="${GHELPER_PYTHON:-python3}"
+APPIMAGE="${APPIMAGE:-}"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 MODE=all
@@ -42,8 +46,8 @@ dep_hints() {
 }
 
 if [[ "${1:-}" == "--uninstall" ]]; then
-  pkill -x -f "python3 -m ghelper_linux.*" 2>/dev/null || true
-  PYTHONPATH="$ROOT" python3 -m ghelper_linux.shortcuts --remove 2>/dev/null || true   # GNOME custom keybindings
+  pkill -f "python3 (-[EsI] )*-m ghelper_linux( |$)" 2>/dev/null || true   # git or AppImage copy
+  PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.shortcuts --remove 2>/dev/null || true   # GNOME custom keybindings
   rm -rf "$HOME/.local/lib/ghelper-linux"
   rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$HOME/.config/autostart/ghelper-linux.desktop"
   systemctl --user disable ghelper-linux-charge.service 2>/dev/null || true
@@ -61,10 +65,10 @@ if [[ "${1:-}" == "--uninstall" ]]; then
 fi
 
 if [[ $MODE != system ]]; then
-python3 -c 'import PySide6.QtWidgets, PySide6.QtNetwork, dbus' 2>/dev/null || {
+"$PY" -c 'import PySide6.QtWidgets, PySide6.QtNetwork, dbus' 2>/dev/null || {
   echo "Missing Python dependencies (PySide6 and dbus-python):"; dep_hints; exit 1; }
 for opt in numpy evdev; do
-  python3 -c "import $opt" 2>/dev/null || echo "note: python '$opt' is not installed (optional: some features stay hidden)"
+  "$PY" -c "import $opt" 2>/dev/null || echo "note: python '$opt' is not installed (optional: some features stay hidden)"
 done
 have ryzenadj || echo "note: ryzenadj not found (optional: AMD power limits)"
 have mangohud || echo "note: mangohud not found (optional: Ally FPS limit)"
@@ -72,20 +76,29 @@ have pkexec || echo "note: pkexec (polkit) not found: settings that need root wi
 
 echo "== user files"
 # keyboard backlight timeout helper (needs gcc, make and the wayland client headers); the app works without it
-if have make && have gcc && make -s -C "$ROOT/idle-helper" 2>/dev/null; then
+# (the AppImage ships it prebuilt)
+if [[ -z $APPIMAGE ]] && have make && have gcc; then make -s -C "$ROOT/idle-helper" 2>/dev/null || true; fi
+if [[ -x "$ROOT/idle-helper/ghelper-idle" ]]; then
   install -Dm755 "$ROOT/idle-helper/ghelper-idle" "$HOME/.local/lib/ghelper-linux/ghelper-idle"
 else
   echo "note: idle helper not built (needs make, gcc and wayland headers): the keyboard backlight timeout stays off"
 fi
 mkdir -p "$(dirname "$BIN")" "$APPS" "$(dirname "$ICON")"
+if [[ -n $APPIMAGE ]]; then
+cat > "$BIN" <<SH
+#!/bin/sh
+exec "$APPIMAGE" "\$@"
+SH
+else
 cat > "$BIN" <<SH
 #!/bin/sh
 export PYTHONPATH="$ROOT\${PYTHONPATH:+:\$PYTHONPATH}"
 exec python3 -m ghelper_linux "\$@"
 SH
+fi
 chmod +x "$BIN"
 sed "s|@BIN@|$BIN|g" "$ROOT/packaging/ghelper-linux.desktop" > "$APPS/ghelper-linux.desktop"
-QT_QPA_PLATFORM=offscreen python3 - "$ROOT/ghelper_linux/ui/icons/standard.ico" "$ICON" <<'PY' || echo "note: could not render the app icon"
+QT_QPA_PLATFORM=offscreen "$PY" - "$ROOT/ghelper_linux/ui/icons/standard.ico" "$ICON" <<'PY' || echo "note: could not render the app icon"
 import sys
 from PySide6.QtGui import QGuiApplication, QIcon
 app = QGuiApplication([])
@@ -117,7 +130,7 @@ if have kwriteconfig6; then
 fi
 have update-desktop-database && update-desktop-database "$APPS" 2>/dev/null || true
 have kbuildsycoca6 && { kbuildsycoca6 >/dev/null 2>&1 || true; }
-PYTHONPATH="$ROOT" python3 -m ghelper_linux.shortcuts || true   # live, no re-login needed
+PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.shortcuts || true   # live, no re-login needed
 
 fi
 

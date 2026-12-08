@@ -1,15 +1,15 @@
 """Update G-Helper Linux in place to a GitHub release (the Linux side of upstream's AutoUpdateControl, which downloads
 the new zip and swaps the exe).
 
-Only a git checkout installed with install.sh can update itself: the code is fetched from the checkout's remote and
+A git checkout installed with install.sh updates itself here: the code is fetched from the checkout's remote and
 fast-forwarded to the release tag, `install.sh --user` refreshes the launcher, desktop files and the idle helper, and
 `install.sh --system` (through pkexec, so the usual polkit password dialog) reinstalls the root helper, polkit policy,
 udev rules and the GPU unit, but only when the release changed them. Then the app restarts.
 
 A distribution package (the Arch PKGBUILD) owns its files, so its updates come from the package manager; anything
-else (pip, a copied folder) gets the releases page as before.
+else (pip, a copied folder) gets the releases page as before. The AppImage replaces itself: services/appimage.
 
-    st = status()                  # Status(kind='git' | 'package' | 'other', root, reason)
+    st = status()                  # Status(kind='git' | 'appimage' | 'package' | 'other', root, reason)
     res = update_git(st.root, "0.2.2")   # UpdateResult; raises UpdateError with a message for the user
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ class UpdateError(RuntimeError):
 
 @dataclass
 class Status:
-    kind: str                     # 'git', 'package' or 'other'
+    kind: str                     # 'git', 'appimage', 'package' or 'other'
     root: Path
     reason: str = ""              # why a git checkout can't update right now ('' = it can)
 
@@ -74,6 +74,9 @@ def _ok(root: Path, *args: str) -> bool:
 
 
 def status(root: Path = ROOT) -> Status:
+    from . import appimage
+    if root == ROOT and appimage.active():
+        return Status("appimage", root)
     if str(root).startswith(("/usr/", "/opt/")) and not (root / ".git").exists():
         return Status("package", root)
     if not (root / ".git").exists() or not (root / "install.sh").exists():
@@ -128,6 +131,12 @@ def restart_cmd(pid: int) -> list[str]:
     """Start a new instance once process `pid` (this one) has exited: while it still holds the single-instance
     socket, a new start would just hand over to it. Gives up waiting after 15 s."""
     launcher = Path.home() / ".local/bin/ghelper-linux"
-    exe = f'"{launcher}"' if launcher.exists() else f'PYTHONPATH="{ROOT}" python3 -m ghelper_linux'
+    appimage = os.environ.get("APPIMAGE")
+    if launcher.exists():
+        exe = f'"{launcher}"'
+    elif appimage:
+        exe = f'"{appimage}"'
+    else:
+        exe = f'PYTHONPATH="{ROOT}" python3 -m ghelper_linux'
     wait = f"i=0; while kill -0 {int(pid)} 2>/dev/null && [ $i -lt 75 ]; do sleep 0.2; i=$((i+1)); done"
     return ["/bin/sh", "-c", f"{wait}; exec {exe} --show"]

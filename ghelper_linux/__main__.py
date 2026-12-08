@@ -48,6 +48,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--key", choices=KEY_NAMES, help="act as if an ASUS key was pressed (uses its binding)")
     p.add_argument("--simulate", metavar="FIXTURE", help="show the UI for another model from tests/fixtures/sysfs")
     p.add_argument("--shots", metavar="DIR", help="with --simulate: save PNGs of every window and exit")
+    p.add_argument("--setup-system", action="store_true", dest="setup_system",
+                   help="AppImage: install the root helper, polkit policy and udev rules (asks for sudo)")
+    p.add_argument("--uninstall", action="store_true", help="AppImage: remove what it installed (asks for sudo)")
     p.add_argument("-v", "--verbose", action="store_true")
     return p
 
@@ -58,8 +61,23 @@ def ops_of(a) -> list:
             if getattr(a, k) is not None]
 
 
+def appimage_install(arg: str) -> int:
+    """--setup-system / --uninstall: run the AppImage's install.sh in this terminal (sudo asks for the password)."""
+    import os
+    from .services import appimage
+    img = appimage.path()
+    if img is None:
+        print("ghelper-linux: this is not the AppImage. From a git checkout, run: bash install.sh " + arg,
+              file=sys.stderr)
+        return 2
+    stage = appimage.stage_system()       # sudo's root can't read the AppImage's mount either
+    os.execve("/bin/bash", ["bash", str(stage / "install.sh"), arg], appimage.user_setup_env(img))
+
+
 def main(argv=None) -> int:
     a = build_parser().parse_args(argv)
+    if a.setup_system or a.uninstall:
+        return appimage_install("--system" if a.setup_system else "--uninstall")
     if a.simulate:
         from .simulate import run
         return 1 if run(a.simulate, a.shots) else 0

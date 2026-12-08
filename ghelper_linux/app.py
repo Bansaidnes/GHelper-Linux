@@ -58,6 +58,9 @@ class App:
                                    window_icon=theme.icon("standard.ico"))
         self.main.setWindowIcon(theme.icon("standard.ico"))
         self.main.toggle_overlay = self.toggle_overlay
+        from .ui.setup_prompt import AppImageSetup
+        self.setup = AppImageSetup(self.ctl, self.main)      # AppImage: user files now, root files when shown
+        self.setup.start()
 
         self.server = QLocalServer()
         QLocalServer.removeServer(SOCKET)
@@ -138,6 +141,8 @@ class App:
         self.main.show()
         self.main.raise_()
         self.main.activateWindow()
+        if not self.setup.asked:
+            QTimer.singleShot(400, self.setup.offer_system)
 
     def place_main(self):
         """Settings.SettingsToggle: bottom-right of the work area, 10 px from the edges (on Wayland a window

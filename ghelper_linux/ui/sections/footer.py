@@ -13,7 +13,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMessageBox, QWidget
 
 from ... import __version__
-from ...services import self_update
+from ...services import appimage, self_update
 from ...services.update_check import RELEASES_URL, UpdateChecker, label
 from ..theme import COLOR_TURBO, RButton, px
 from .base import Section
@@ -23,6 +23,7 @@ log = logging.getLogger("ghelper")
 
 class FooterSection(Section):
     update_done = Signal(object, object)          # (UpdateResult or None, error text or None), from the worker
+    update_progress = Signal(int, int)            # AppImage download: bytes done, total
 
     def __init__(self, win):
         super().__init__(win)
@@ -64,6 +65,7 @@ class FooterSection(Section):
         self.latest = None
         self.updating = False
         self.update_done.connect(self._update_finished)
+        self.update_progress.connect(self._show_progress)
         self.on_result(self.checker.latest)
 
     # upstream checks when the Settings window becomes visible (CheckForUpdates, every 12 h)
@@ -106,6 +108,9 @@ class FooterSection(Section):
             QMessageBox.information(self.win, "Update", f"G-Helper Linux {tag} is available.\n\nThis copy was "
                                     "installed from a package, so update it with your package manager.")
             return
+        if st.kind == "appimage":
+            self._start_appimage_update(tag, confirmed)
+            return
         if st.kind != "git" or st.reason:
             why = f"It can't update itself here: {st.reason}.\n\n" if st.reason else ""
             if QMessageBox.question(self.win, "Update", f"{why}Open the releases page for {tag}?") == QMessageBox.Yes:
@@ -120,6 +125,30 @@ class FooterSection(Section):
         self.update_root = st.root
         self.lab_version.setText(f"Updating to {tag}...")
         threading.Thread(target=self._update_worker, args=(st.root, tag), daemon=True).start()
+
+    def _start_appimage_update(self, tag, confirmed):
+        dest = appimage.path()
+        if not confirmed and QMessageBox.question(
+                self.win, "Update", f"Update G-Helper Linux from {__version__} to {tag}?\n\nThe app downloads the "
+                f"new AppImage from GitHub, replaces {dest.name} with it, then restarts.") != QMessageBox.Yes:
+            return
+        self.updating = True
+        self.lab_version.setText(f"Downloading {tag}...")
+
+        def work():
+            try:
+                appimage.download_update(tag, dest, progress=lambda d, t: self.update_progress.emit(d, t))
+                self.update_done.emit(self_update.UpdateResult(__version__, tag, tag), None)
+            except self_update.UpdateError as e:
+                self.update_done.emit(None, str(e))
+            except Exception as e:  # noqa: BLE001
+                log.exception("update")
+                self.update_done.emit(None, str(e))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_progress(self, done, total):
+        if self.updating and total:
+            self.lab_version.setText(f"Downloading... {100 * done // total}%")
 
     def _update_worker(self, root, tag):
         try:
