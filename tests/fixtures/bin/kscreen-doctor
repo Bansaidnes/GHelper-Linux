@@ -1,0 +1,10 @@
+#!/bin/sh
+# Test stand-in for kscreen-doctor: serves $GHELPER_SYSFS_ROOT/display/kscreen-doctor-{j.json,o.txt}, logs writes.
+[ -n "$GHELPER_STUB_LOG" ] && echo "kscreen-doctor $*" >> "$GHELPER_STUB_LOG"
+d="$GHELPER_SYSFS_ROOT/display"
+case "$1" in
+  -j) cat "$d/kscreen-doctor-j.json" ;;
+  -o) cat "$d/kscreen-doctor-o.txt" ;;
+  --help) echo "   output.HDMI-2.iccprofile.\"/path/to/profile.icc\"" ;;
+esac
+exit 0

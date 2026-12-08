@@ -327,15 +327,60 @@ class Desktop:
     def set_hdr(self, on: bool):
         raise DisplayError(f"HDR control is not supported on {self.name}")
 
-    # ---- visual modes (GameVisual counterpart)
+    # ---- ICC profile / Night Light: the building blocks of backend/color_visual.py
+    def icc_supported(self) -> bool:
+        """Can this desktop load a display (ICC) profile for the built-in panel?"""
+        return False
+
+    def icc_get(self) -> dict:
+        """Current profile state ({'source': 'sRGB'|'EDID'|'ICC', 'path': str}) so it can be restored later."""
+        return {}
+
+    def icc_set(self, path: str | None, restore: dict | None = None):
+        """Load the ICC file at `path` for the built-in panel; None removes ours and restores `restore`."""
+        raise DisplayError(f"colour profiles are not supported on {self.name}")
+
+    def night_light_supported(self) -> bool:
+        return False
+
+    def set_night_light(self, kelvin: int | None, restore: dict | None = None) -> dict | None:
+        """Constant Night Light at `kelvin` (returns the previous settings), or None to put `restore` back."""
+        raise DisplayError(f"Night Light is not supported on {self.name}")
+
+    # colord (GNOME, X11): shared by those two backends
+    def _colord_supported(self) -> bool:
+        if not hasattr(self, "_colord_ok"):
+            from ..backend import color_colord
+            self._colord_ok = color_colord.available()
+        return self._colord_ok
+
+    def _colord_set(self, path: str | None):
+        from ..backend import color_colord
+        if path:
+            color_colord.assign(path, self.panel(), "ghelper-" + Path(path).stem)
+        else:
+            color_colord.clear(self.panel(), "ghelper-")
+
+    # ---- visual modes (GameVisual counterpart): names for the Fn+V cycle and the CLI
+    def _visual(self):
+        from ..backend import color_visual
+        return color_visual.VisualControl(lambda: self, store=color_visual.control().store,
+                                          vivo=color_visual.control().vivo)
+
     def visual_modes(self) -> list[str]:
-        return []
+        if not (self.icc_supported() or self.night_light_supported()):
+            return []
+        return self._visual().mode_names()
 
     def visual_mode(self) -> str:
-        raise DisplayError(f"visual modes are not supported on {self.name}")
+        if not self.visual_modes():
+            raise DisplayError(f"visual modes are not supported on {self.name}")
+        return self._visual().current_name()
 
     def set_visual_mode(self, name: str):
-        raise DisplayError(f"visual modes are not supported on {self.name}")
+        if not self.visual_modes():
+            raise DisplayError(f"visual modes are not supported on {self.name}")
+        self._visual().set_by_name(name)
 
     # ---- OSD
     def osd(self, text: str, icon_name: str | None = None):
@@ -386,6 +431,6 @@ class Desktop:
 
     def capabilities(self) -> dict:
         return {"desktop": self.name, "refresh": type(self)._panel_info is not Desktop._panel_info,
-                "hdr": self.hdr_supported(), "visual_modes": bool(self.visual_modes()),
+                "hdr": self.hdr_supported(), "visual_modes": bool(self.visual_modes()), "icc": self.icc_supported(),
                 "shortcuts": self.shortcuts_supported(), "idle": self.idle_supported(),
                 "placement": self.placement_supported(), "clamshell": self.clamshell_supported()}

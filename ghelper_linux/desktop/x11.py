@@ -98,6 +98,13 @@ class X11(Desktop):
         run(["xrandr", "--output", info["name"], "--mode", info.get("mode", f"{info['width']}x{info['height']}"),
              "--rate", rate])
 
+    # ---- colour: colord (needs a session agent such as gnome-settings-daemon, colord-kde or xiccd)
+    def icc_supported(self) -> bool:
+        return self._colord_supported()
+
+    def icc_set(self, path: str | None, restore: dict | None = None):
+        self._colord_set(path)
+
     def idle_supported(self) -> bool:
         return bool(os.environ.get("DISPLAY")) and bool(ctypes.util.find_library("Xss"))
 
