@@ -7,11 +7,11 @@ import os
 import shutil
 import subprocess
 
+from .. import sysfs
+from . import pci
 from .nvml import NVML_CLOCK_GRAPHICS, NVML_CLOCK_MEM, Nvml, NvmlError
 
-HELPER = "/usr/local/libexec/ghelper-linux-helper"
-DGPU_PM = "/sys/bus/pci/devices/0000:01:00.0/power/runtime_status"
-
+HELPER = sysfs.HELPER  # single definition lives in sysfs.py
 
 
 def helper_available() -> tuple[bool, str]:
@@ -23,7 +23,8 @@ def helper_available() -> tuple[bool, str]:
 
 
 def gpu_present() -> bool:
-    return os.path.exists(DGPU_PM)
+    """An NVIDIA GPU is on the PCI bus (it disappears in Eco mode)."""
+    return pci.nvidia() is not None
 
 
 def info() -> dict:

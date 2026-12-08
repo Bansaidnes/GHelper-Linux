@@ -1,5 +1,6 @@
 [Unit]
-Description=G-Helper Linux: restore GPU clock offsets
+Description=G-Helper Linux: restore saved NVIDIA GPU clock offsets/limits (no-op without an NVIDIA GPU)
+ConditionPathExists=/usr/local/libexec/ghelper-linux-helper
 After=nvidia-persistenced.service systemd-modules-load.service suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
 
 [Service]

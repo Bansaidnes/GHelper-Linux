@@ -55,16 +55,25 @@ class OffsetInfo:
 
 
 class Nvml:
-    """One NVIDIA GPU (index 0). Raises NvmlError if NVML/GPU is unavailable."""
+    """One NVIDIA GPU. Selected by PCI bus id (``bus_id`` or discovered from sysfs); falls back to
+    NVML index 0 only when sysfs shows no NVIDIA GPU. Raises NvmlError if NVML/GPU is unavailable."""
 
-    def __init__(self, index: int = 0):
+    def __init__(self, index: int = 0, bus_id: str | None = None):
         try:
             self._lib = ctypes.CDLL("libnvidia-ml.so.1")
         except OSError as e:  # no driver installed
             raise NvmlError(9, "load libnvidia-ml") from e
         self._call("nvmlInit_v2")
         self._dev = ctypes.c_void_p()
-        self._call("nvmlDeviceGetHandleByIndex_v2", ctypes.c_uint(index), ctypes.byref(self._dev))
+        if bus_id is None and index == 0:
+            from . import pci
+            g = pci.nvidia()
+            bus_id = g.bus_id if g else None
+        if bus_id is not None:
+            self._call("nvmlDeviceGetHandleByPciBusId_v2", ctypes.c_char_p(bus_id.encode()),
+                       ctypes.byref(self._dev))
+        else:
+            self._call("nvmlDeviceGetHandleByIndex_v2", ctypes.c_uint(index), ctypes.byref(self._dev))
 
     def _call(self, func: str, *args):
         fn = getattr(self._lib, func, None)

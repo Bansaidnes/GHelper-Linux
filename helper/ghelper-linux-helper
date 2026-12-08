@@ -1,22 +1,38 @@
 #!/usr/bin/python3 -I
-"""Root helper for G-Helper Linux. Only does NVML GPU clock offsets, validated
-against the ranges the driver reports, and remembers them so they can be
-re-applied at boot / after resume (NVIDIA resets them).
+"""Root helper for G-Helper Linux (run through pkexec). Everything is validated here; nothing
+the unprivileged app sends is trusted.
 
-  ghelper-linux-helper offsets <core_mhz> <memory_mhz>
-  ghelper-linux-helper clocklimit <max_core_mhz | 0>    (0 = no limit)
-  ghelper-linux-helper boost <0|1>                       (Intel Turbo Boost off/on)
-  ghelper-linux-helper serial                            (print the laptop serial number)
-  ghelper-linux-helper restore
+  ghelper-linux-helper offsets <core_mhz> <memory_mhz>   NVIDIA clock offsets (NVML, range checked)
+  ghelper-linux-helper clocklimit <max_core_mhz | 0>     NVIDIA locked core clock (0 = no limit)
+  ghelper-linux-helper boost <0|1>                       CPU boost off/on (intel_pstate or cpufreq/boost)
+  ghelper-linux-helper serial                            print the laptop serial number
+  ghelper-linux-helper restore                           re-apply saved NVIDIA settings (boot/resume)
+  ghelper-linux-helper write <path> <value>              write one allowlisted ASUS/power sysfs attribute
+  ghelper-linux-helper ryzenadj <--flag value ...>       allowlisted ryzenadj flags, integer values only
 """
 import ctypes
 import json
 import os
+import re
 import sys
 
 STATE = "/var/lib/ghelper-linux/gpu.json"
 GRAPHICS, MEM = 0, 2
 NO_TURBO = "/sys/devices/system/cpu/intel_pstate/no_turbo"
+CPUFREQ_BOOST = "/sys/devices/system/cpu/cpufreq/boost"   # acpi-cpufreq / amd-pstate
+PCI = "/sys/bus/pci/devices"
+RYZENADJ_DIRS = ("/usr/bin", "/usr/local/bin")
+
+
+def root() -> str:
+    """Fake sysfs root, honoured ONLY when GHELPER_HELPER_TEST=1 (unit tests). Never set in production."""
+    if os.environ.get("GHELPER_HELPER_TEST") == "1":
+        return os.environ.get("GHELPER_SYSFS_ROOT", "").rstrip("/")
+    return ""
+
+
+def rp(path: str) -> str:
+    return root() + path
 
 
 class Off(ctypes.Structure):
@@ -33,12 +49,37 @@ def die(msg, code=1):
     sys.exit(code)
 
 
+def _read(path):
+    try:
+        with open(rp(path)) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def find_nvidia_bdf():
+    """PCI address (e.g. 0000:01:00.0) of the first NVIDIA display controller, or None."""
+    try:
+        names = sorted(os.listdir(rp(PCI)))
+    except OSError:
+        return None
+    for n in names:
+        cls, ven = _read(f"{PCI}/{n}/class"), _read(f"{PCI}/{n}/vendor")
+        if cls and ven and cls.lower().startswith("0x03") and ven.lower() == "0x10de":
+            return n
+    return None
+
+
 def nvml():
+    bdf = find_nvidia_bdf()
+    if bdf is None:
+        die("no NVIDIA GPU")
     lib = ctypes.CDLL("libnvidia-ml.so.1")
     if lib.nvmlInit_v2():
         die("NVML init failed")
     dev = ctypes.c_void_p()
-    if lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(dev)):
+    dom, rest = bdf.split(":", 1)
+    if lib.nvmlDeviceGetHandleByPciBusId_v2(f"{dom.zfill(8)}:{rest}".encode(), ctypes.byref(dev)):
         die("no NVIDIA GPU")
     return lib, dev
 
@@ -95,6 +136,125 @@ def save_state(**kw):
         json.dump(s, f)
 
 
+def set_boost(on: bool):
+    """Intel: intel_pstate/no_turbo (inverted). AMD/others: cpufreq/boost."""
+    if os.path.exists(rp(NO_TURBO)):
+        path, val = NO_TURBO, "0" if on else "1"
+    elif os.path.exists(rp(CPUFREQ_BOOST)):
+        path, val = CPUFREQ_BOOST, "1" if on else "0"
+    else:
+        die("CPU boost control not available on this system")
+    with open(rp(path), "w") as f:
+        f.write(val)
+
+
+# ------------------------------------------------------------------ write allowlist
+VALUE_RE = re.compile(r"-?[0-9]{1,12}|[0-9a-zA-Z _-]{1,64}")
+ASUS_NB_WMI_ATTRS = ("panel_od", "boot_sound", "mini_led_mode", "fan_boost_mode", "throttle_thermal_policy",
+                     "egpu_enable", "dgpu_disable", "gpu_mux_mode")
+# (regex on the requested, normalised path, extra check name)
+WRITE_RULES = [
+    (re.compile(r"/sys/class/firmware-attributes/asus-armoury/attributes/[^/]+/current_value"), None),
+    (re.compile(r"/sys/firmware/acpi/platform_profile"), None),
+    (re.compile(r"/sys/class/power_supply/BAT[^/]*/charge_control_end_threshold"), None),
+    (re.compile(r"/sys/class/hwmon/hwmon[0-9]+/(pwm[1-3]_enable|pwm[1-3]_auto_point[1-8]_(temp|pwm))"),
+     "hwmon_asus_custom_fan_curve"),
+    (re.compile(r"/sys/class/leds/asus::[^/]+/(brightness|kbd_rgb_mode|kbd_rgb_state|multi_intensity)"), None),
+    (re.compile(r"/sys/devices/platform/asus-nb-wmi/(%s)" % "|".join(ASUS_NB_WMI_ATTRS)), None),
+    (re.compile(r"/sys/class/drm/card[0-9]+/device/(pp_od_clk_voltage|power_dpm_force_performance_level)"),
+     "drm_vendor_amd"),
+]
+
+
+class WriteRefused(Exception):
+    pass
+
+
+def _check_extra(kind, real_path):
+    d = os.path.dirname(real_path)
+    if kind == "hwmon_asus_custom_fan_curve":
+        if _read_real(d + "/name") != "asus_custom_fan_curve":
+            raise WriteRefused("hwmon is not asus_custom_fan_curve")
+    elif kind == "drm_vendor_amd":
+        if (_read_real(d + "/vendor") or "").lower() != "0x1002":
+            raise WriteRefused("not an AMD GPU")
+
+
+def _read_real(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def validate_write(path: str, value: str) -> str:
+    """Return the real on-disk path to write, or raise WriteRefused."""
+    if not isinstance(path, str) or not isinstance(value, str):
+        raise WriteRefused("bad arguments")
+    if not VALUE_RE.fullmatch(value):
+        raise WriteRefused("value contains forbidden characters")
+    if "\0" in path or not path.startswith("/") or os.path.normpath(path) != path:
+        raise WriteRefused("path must be absolute and normalised")
+    for rx, extra in WRITE_RULES:
+        if rx.fullmatch(path):
+            break
+    else:
+        raise WriteRefused("path not allowlisted")
+    base = root()
+    real = os.path.realpath(base + path)
+    sys_real = os.path.realpath(base + "/sys")
+    if not real.startswith(sys_real + "/"):
+        raise WriteRefused("path resolves outside /sys")
+    if not os.path.isfile(real):
+        raise WriteRefused("no such attribute")
+    if extra:
+        _check_extra(extra, real)
+    return real
+
+
+def do_write(path: str, value: str):
+    real = validate_write(path, value)
+    with open(real, "w") as f:
+        f.write(value)
+
+
+# ------------------------------------------------------------------ ryzenadj
+RYZENADJ_FLAGS = ("--stapm-limit", "--fast-limit", "--slow-limit", "--tctl-temp", "--set-coall", "--set-cogfx",
+                  "--set-coper", "--apu-slow-limit")
+INT_RE = re.compile(r"-?[0-9]{1,9}")
+
+
+def validate_ryzenadj(args):
+    """Accept `--flag value` or `--flag=value` for allowlisted flags only; return a clean argv tail."""
+    out, i = [], 0
+    if not args:
+        raise WriteRefused("no ryzenadj arguments")
+    while i < len(args):
+        a = args[i]
+        if "=" in a:
+            flag, val = a.split("=", 1)
+            i += 1
+        else:
+            flag = a
+            val = args[i + 1] if i + 1 < len(args) else ""
+            i += 2
+        if flag not in RYZENADJ_FLAGS:
+            raise WriteRefused(f"flag not allowed: {flag}")
+        if not INT_RE.fullmatch(val):
+            raise WriteRefused(f"{flag} needs an integer value")
+        out.append(f"{flag}={val}")
+    return out
+
+
+def find_ryzenadj():
+    for d in RYZENADJ_DIRS:
+        p = os.path.join(d, "ryzenadj")
+        if os.access(p, os.X_OK):
+            return p
+    return None
+
+
 def main(argv):
     if os.geteuid() != 0:
         die("must run as root (pkexec)")
@@ -115,16 +275,35 @@ def main(argv):
         save_state(clock_limit=mhz)
         print(f"GPU core clock limit: {mhz or 'off'}")
     elif len(argv) == 2 and argv[0] == "boost" and argv[1] in ("0", "1"):
-        with open(NO_TURBO, "w") as f:
-            f.write("0" if argv[1] == "1" else "1")
+        set_boost(argv[1] == "1")
         print(f"CPU boost: {'on' if argv[1] == '1' else 'off'}")
+    elif len(argv) == 3 and argv[0] == "write":
+        try:
+            do_write(argv[1], argv[2])
+        except WriteRefused as e:
+            die(f"refused: {e}", 3)
+        except OSError as e:
+            die(f"write failed: {e}")
+    elif len(argv) >= 2 and argv[0] == "ryzenadj":
+        try:
+            args = validate_ryzenadj(argv[1:])
+        except WriteRefused as e:
+            die(f"refused: {e}", 3)
+        exe = find_ryzenadj()
+        if not exe:
+            die("ryzenadj not found in /usr/bin or /usr/local/bin")
+        import subprocess
+        r = subprocess.run([exe, *args], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin"})
+        sys.stdout.write(r.stdout)
+        sys.stderr.write(r.stderr)
+        sys.exit(r.returncode)
     elif argv == ["serial"]:  # Updates window shows the serial (root-only in sysfs)
         with open("/sys/class/dmi/id/product_serial") as f:
             print(f.read().strip())
     elif argv == ["restore"]:
         s = load_state()
-        if not os.path.exists("/sys/bus/pci/devices/0000:01:00.0"):
-            return  # dGPU off (Eco)
+        if find_nvidia_bdf() is None:
+            return  # no NVIDIA GPU on the bus (Eco mode / other hardware)
         if s.get("core") or s.get("memory"):
             set_offsets(int(s.get("core", 0)), int(s.get("memory", 0)))
             print("GPU offsets restored")
