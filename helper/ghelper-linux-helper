@@ -4,6 +4,7 @@ against the ranges the driver reports, and remembers them so they can be
 re-applied at boot / after resume (NVIDIA resets them).
 
   ghelper-linux-helper offsets <core_mhz> <memory_mhz>
+  ghelper-linux-helper clocklimit <max_core_mhz | 0>    (0 = no limit)
   ghelper-linux-helper restore
 """
 import ctypes
@@ -54,6 +55,43 @@ def set_offsets(core: int, mem: int):
     lib.nvmlShutdown()
 
 
+def max_core_clock(lib, dev) -> int:
+    v = ctypes.c_uint()
+    if lib.nvmlDeviceGetMaxClockInfo(dev, GRAPHICS, ctypes.byref(v)):
+        die("cannot read max core clock")
+    return v.value
+
+
+def set_clock_limit(mhz: int):
+    lib, dev = nvml()
+    if mhz == 0:
+        rc = lib.nvmlDeviceResetGpuLockedClocks(dev)
+    else:
+        top = max_core_clock(lib, dev)
+        if not 300 <= mhz <= top:
+            die(f"clock limit {mhz} outside 300..{top}")
+        rc = lib.nvmlDeviceSetGpuLockedClocks(dev, 0, mhz)
+    if rc:
+        die(f"clock limit failed (NVML error {rc})")
+    lib.nvmlShutdown()
+
+
+def load_state() -> dict:
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(**kw):
+    s = load_state()
+    s.update(kw)
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE, "w") as f:
+        json.dump(s, f)
+
+
 def main(argv):
     if os.geteuid() != 0:
         die("must run as root (pkexec)")
@@ -63,19 +101,26 @@ def main(argv):
         except ValueError:
             die("offsets must be integers")
         set_offsets(core, mem)
-        os.makedirs(os.path.dirname(STATE), exist_ok=True)
-        with open(STATE, "w") as f:
-            json.dump({"core": core, "memory": mem}, f)
+        save_state(core=core, memory=mem)
         print(f"GPU offsets: core {core:+d} MHz, memory {mem:+d} MHz")
-    elif argv == ["restore"]:
+    elif len(argv) == 2 and argv[0] == "clocklimit":
         try:
-            with open(STATE) as f:
-                s = json.load(f)
-        except (OSError, ValueError):
-            return
+            mhz = int(argv[1])
+        except ValueError:
+            die("clock limit must be an integer")
+        set_clock_limit(mhz)
+        save_state(clock_limit=mhz)
+        print(f"GPU core clock limit: {mhz or 'off'}")
+    elif argv == ["restore"]:
+        s = load_state()
+        if not os.path.exists("/sys/bus/pci/devices/0000:01:00.0"):
+            return  # dGPU off (Eco)
         if s.get("core") or s.get("memory"):
             set_offsets(int(s.get("core", 0)), int(s.get("memory", 0)))
             print("GPU offsets restored")
+        if s.get("clock_limit"):
+            set_clock_limit(int(s["clock_limit"]))
+            print("GPU clock limit restored")
     else:
         die(__doc__, 2)
 

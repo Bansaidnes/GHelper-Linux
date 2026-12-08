@@ -50,3 +50,66 @@ def set_rate(hz: int):
         raise DisplayError("No built-in display found")
     best = min(d["rates"], key=lambda r: abs(r - hz))
     _doctor(f"output.{d['name']}.mode.{d['width']}x{d['height']}@{best}")
+
+
+# ---------------------------------------------------------------- Visual Mode (GameVisual counterpart)
+# Plasma colour management: "sRGB" source = no gamut mapping (panel's full native gamut, vivid);
+# "EDID" = map sRGB content to the panel's real primaries (accurate). Eyecare = accurate + Night Light.
+VISUAL_MODES = ["Vivid", "sRGB", "Eyecare"]
+EYECARE_K = 4500
+
+
+def _kwin(group: str, key: str, value: str | None = None) -> str:
+    if value is None:
+        r = subprocess.run(["kreadconfig6", "--file", "kwinrc", "--group", group, "--key", key],
+                           capture_output=True, text=True)
+        return r.stdout.strip()
+    subprocess.run(["kwriteconfig6", "--file", "kwinrc", "--group", group, "--key", key, value], check=True)
+    return value
+
+
+def _kwin_reconfigure():
+    subprocess.run(["qdbus6", "org.kde.KWin", "/KWin", "reconfigure"], capture_output=True)
+
+
+def visual_mode() -> str:
+    out = _doctor("-o")
+    src = next((l.split(":", 1)[1].strip() for l in out.splitlines()
+                if "Color profile source" in l), "sRGB")
+    night = _kwin("NightColor", "Active") == "true" and _kwin("NightColor", "Mode") == "Constant"
+    if night:
+        return "Eyecare"
+    return "sRGB" if src == "EDID" else "Vivid"
+
+
+def set_visual_mode(name: str):
+    if name not in VISUAL_MODES:
+        raise DisplayError(f"unknown visual mode {name}")
+    d = internal()
+    if not d:
+        raise DisplayError("No built-in display found")
+    _doctor(f"output.{d['name']}.colorProfileSource.{'sRGB' if name == 'Vivid' else 'EDID'}")
+    if name == "Eyecare":
+        _kwin("NightColor", "Active", "true")
+        _kwin("NightColor", "Mode", "Constant")
+        _kwin("NightColor", "NightTemperature", str(EYECARE_K))
+    elif _kwin("NightColor", "Mode") == "Constant":
+        _kwin("NightColor", "Active", "false")
+    _kwin_reconfigure()
+
+
+# ---------------------------------------------------------------- clamshell
+def clamshell() -> bool:
+    """Lid close does nothing while an external monitor is connected (KDE Power Management)."""
+    r = subprocess.run(["kreadconfig6", "--file", "powerdevilrc", "--group", "AC", "--group", "SuspendAndShutdown",
+                        "--key", "InhibitLidActionWhenExternalMonitorPresent", "--default", "true"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() != "false"
+
+
+def set_clamshell(on: bool):
+    for prof in ("AC", "Battery", "LowBattery"):
+        subprocess.run(["kwriteconfig6", "--file", "powerdevilrc", "--group", prof, "--group", "SuspendAndShutdown",
+                        "--key", "InhibitLidActionWhenExternalMonitorPresent", "true" if on else "false"], check=True)
+    subprocess.run(["qdbus6", "org.kde.Solid.PowerManagement", "/org/kde/Solid/PowerManagement",
+                    "org.kde.Solid.PowerManagement.reparseConfiguration"], capture_output=True)

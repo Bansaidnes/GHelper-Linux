@@ -106,6 +106,11 @@ class Nvml:
         self._call("nvmlDeviceGetClockInfo", self._dev, ctypes.c_uint(which), ctypes.byref(v))
         return v.value
 
+    def max_clock_mhz(self, which: int = NVML_CLOCK_GRAPHICS) -> int:
+        v = ctypes.c_uint()
+        self._call("nvmlDeviceGetMaxClockInfo", self._dev, ctypes.c_uint(which), ctypes.byref(v))
+        return v.value
+
     # ---- power limit ---------------------------------------------------
     def power_limit_range_w(self) -> tuple[int, int]:
         lo, hi = ctypes.c_uint(), ctypes.c_uint()

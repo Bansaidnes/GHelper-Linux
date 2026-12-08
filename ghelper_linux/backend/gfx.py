@@ -53,3 +53,44 @@ def set_mode(name: str) -> str:
         return ACTIONS.get(int(_d().SetMode(dbus.UInt32(MODE_TO_GFX[name]))), "nothing")
     except dbus.DBusException as e:
         raise GfxError(e.get_dbus_message()) from e
+
+
+# ---------------------------------------------------------------- apps holding the dGPU
+def gpu_processes() -> list[tuple[int, str]]:
+    """This user's processes with /dev/nvidia* open (what blocks switching to Eco)."""
+    import os
+    me, out = os.getuid(), []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.stat(f"/proc/{pid}").st_uid != me or int(pid) == os.getpid():
+                continue
+            fds = os.listdir(f"/proc/{pid}/fd")
+            if any(os.readlink(f"/proc/{pid}/fd/{fd}").startswith("/dev/nvidia") for fd in fds):
+                with open(f"/proc/{pid}/comm") as f:
+                    out.append((int(pid), f.read().strip()))
+        except OSError:
+            continue
+    return out
+
+
+def stop_gpu_apps(timeout: float = 3.0) -> list[str]:
+    """SIGTERM (then SIGKILL) this user's apps using the dGPU, like G-Helper's 'Stop GPU applications'."""
+    import os
+    import signal
+    import time
+    procs = gpu_processes()
+    for pid, _ in procs:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    end = time.time() + timeout
+    while time.time() < end and any(os.path.exists(f"/proc/{p}") for p, _ in procs):
+        time.sleep(0.2)
+    for pid, _ in procs:
+        if os.path.exists(f"/proc/{pid}"):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+    return [name for _, name in procs]

@@ -89,3 +89,15 @@ class Sensors:
                      glob.glob("/sys/class/power_supply/ACAD*"))
         return Snapshot(int(cpu) // 1000 if cpu else None, gpu_t, self._fan("cpu_fan"), self._fan("gpu_fan"),
                         gpu_p, bw, pct, status, not online)
+
+
+def usb_c_power() -> bool:
+    """True when charging from USB-C (UCSI source online) rather than the barrel charger."""
+    import glob
+    for d in glob.glob("/sys/class/power_supply/ucsi-source-psy-*"):
+        try:
+            if open(f"{d}/online").read().strip() == "1":
+                return True
+        except OSError:
+            pass
+    return False

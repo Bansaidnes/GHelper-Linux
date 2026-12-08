@@ -12,8 +12,6 @@ from .nvml import NVML_CLOCK_GRAPHICS, NVML_CLOCK_MEM, Nvml, NvmlError
 HELPER = "/usr/local/libexec/ghelper-linux-helper"
 DGPU_PM = "/sys/bus/pci/devices/0000:01:00.0/power/runtime_status"
 
-POWER_LIMIT_REASON = ("NVIDIA's driver does not allow changing the power limit on laptop GPUs "
-                      "(NVML: not supported), whatever the vBIOS. Use GPU Power (TGP) and Dynamic Boost.")
 
 
 def helper_available() -> tuple[bool, str]:
@@ -50,13 +48,29 @@ def info() -> dict:
         nv.close()
 
 
-def apply_offsets(core: int, memory: int) -> str:
-    """Set clock offsets through the polkit-gated root helper. Returns helper output."""
+def _helper(*args) -> str:
     ok, why = helper_available()
     if not ok:
         raise RuntimeError(why)
-    r = subprocess.run(["pkexec", HELPER, "offsets", str(int(core)), str(int(memory))],
-                       capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["pkexec", HELPER, *map(str, args)], capture_output=True, text=True, timeout=60)
     if r.returncode:
         raise RuntimeError(r.stderr.strip() or r.stdout.strip() or "helper failed")
     return r.stdout.strip()
+
+
+def max_core_clock() -> int:
+    nv = Nvml()
+    try:
+        return nv.max_clock_mhz()
+    finally:
+        nv.close()
+
+
+def set_clock_limit(mhz: int) -> str:
+    """Cap the core clock (0 = no cap), like G-Helper's Core Clock Limit / nvidia-smi -lgc."""
+    return _helper("clocklimit", int(mhz))
+
+
+def apply_offsets(core: int, memory: int) -> str:
+    """Set clock offsets through the polkit-gated root helper. Returns helper output."""
+    return _helper("offsets", int(core), int(memory))

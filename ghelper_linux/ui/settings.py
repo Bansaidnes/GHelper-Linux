@@ -89,35 +89,30 @@ class SettingsWindow(QWidget):
         self.btn_auto = mode_button("Auto", None, "standard")
         self.btn_low = mode_button("60Hz", None, "standard")
         self.btn_high = mode_button("240Hz + OD", None, "standard")
-        self.btn_miniled = mode_button("Multizone", None, "standard")
-        for i, b in enumerate((self.btn_auto, self.btn_low, self.btn_high, self.btn_miniled)):
+        for i, b in enumerate((self.btn_auto, self.btn_low, self.btn_high)):
             g.addWidget(b, 0, i)
         self.btn_auto.clicked.connect(lambda: self.set_screen("auto"))
         self.btn_low.clicked.connect(lambda: self.set_screen("low"))
         self.btn_high.clicked.connect(lambda: self.set_screen("high"))
-        unavailable(self.btn_miniled, "Your screen is OLED; Mini-LED multizone only exists on Mini-LED panels.")
         root.addLayout(g)
         row = QHBoxLayout()
         self.combo_visual = QComboBox()
-        self.combo_visual.addItems(["Default", "Vivid", "Cinema", "Eyecare", "Racing", "FPS"])
-        unavailable(self.combo_visual, "ASUS GameVisual colour modes are Windows ICC profiles applied by ASUS "
-                                       "software; there is no Linux driver for them.")
-        self.btn_dimming = QPushButton("Flicker-free Dimming")
-        self.btn_dimming.setObjectName("secondary")
-        unavailable(self.btn_dimming, "OLED flicker-free (DC) dimming is set through an ASUS ACPI call the "
-                                      "Linux asus-wmi driver does not expose.")
+        self.combo_visual.addItems(display.VISUAL_MODES)
+        self.combo_visual.setToolTip("Vivid: full native OLED gamut\nsRGB: colour-accurate (Plasma colour management)\n"
+                                     f"Eyecare: sRGB + warm Night Light ({display.EYECARE_K} K)")
+        try:
+            self.combo_visual.setCurrentText(display.visual_mode())
+        except display.DisplayError:
+            pass
+        self.combo_visual.currentTextChanged.connect(self.set_visual)
         row.addWidget(QLabel("Visual Mode"))
         row.addWidget(self.combo_visual, 1)
-        row.addWidget(self.btn_dimming)
         root.addLayout(row)
         self.tip_screen = tip()
         root.addWidget(self.tip_screen)
 
         # ---------------- Laptop Keyboard
         hdr, _ = title_row("icons8-keyboard-32.png", "Laptop Keyboard")
-        fnlock = theme.small_button("FN-Lock")
-        unavailable(fnlock, "The asus-wmi driver has no FN-Lock switch for this model; use Fn+Esc.")
-        hdr.layout().insertWidget(3, fnlock)
         root.addWidget(hdr)
         row = QHBoxLayout()
         self.combo_aura = QComboBox()
@@ -273,8 +268,7 @@ class SettingsWindow(QWidget):
             sup = gfx.supported() + ["optimized"]
             for k, b in self.btn_gpu.items():
                 b.setChecked(k == gm)
-                if k not in sup:
-                    unavailable(b, "supergfxd does not support this mode here")
+                b.setVisible(k in sup)
             action = gfx.pending_action()
             pend = gfx.pending_mode()
             if action in ("logout", "reboot") and pend:
@@ -350,8 +344,9 @@ class SettingsWindow(QWidget):
         ) != QMessageBox.Yes:
             self.refresh()
             return
-        if m == "eco" and self.ctl.gpu_mode() in ("standard", "optimized"):
-            pass  # supergfxd refuses if apps hold the GPU; it reports that as an error below
+        if m in ("eco", "optimized") and not self.stop_gpu_apps(m):
+            self.refresh()
+            return
         try:
             action = self.ctl.set_gpu_mode(m, bool(self._on_battery))
             if action in ("logout", "reboot"):
@@ -359,6 +354,27 @@ class SettingsWindow(QWidget):
         except Exception as e:
             self._err("Changing GPU mode", e)
         self.refresh()
+
+    def stop_gpu_apps(self, m) -> bool:
+        """Apps holding the dGPU block Eco (G-Helper: 'Stop GPU applications'). False = user cancelled."""
+        if m == "optimized" and self.ctl.optimized_target(bool(self._on_battery)) != "eco":
+            return True
+        procs = gfx.gpu_processes()
+        if not procs:
+            return True
+        names = ", ".join(sorted({n for _, n in procs}))
+        if not self.ctl.cfg.get("gpu_stop_apps") and QMessageBox.question(
+                self, "Eco mode", f"These apps are using the NVIDIA GPU and block Eco mode:\n{names}\n\nStop them?"
+        ) != QMessageBox.Yes:
+            return False
+        gfx.stop_gpu_apps()
+        return True
+
+    def set_visual(self, name):
+        try:
+            display.set_visual_mode(name)
+        except Exception as e:
+            self._err("Changing visual mode", e)
 
     def set_screen(self, which):
         try:

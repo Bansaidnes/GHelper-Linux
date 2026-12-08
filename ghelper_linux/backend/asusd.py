@@ -84,6 +84,15 @@ class Platform:
     def set_tuning(self, on: bool):
         _set(ROOT, self.IF, "EnablePptGroup", dbus.Boolean(on))
 
+    # Energy Performance Preference per mode (G-Helper's "Windows Power Mode" counterpart)
+    EPP_PROP = {"silent": "ProfileQuietEpp", "balanced": "ProfileBalancedEpp", "turbo": "ProfilePerformanceEpp"}
+
+    def epp(self, mode: str) -> int:
+        return int(_get(ROOT, self.IF, self.EPP_PROP[mode]))
+
+    def set_epp(self, mode: str, value: int):
+        _set(ROOT, self.IF, self.EPP_PROP[mode], dbus.UInt32(value))
+
     def charge_limit(self) -> int:
         return int(_get(ROOT, self.IF, "ChargeControlEndThreshold"))
 
@@ -234,12 +243,27 @@ class Aura:
     def brightness(self) -> int:
         return int(_get(self.path, self.IF, "Brightness"))
 
+    # Lighting per power state: zone -> [boot, awake, sleep, shutdown]
+    def power_states(self) -> dict[int, list[bool]]:
+        data = _get(self.path, self.IF, "LedPower")
+        return {int(z): [bool(b) for b in (boot, awake, sleep, shut)] for z, boot, awake, sleep, shut in data[0]}
+
+    def set_power_states(self, zone: int, states: list[bool]):
+        cur = self.power_states()
+        cur[zone] = list(states)
+        arr = dbus.Array([dbus.Struct((dbus.UInt32(z), *[dbus.Boolean(b) for b in v]), signature="ubbbb")
+                          for z, v in cur.items()], signature="(ubbbb)")
+        _set(self.path, self.IF, "LedPower", dbus.Struct((arr,), signature="a(ubbbb)"))
+
     def set_brightness(self, level: int):
         _set(self.path, self.IF, "Brightness", dbus.UInt32(max(0, min(3, int(level)))))
 
 
 SLASH_MODES = ["Static", "Bounce", "Slash", "Loading", "BitStream", "Transmission", "Flow", "Flux",
                "Phantom", "Spectrum", "Hazard", "Interfacing", "Ramp", "GameOver", "Start", "Buzzer"]
+
+
+EPP = {"performance": 1, "balance_performance": 2, "balance_power": 3, "power": 4}
 
 
 class Slash:

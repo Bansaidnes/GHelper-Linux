@@ -46,10 +46,6 @@ class SlashWindow(QWidget):
             c = QCheckBox(label)
             self.checks[label] = (c, props)
             root.addWidget(c)
-        for text in ("Battery level indicator", "Dim on low battery"):
-            c = QCheckBox(text)
-            unavailable(c, "asusd does not expose this Slash option.")
-            root.addWidget(c)
         if not ok:
             for w in [self.combo, self.interval] + [c for c, _ in self.checks.values()]:
                 unavailable(w, why)

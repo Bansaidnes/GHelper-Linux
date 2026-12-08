@@ -6,7 +6,8 @@ from __future__ import annotations
 import logging
 
 from . import config
-from .backend import asusd, display, gfx, nvgpu
+from .backend import asusd, display, gfx, nvgpu, sensors
+from .idle import IdleWatcher
 
 log = logging.getLogger("ghelper")
 
@@ -23,6 +24,8 @@ class Controller:
         self.armoury = asusd.Armoury()
         self.aura = asusd.Aura()
         self.slash = asusd.Slash()
+        self.idle = IdleWatcher()
+        self.kbd_saved = None  # brightness before the idle timeout turned it off
 
     def save(self):
         config.save(self.cfg)
@@ -58,6 +61,12 @@ class Controller:
                 nvgpu.apply_offsets(mc.get("gpu_core", 0), mc.get("gpu_memory", 0))
             except Exception as e:  # helper missing, GPU off in Eco, ...
                 log.warning("gpu offsets: %s", e)
+        if mc.get("auto_apply_gpu") and nvgpu.gpu_present() and \
+                any(m.get("gpu_clock_limit") for m in self.cfg.get("modes", {}).values()):
+            try:
+                nvgpu.set_clock_limit(int(mc.get("gpu_clock_limit", 0)))
+            except Exception as e:
+                log.warning("gpu clock limit: %s", e)
 
     def ensure_tuning(self):
         """asusd refuses power limits unless the current profile has a custom fan curve and
@@ -85,7 +94,7 @@ class Controller:
         if name == "optimized":
             self.cfg["gpu_auto"] = True
             self.save()
-            target = "eco" if on_battery else "standard"
+            target = self.optimized_target(on_battery)
         else:
             self.cfg["gpu_auto"] = False
             self.save()
@@ -93,6 +102,26 @@ class Controller:
         if gfx.mode() == target:
             return "nothing"
         return gfx.set_mode(target)
+
+    def optimized_target(self, on_battery: bool) -> str:
+        """Optimized: Eco on battery (and on a USB-C charger if that option is on), else Standard."""
+        if on_battery or (self.cfg.get("gpu_usbc_eco") and sensors.usb_c_power()):
+            return "eco"
+        return "standard"
+
+    # ------------------------------------------------------------ keyboard timeout
+    def update_idle(self, on_battery: bool):
+        self.idle.set_timeout(int(self.cfg.get("kbd_timeout_battery" if on_battery else "kbd_timeout_ac", 0)))
+
+    def kbd_idle(self):
+        if self.aura.path and self.kbd_saved is None:
+            self.kbd_saved = self.aura.brightness()
+            self.aura.set_brightness(0)
+
+    def kbd_wake(self):
+        if self.aura.path and self.kbd_saved is not None:
+            self.aura.set_brightness(self.kbd_saved)
+            self.kbd_saved = None
 
     # ------------------------------------------------------------ screen
     def set_refresh(self, which: str, on_battery: bool):
@@ -114,7 +143,7 @@ class Controller:
         """Charger plugged/unplugged (asusd already switches the performance mode itself)."""
         if self.cfg.get("gpu_auto"):
             try:
-                target = "eco" if on_battery else "standard"
+                target = self.optimized_target(on_battery)
                 if gfx.mode() != target and gfx.pending_action() == "nothing":
                     gfx.set_mode(target)
             except gfx.GfxError as e:
@@ -130,4 +159,5 @@ class Controller:
                 self.aura.set_brightness(int(self.cfg[key]))
             except asusd.AsusdError as e:
                 log.warning("kbd brightness: %s", e)
+        self.update_idle(on_battery)
         self.apply_mode_settings(self.mode())

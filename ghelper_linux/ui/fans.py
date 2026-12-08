@@ -118,6 +118,10 @@ class FanChart(QWidget):
             self.changed.emit()
 
 
+POWER_MODES = [("Best power efficiency", asusd.EPP["power"]), ("Balanced power", asusd.EPP["balance_power"]),
+               ("Balanced performance", asusd.EPP["balance_performance"]), ("Best performance", asusd.EPP["performance"])]
+
+
 class SliderRow(QWidget):
     """'Label ---o--- 85W' row like G-Helper's power sliders."""
     released = Signal(int)
@@ -125,6 +129,7 @@ class SliderRow(QWidget):
     def __init__(self, title, unit="W", lo=0, hi=100, step=1, signed=False):
         super().__init__()
         self.unit, self.signed, self.step = unit, signed, step
+        self.zero_off = title == "Core Clock Limit"
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.lab = QLabel(title)
@@ -143,6 +148,9 @@ class SliderRow(QWidget):
         self._show(self.s.value())
 
     def _show(self, v):
+        if self.zero_off and v < 300:
+            self.val.setText("Off")
+            return
         self.val.setText(f"{v:+d} {self.unit}" if self.signed else f"{v} {self.unit}")
 
     def set(self, v, lo=None, hi=None):
@@ -214,22 +222,15 @@ class FansWindow(QWidget):
         self.check_power = QCheckBox("Apply Power Limits")
         self.check_power.toggled.connect(self.toggle_power)
         right.addWidget(self.check_power)
-        temp = SliderRow("CPU Temp Limit", "°C", 75, 100)
-        unavailable(temp, "Intel CPUs on this laptop have no CPU temperature-limit control in asus-wmi.")
-        right.addWidget(temp)
-        uv_hdr, _ = title_row("icons8-voltage-32.png", "Undervolting")
-        right.addWidget(uv_hdr)
-        uv = SliderRow("CPU", "mV", -40, 0, signed=True)
-        unavailable(uv, "Intel Core Ultra (Arrow Lake) CPUs are locked against undervolting; "
-                        "G-Helper's undervolt is AMD Ryzen only.")
-        right.addWidget(uv)
-        pm = QComboBox()
-        pm.addItems(["Best power efficiency", "Balanced", "Best performance"])
-        unavailable(pm, "Windows power modes don't exist on Linux; the performance mode sets the CPU "
-                        "energy preference (EPP) through asusd instead.")
+        self.combo_epp = QComboBox()
+        for text, val in POWER_MODES:
+            self.combo_epp.addItem(text, val)
+        self.combo_epp.setToolTip("CPU energy preference (EPP) for this performance mode,\n"
+                                  "the Linux counterpart of Windows power modes.")
+        self.combo_epp.currentIndexChanged.connect(self.set_epp)
         pmr = QHBoxLayout()
-        pmr.addWidget(QLabel("Windows Power Mode"))
-        pmr.addWidget(pm, 1)
+        pmr.addWidget(QLabel("Power Mode"))
+        pmr.addWidget(self.combo_epp, 1)
         right.addLayout(pmr)
 
         hdr, _ = title_row("icons8-video-card-32.png", "GPU Settings")
@@ -240,9 +241,10 @@ class FansWindow(QWidget):
         self.row_mem.released.connect(lambda _v: self.gpu_offsets())
         right.addWidget(self.row_core)
         right.addWidget(self.row_mem)
-        clk = SliderRow("Core Clock Limit", "MHz", 0, 3000)
-        unavailable(clk, "Not exposed by NVIDIA's Linux driver for laptop GPUs.")
-        right.addWidget(clk)
+        self.row_clk = SliderRow("Core Clock Limit", "MHz", 0, 3135, 15)
+        self.row_clk.setToolTip("Maximum GPU core clock (0 = no limit), like nvidia-smi -lgc")
+        self.row_clk.released.connect(lambda _v: self.gpu_clock_limit())
+        right.addWidget(self.row_clk)
         self.gpu_rows = {}
         for key, label, unit in (("nv_dynamic_boost", "Dynamic Boost", "W"), ("nv_temp_target", "Thermal Target", "°C"),
                                  ("nv_tgp", "GPU Power", "W")):
@@ -254,9 +256,6 @@ class FansWindow(QWidget):
             "Watts the firmware adds on top of the 80 W base (G-Helper on Windows: 0-75 with this vBIOS).\n"
             "Measured under load: +20 = 90 W, +40 = 124 W, +60 = 143 W, +75 and above = ~164 W (plateau).\n"
             "The Linux minimum (80) is already past Windows G-Helper's maximum.")
-        self.row_nvml = SliderRow("GPU Power Limit", "W", 5, 175)
-        unavailable(self.row_nvml, nvgpu.POWER_LIMIT_REASON)
-        right.addWidget(self.row_nvml)
         self.lab_vbios = tip()
         right.addWidget(self.lab_vbios)
         self.check_gpu = QCheckBox("Auto Apply")
@@ -307,7 +306,7 @@ class FansWindow(QWidget):
         keys = self.ctl.armoury.keys()
         for key, row in {**self.cpu_rows, **self.gpu_rows}.items():
             if key not in keys:
-                unavailable(row, f"Firmware has no '{key}' setting on this laptop.")
+                row.hide()  # e.g. FPPT: not on this laptop
                 continue
             lim = self.ctl.armoury.get(key)
             saved = mc.get("limits", {}).get(key)
@@ -319,6 +318,13 @@ class FansWindow(QWidget):
         self.check_gpu.blockSignals(True)
         self.check_gpu.setChecked(bool(mc.get("auto_apply_gpu")))
         self.check_gpu.blockSignals(False)
+        self.row_clk.set(mc.get("gpu_clock_limit", 0))
+        try:
+            self.combo_epp.blockSignals(True)
+            self.combo_epp.setCurrentIndex(max(0, self.combo_epp.findData(self.ctl.platform.epp(self.mode))))
+            self.combo_epp.blockSignals(False)
+        except asusd.AsusdError as e:
+            unavailable(self.combo_epp, str(e))
         self.row_core.set(mc.get("gpu_core", 0))
         self.row_mem.set(mc.get("gpu_memory", 0))
 
@@ -338,11 +344,15 @@ class FansWindow(QWidget):
         if "min" in mem:
             self.row_mem.set(self.row_mem.value(), max(mem["min"], -500), min(mem["max"], 1500))
         if not ok:
-            for r in (self.row_core, self.row_mem):
+            for r in (self.row_core, self.row_mem, self.row_clk):
                 unavailable(r, why)
+        try:
+            top = nvgpu.max_core_clock()
+            self.row_clk.set(self.row_clk.value(), 0, top)
+        except Exception:
+            pass
         if "power_range" in info:
             lo, hi = info["power_range"]
-            self.row_nvml.set(info.get("power_enforced", hi), lo, hi)
             self.lab_vbios.setText(f"vBIOS power range {lo}-{hi} W (default {info.get('power_default')} W), "
                                    f"live limit now {info.get('power_enforced')} W. nvidia-powerd sets the live "
                                    f"limit under load (measured ~150-168 W); keep it running.")
@@ -429,6 +439,25 @@ class FansWindow(QWidget):
             nvgpu.apply_offsets(mc["gpu_core"], mc["gpu_memory"])
         except Exception as e:
             self._err("Setting GPU clock offsets", e)
+
+    def gpu_clock_limit(self):
+        mc = config.mode_cfg(self.ctl.cfg, self.mode)
+        v = self.row_clk.value()
+        v = 0 if v < 300 else v
+        mc["gpu_clock_limit"] = v
+        self.ctl.save()
+        if self.mode != self.ctl.mode():
+            return
+        try:
+            nvgpu.set_clock_limit(v)
+        except Exception as e:
+            self._err("Setting GPU clock limit", e)
+
+    def set_epp(self, _i):
+        try:
+            self.ctl.platform.set_epp(self.mode, self.combo_epp.currentData())
+        except asusd.AsusdError as e:
+            self._err("Setting power mode", e)
 
     def toggle_gpu_apply(self, on):
         config.mode_cfg(self.ctl.cfg, self.mode)["auto_apply_gpu"] = on

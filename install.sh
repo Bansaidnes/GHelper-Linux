@@ -25,6 +25,8 @@ fi
 
 python3 -c 'import PySide6, dbus' || { echo "Needs python-pyside6 and python-dbus: sudo pacman -S pyside6 python-dbus"; exit 1; }
 
+command -v swayidle >/dev/null || { echo "== installing swayidle (keyboard backlight timeout)"; sudo pacman -S --needed --noconfirm swayidle; }
+
 echo "== user files"
 mkdir -p "$(dirname "$BIN")" "$APPS" "$(dirname "$ICON")"
 cat > "$BIN" <<SH

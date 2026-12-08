@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
@@ -54,8 +54,29 @@ QToolTip {{ background: {BUTTON_MAIN}; color: {FORE_MAIN}; border: 1px solid {BO
 """
 
 
+_cache: dict[str, QIcon] = {}
+
+
 def icon(name: str) -> QIcon:
-    return QIcon(str(ICONS / name))
+    """Upstream icons are black glyphs; G-Helper recolours them to the text colour in dark mode.
+    .ico files (tray / app icons) are full colour and stay as they are."""
+    if name in _cache:
+        return _cache[name]
+    path = str(ICONS / name)
+    if name.endswith(".ico"):
+        ic = QIcon(path)
+    else:
+        src = QPixmap(path)
+        out = QPixmap(src.size())
+        out.fill(Qt.transparent)
+        p = QPainter(out)
+        p.drawPixmap(0, 0, src)
+        p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        p.fillRect(out.rect(), QColor(FORE_MAIN))
+        p.end()
+        ic = QIcon(out)
+    _cache[name] = ic
+    return ic
 
 
 def title_row(icon_name: str, text: str) -> tuple[QWidget, QLabel]:

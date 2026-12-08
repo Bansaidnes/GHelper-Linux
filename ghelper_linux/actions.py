@@ -37,6 +37,10 @@ def run(ctl, action: str):
         b = max(0, min(3, b))
         ctl.aura.set_brightness(b)
         osd.show(f"Keyboard: {['Off', 'Low', 'Medium', 'High'][b]}", "input-keyboard")
+    elif action == "kbd_idle":
+        ctl.kbd_idle()
+    elif action == "kbd_wake":
+        ctl.kbd_wake()
     else:
         raise ValueError(f"unknown action {action}")
 

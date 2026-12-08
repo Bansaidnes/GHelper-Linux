@@ -29,7 +29,7 @@ GPU Power (TGP) + Dynamic Boost instead.
     bash install.sh          # asks for sudo once (helper, polkit policy, udev rule, resume service)
     bash install.sh --uninstall
 
-Needs `pyside6`, `python-dbus`, `asusctl` (asusd) and `supergfxctl`.
+Needs `pyside6`, `python-dbus`, `asusctl` (asusd), `supergfxctl` and `swayidle` (installed by install.sh).
 
 ## CLI
 

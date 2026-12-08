@@ -67,6 +67,8 @@ class App:
         if not self.keys.start():
             log.info("hotkeys off: %s", hotkeys.available()[1])
 
+        self.ctl.update_idle(Sensors().read().on_battery)
+
         # Apply the current mode's saved limits once at start (G-Helper does this on launch).
         try:
             self.ctl.apply_mode_settings(self.ctl.mode())
@@ -107,6 +109,7 @@ class App:
             self.show_main()
 
     def quit(self):
+        self.ctl.idle.stop()
         self.tray.hide()
         self.qapp.quit()
 
@@ -151,7 +154,17 @@ class App:
                     != QMessageBox.Yes:
                 return
         def go():
-            act = self.ctl.set_gpu_mode(name, Sensors().read().on_battery)
+            on_bat = Sensors().read().on_battery
+            target = self.ctl.optimized_target(on_bat) if name == "optimized" else name
+            if target == "eco" and gfx.gpu_processes():
+                from PySide6.QtWidgets import QMessageBox
+                names = ", ".join(sorted({n for _, n in gfx.gpu_processes()}))
+                if not self.ctl.cfg.get("gpu_stop_apps") and QMessageBox.question(
+                        None, "Eco mode", f"These apps use the NVIDIA GPU and block Eco mode:\n{names}\n\nStop them?"
+                ) != QMessageBox.Yes:
+                    return
+                gfx.stop_gpu_apps()
+            act = self.ctl.set_gpu_mode(name, on_bat)
             if act in ("logout", "reboot"):
                 osd.show(f"GPU {name.capitalize()}: {act} to finish", "video-display")
             self.main.refresh()
@@ -194,7 +207,7 @@ class App:
                 return
             self.run(lambda: actions.run_ops(self.ctl, ops))
             self.update_tray()
-        elif msg in hotkeys.ACTIONS:
+        elif msg in hotkeys.ACTIONS or msg in ("kbd_idle", "kbd_wake"):
             self.do(msg)
 
 
