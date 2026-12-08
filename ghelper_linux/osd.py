@@ -1,10 +1,10 @@
-"""KDE on-screen display for hotkey actions (G-Helper shows its own toast)."""
-import subprocess
+"""On-screen display for hotkey actions (G-Helper shows its own toast). Delegates to desktop.get().osd()."""
+from .backend.display import DisplayError
 
 
 def show(text: str, icon: str = "speedometer"):
     try:
-        subprocess.Popen(["qdbus6", "org.kde.plasmashell", "/org/kde/osdService", "org.kde.osdService.showText",
-                          icon, text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except FileNotFoundError:
+        from . import desktop
+        desktop.get().osd(text, icon)
+    except DisplayError:
         pass

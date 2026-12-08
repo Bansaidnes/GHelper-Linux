@@ -1,0 +1,26 @@
+Output: 1 eDP-1 7090691a-b08f-4005-a105-894fcca8f1bc
+	enabled
+	connected
+	priority 1
+	Panel
+	replication source:0
+	Modes:  1:2560x1600@240.00*!  2:2560x1600@60.00  3:1600x1200@59.87  4:1600x1200@239.94  5:1280x1024@59.90  6:1280x1024@239.78  7:1024x768@59.92  8:1024x768@239.74  9:1920x1200@59.88  10:1920x1200@239.94  11:1280x800@59.81  12:1280x800@239.70  13:2560x1440@59.96  14:2560x1440@239.88  15:1920x1080@59.96  16:1920x1080@239.88  17:1600x900@59.95  18:1600x900@239.83  19:1368x768@59.88  20:1368x768@239.74  21:1280x720@59.85  22:1280x720@239.96 
+	Custom modes: None
+	Geometry: 0,0 1707x1067
+	Scale: 1.5
+	Rotation: 1
+	Overscan: 0
+	Vrr: Never
+	RgbRange: Automatic
+	HDR: incapable
+	Wide Color Gamut: incapable
+	ICC profile: none
+	Color profile source: sRGB
+	Color power preference: prefer accuracy
+	Brightness control: supported, set to 50% and dimming to 100%
+	Color resolution: automatic (16), range: [6; 12] bits per color
+	Allow EDR: always
+	Sharpness control: unsupported
+	Automatic brightness: unsupported
+	Auto Rotate Policy: incapable
+	Adaptive backlight modulation: unsupported

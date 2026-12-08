@@ -1,0 +1,514 @@
+"""Desktop abstraction tests: mocked subprocess output / D-Bus data, no running desktop needed."""
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from ghelper_linux import desktop, idle, osd, shortcuts
+from ghelper_linux.backend import display
+from ghelper_linux.backend.display import DisplayError
+from ghelper_linux.desktop import base, gnome, portal, wlroots, x11
+from ghelper_linux.desktop.base import Desktop, Notifier, PollingIdleWatcher
+from ghelper_linux.desktop.gnome import GNOME
+from ghelper_linux.desktop.kde import KDE
+from ghelper_linux.desktop.wlroots import Wlroots
+from ghelper_linux.desktop.x11 import X11
+
+DATA = Path(__file__).parent / "data"
+
+
+def data(name):
+    return (DATA / name).read_text()
+
+
+@pytest.fixture(autouse=True)
+def _fresh(monkeypatch):
+    desktop.reset()
+    monkeypatch.delenv("GHELPER_DESKTOP", raising=False)
+    monkeypatch.delenv("GHELPER_SYSFS_ROOT", raising=False)
+    yield
+    desktop.reset()
+
+
+class FakeRun:
+    """Replaces subprocess.run: `table` maps a command-line prefix tuple to stdout (or a (rc, out, err) tuple)."""
+
+    def __init__(self, table):
+        self.table, self.calls = table, []
+
+    def __call__(self, argv, **kw):
+        self.calls.append(list(argv))
+        for prefix, res in self.table.items():
+            if tuple(argv[:len(prefix)]) == prefix:
+                rc, out, err = res if isinstance(res, tuple) else (0, res, "")
+                return subprocess.CompletedProcess(argv, rc, out, err)
+        raise FileNotFoundError(argv[0])
+
+
+def fake(monkeypatch, table):
+    f = FakeRun(table)
+    monkeypatch.setattr(subprocess, "run", f)
+    return f
+
+
+# ---------------------------------------------------------------- detection
+def test_detect():
+    d = desktop.detect
+    nothing = lambda _t: None  # noqa: E731
+    assert d({"XDG_CURRENT_DESKTOP": "KDE", "XDG_SESSION_TYPE": "wayland"}, nothing) == "kde"
+    assert d({"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}, nothing) == "gnome"
+    assert d({"XDG_CURRENT_DESKTOP": "GNOME-Classic:GNOME"}, nothing) == "gnome"
+    assert d({"XDG_CURRENT_DESKTOP": "sway", "WAYLAND_DISPLAY": "wayland-1"}, nothing) == "wlroots"
+    assert d({"HYPRLAND_INSTANCE_SIGNATURE": "abc"}, nothing) == "wlroots"
+    assert d({"XDG_SESSION_TYPE": "wayland"}, lambda t: "/usr/bin/wlr-randr" if t == "wlr-randr" else None) == "wlroots"
+    assert d({"XDG_SESSION_TYPE": "wayland"}, nothing) == "generic"
+    assert d({"XDG_CURRENT_DESKTOP": "XFCE", "DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"}, nothing) == "x11"
+    assert d({}, nothing) == "generic"
+    assert d({"XDG_CURRENT_DESKTOP": "KDE", "GHELPER_DESKTOP": "x11"}, nothing) == "x11"
+    assert d({"GHELPER_DESKTOP": "bogus", "DISPLAY": ":0"}, nothing) == "x11"
+
+
+def test_get_is_cached_and_overridable(monkeypatch):
+    monkeypatch.setenv("GHELPER_DESKTOP", "gnome")
+    a = desktop.get()
+    assert isinstance(a, GNOME) and desktop.get() is a
+    desktop.reset()
+    monkeypatch.setenv("GHELPER_DESKTOP", "generic")
+    assert type(desktop.get()) is Desktop
+
+
+# ---------------------------------------------------------------- panel() from DRM sysfs
+def test_panel_from_fake_sysfs(tmp_path, monkeypatch):
+    drm = tmp_path / "sys/class/drm"
+    for name, status in [("card0-eDP-2", "disconnected"), ("card1-eDP-1", "connected"),
+                         ("card1-HDMI-A-1", "connected"), ("card1-DP-1", "disconnected")]:
+        (drm / name).mkdir(parents=True)
+        (drm / name / "status").write_text(status + "\n")
+    (drm / "card1").mkdir()
+    monkeypatch.setenv("GHELPER_SYSFS_ROOT", str(tmp_path))
+    assert Desktop().panel() == "eDP-1"
+    (drm / "card1-eDP-1/status").write_text("disconnected\n")
+    assert Desktop().panel() is None
+    (drm / "card0-LVDS-1").mkdir()
+    (drm / "card0-LVDS-1/status").write_text("connected\n")
+    assert Desktop().panel() == "LVDS-1"
+
+
+def test_panel_no_sysfs(tmp_path, monkeypatch):
+    monkeypatch.setenv("GHELPER_SYSFS_ROOT", str(tmp_path / "nope"))
+    assert Desktop().panel() is None
+
+
+def test_pick_panel_normalises_names():
+    assert base.pick_panel(["HDMI-1", "eDP1"], "eDP-1") == "eDP1"
+    assert base.pick_panel(["HDMI-1", "eDP-1"], None) == "eDP-1"
+    assert base.pick_panel(["HDMI-1"], "eDP-1") is None
+
+
+# ---------------------------------------------------------------- KDE
+def kde_table(extra=None):
+    t = {("kscreen-doctor", "-j"): data("kscreen-doctor-j.json"), ("kscreen-doctor", "-o"): data("kscreen-doctor-o.txt")}
+    t.update(extra or {})
+    return t
+
+
+def test_kde_refresh(monkeypatch):
+    f = fake(monkeypatch, kde_table({("kscreen-doctor", "output.eDP-1.mode.2560x1600@60"): ""}))
+    d = KDE()
+    assert d.internal() == {"name": "eDP-1", "width": 2560, "height": 1600, "current": 240, "rates": [60, 240]}
+    assert d.refresh_rates() == [60, 240] and d.refresh_rate() == 240
+    d.set_refresh_rate(50)  # nearest available
+    assert f.calls[-1] == ["kscreen-doctor", "output.eDP-1.mode.2560x1600@60"]
+
+
+def test_kde_hdr_incapable_and_capable(monkeypatch):
+    fake(monkeypatch, kde_table())
+    d = KDE()
+    assert not d.hdr_supported() and not d.hdr()
+    with pytest.raises(DisplayError):
+        d.set_hdr(True)
+    state = json.loads(data("kscreen-doctor-j.json"))
+    state["outputs"][0]["hdr"] = False
+    f = fake(monkeypatch, {("kscreen-doctor", "-j"): json.dumps(state), ("kscreen-doctor", "output.eDP-1.hdr.enable"): ""})
+    assert d.hdr_supported() and not d.hdr()
+    d.set_hdr(True)
+    assert f.calls[-1] == ["kscreen-doctor", "output.eDP-1.hdr.enable"]
+    state["outputs"][0]["hdr"] = True
+    fake(monkeypatch, {("kscreen-doctor", "-j"): json.dumps(state)})
+    assert d.hdr()
+
+
+def test_kde_hdr_text_fallback(monkeypatch):
+    text = data("kscreen-doctor-o.txt").replace("HDR: incapable", "HDR: enabled")
+    fake(monkeypatch, {("kscreen-doctor", "-j"): data("kscreen-doctor-j.json"), ("kscreen-doctor", "-o"): text})
+    assert KDE().hdr_supported() and KDE().hdr()
+
+
+def test_kde_visual_modes(monkeypatch):
+    d = KDE()
+    assert d.visual_modes() == ["Vivid", "sRGB", "Eyecare"]
+    fake(monkeypatch, kde_table({("kreadconfig6",): "false\n"}))
+    assert d.visual_mode() == "Vivid"
+    with pytest.raises(DisplayError):
+        d.set_visual_mode("nope")
+
+
+def test_kde_missing_tool_is_display_error(monkeypatch):
+    fake(monkeypatch, {})
+    with pytest.raises(DisplayError):
+        KDE().internal()
+    with pytest.raises(DisplayError):
+        KDE().clamshell()
+
+
+def test_kde_clamshell(monkeypatch):
+    f = fake(monkeypatch, {("kreadconfig6",): "false\n", ("kwriteconfig6",): "", ("qdbus6",): ""})
+    d = KDE()
+    assert d.clamshell() is False
+    d.set_clamshell(True)
+    writes = [c for c in f.calls if c[0] == "kwriteconfig6"]
+    assert len(writes) == 3 and writes[0][-1] == "true"
+
+
+def test_kde_qt_key_matches_old_constants():
+    assert KDE.qt_key("Ctrl+Shift+F12") == 117440571
+    assert KDE.qt_key("Launch (1)") == 16777379
+    assert dict((a, k) for a, _d, k in shortcuts.shortcuts())["mode"] == 117440564
+
+
+# ---------------------------------------------------------------- wlroots
+def test_wlr_randr(monkeypatch):
+    f = fake(monkeypatch, {("wlr-randr", "--json"): data("wlr-randr.json"), ("wlr-randr", "--output"): ""})
+    monkeypatch.delenv("HYPRLAND_INSTANCE_SIGNATURE", raising=False)
+    d = Wlroots()
+    info = d.internal()
+    assert (info["name"], info["current"], info["rates"]) == ("eDP-1", 240, [60, 240])
+    d.set_refresh_rate(60)
+    assert f.calls[-1] == ["wlr-randr", "--output", "eDP-1", "--mode", "2560x1600@60.002Hz"]
+
+
+def test_hyprctl(monkeypatch):
+    monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "x")
+    monkeypatch.setattr(wlroots, "which", lambda t: True)
+    f = fake(monkeypatch, {("hyprctl", "-j"): data("hyprctl-monitors.json"), ("hyprctl", "keyword"): "ok"})
+    d = Wlroots()
+    assert d.refresh_rates() == [60, 240]
+    d.set_refresh_rate(60)
+    assert f.calls[-1] == ["hyprctl", "keyword", "monitor", "eDP-1,2560x1600@60.00,0x0,1.5"]
+    fake(monkeypatch, {("hyprctl", "-j"): data("hyprctl-monitors.json"), ("hyprctl", "keyword"): "invalid"})
+    with pytest.raises(DisplayError):
+        d.set_refresh_rate(60)
+
+
+def test_wlroots_unsupported_bits():
+    d = Wlroots()
+    assert not d.placement_supported() and d.place_windows(True) is False
+    assert not d.clamshell_supported() and not d.hdr_supported() and d.visual_modes() == []
+
+
+# ---------------------------------------------------------------- X11
+def test_xrandr(monkeypatch):
+    f = fake(monkeypatch, {("xrandr", "--query"): data("xrandr.txt"), ("xrandr", "--output"): ""})
+    d = X11()
+    info = d.internal()
+    assert (info["name"], info["width"], info["height"], info["current"], info["rates"]) == \
+        ("eDP-1", 2560, 1600, 240, [60, 240])
+    d.set_refresh_rate(60)
+    assert f.calls[-1] == ["xrandr", "--output", "eDP-1", "--mode", "2560x1600", "--rate", "60.00"]
+
+
+def test_xrandr_no_panel():
+    assert x11.parse_xrandr("Screen 0: minimum 16 x 16\nHDMI-1 connected 1920x1080+0+0\n   1920x1080 60.00*+\n") is None
+
+
+def test_xrandr_missing_binary(monkeypatch):
+    fake(monkeypatch, {})
+    with pytest.raises(DisplayError):
+        X11().refresh_rates()
+
+
+# ---------------------------------------------------------------- GNOME / Mutter
+EDP = ("eDP-1", "BOE", "0x0ca4", "0x00000000")
+HDMI = ("HDMI-1", "DEL", "DELL U2723QE", "ABC")
+
+
+def mutter_state():
+    scales = [1.0, 1.25, 1.5, 2.0]
+    mon_edp = (EDP, [("2560x1600@240.000", 2560, 1600, 240.0, 1.0, scales, {"is-current": True, "is-preferred": True}),
+                     ("2560x1600@60.002", 2560, 1600, 60.002, 1.0, scales, {}),
+                     ("1920x1200@239.944", 1920, 1200, 239.944, 1.0, scales, {})], {"display-name": "Built-in display"})
+    mon_hdmi = (HDMI, [("1920x1080@60.000", 1920, 1080, 60.0, 1.0, [1.0], {"is-current": True})], {})
+    lms = [(0, 0, 1.5, 0, True, [EDP], {}), (1707, 0, 1.0, 0, False, [HDMI], {})]
+    return (7, [mon_edp, mon_hdmi], lms, {"layout-mode": 1, "supports-changing-layout-mode": False})
+
+
+def test_gnome_rates_and_apply(monkeypatch):
+    calls = []
+
+    def fake_call(bus, name, path, iface, method, *args, **kw):
+        calls.append((method, args, kw))
+        return mutter_state() if method == "GetCurrentState" else None
+
+    monkeypatch.setattr(gnome, "dbus_call", fake_call)
+    monkeypatch.setattr(gnome, "session_bus", lambda private=False: object())
+    d = GNOME()
+    assert d.refresh_rates() == [60, 240] and d.refresh_rate() == 240
+    d.set_refresh_rate(60)
+    method, args, kw = calls[-1]
+    assert method == "ApplyMonitorsConfig" and kw["signature"] == gnome.APPLY_SIG
+    serial, how, lms, props = args
+    assert (serial, how) == (7, 2) and props["layout-mode"] == 1
+    assert lms == [(0, 0, 1.5, 0, True, [("eDP-1", "2560x1600@60.002", {})]),
+                   (1707, 0, 1.0, 0, False, [("HDMI-1", "1920x1080@60.000", {})])]
+
+
+def test_gnome_apply_falls_back_to_temporary(monkeypatch):
+    methods = []
+
+    def fake_call(bus, name, path, iface, method, *args, **kw):
+        if method == "GetCurrentState":
+            return mutter_state()
+        methods.append(args[1])
+        if args[1] == 2:
+            raise DisplayError("persistent not allowed")
+
+    monkeypatch.setattr(gnome, "dbus_call", fake_call)
+    monkeypatch.setattr(gnome, "session_bus", lambda private=False: object())
+    GNOME().set_refresh_rate(60)
+    assert methods == [2, 1]
+
+
+def test_gnome_dbus_failure_is_display_error(monkeypatch):
+    class Boom:
+        def get_object(self, *a, **k):
+            raise RuntimeError("DBusException: no such name")
+
+    monkeypatch.setattr(gnome, "session_bus", lambda private=False: Boom())
+    with pytest.raises(DisplayError):
+        GNOME().refresh_rates()
+
+
+def test_gtk_accelerator():
+    assert gnome.gtk_accelerator("Ctrl+Shift+F12") == "<Control><Shift>F12"
+    assert gnome.gtk_accelerator("Launch (1)") == "XF86Launch1"
+    assert gnome.gtk_accelerator("Meta+Alt+g") == "<Super><Alt>g"
+
+
+def test_parse_str_list():
+    assert gnome.parse_str_list("@as []") == []
+    assert gnome.parse_str_list("['/a/', '/b/']\n") == ["/a/", "/b/"]
+    with pytest.raises(DisplayError):
+        gnome.parse_str_list("garbage here")
+
+
+def test_gnome_shortcuts_preserve_existing(monkeypatch):
+    other = gnome.KB_BASE + "custom0/"
+    f = fake(monkeypatch, {("gsettings", "get"): f"['{other}']\n", ("gsettings", "set"): ""})
+    m = {"mode": ("Toggle performance mode", "Ctrl+Shift+F5", ["/bin/g", "--mode", "next"]),
+         "_launch": ("G-Helper Linux", "Ctrl+Shift+F12", ["/bin/g", "--show"])}
+    assert GNOME().register_shortcuts(m) is True
+    sets = [c for c in f.calls if c[1] == "set"]
+    final = sets[-1]
+    assert final[2:4] == [gnome.KB_SCHEMA, "custom-keybindings"]
+    assert other in final[4] and gnome.KB_BASE + "ghelper-linux-mode/" in final[4]
+    assert gnome.KB_BASE + "ghelper-linux-launch/" in final[4]
+    cmds = [c for c in sets if "command" in c]
+    assert cmds[0][-1] == "'/bin/g --mode next'"
+    # idempotent: second run does not rewrite the list
+    existing = [other, gnome.KB_BASE + "ghelper-linux-mode/", gnome.KB_BASE + "ghelper-linux-launch/"]
+    f = fake(monkeypatch, {("gsettings", "get"): str(existing), ("gsettings", "set"): ""})
+    assert GNOME().register_shortcuts(m) is True
+    assert not [c for c in f.calls if c[1] == "set" and c[2] == gnome.KB_SCHEMA]
+
+
+def test_gnome_osd_falls_back_to_notification(monkeypatch):
+    seen = []
+    monkeypatch.setattr(gnome, "session_bus", lambda private=False: (_ for _ in ()).throw(DisplayError("x")))
+    monkeypatch.setattr(Desktop, "osd", lambda self, text, icon=None: seen.append((text, icon)))
+    GNOME().osd("Turbo", "speedometer")
+    assert seen == [("Turbo", "speedometer")]
+
+
+# ---------------------------------------------------------------- idle
+def test_polling_idle_state_machine():
+    ev = []
+    w = PollingIdleWatcher(lambda: None, lambda: ev.append("idle"), lambda: ev.append("resume"))
+    w.seconds = 30
+    for ms in (1000, 29999, 30000, 45000, 100, 200):
+        w.tick(ms)
+    assert ev == ["idle", "resume"]
+    w.seconds = 0
+    w.tick(10 ** 9)
+    assert ev == ["idle", "resume"]
+
+
+def test_idle_shim_uses_desktop(monkeypatch):
+    created = []
+
+    class W:
+        def set_timeout(self, s):
+            created.append(s)
+
+        def stop(self):
+            created.append("stop")
+
+    class D(Desktop):
+        def idle_supported(self):
+            return True
+
+        def idle_watcher(self, a=None, b=None):
+            return W()
+
+    desktop._cached = D()
+    assert idle.available()[0]
+    w = idle.IdleWatcher()
+    w.set_timeout(0)
+    assert created == []
+    w.set_timeout(15)
+    w.stop()
+    assert created == [15, "stop"]
+    desktop._cached = Desktop()
+    monkeypatch.setenv("WAYLAND_DISPLAY", "")
+    assert not idle.available()[0]
+    w2 = idle.IdleWatcher()
+    w2.set_timeout(30)  # unsupported: silently nothing
+    w2.stop()
+
+
+def test_x11_idle_supported_needs_display(monkeypatch):
+    monkeypatch.delenv("DISPLAY", raising=False)
+    assert not X11().idle_supported()
+
+
+# ---------------------------------------------------------------- OSD / notifications
+class FakeBus:
+    def __init__(self):
+        self.calls, self.closed = [], False
+
+    def get_object(self, name, path, introspect=False):
+        bus = self
+
+        class Obj:
+            def get_dbus_method(self, method, iface):
+                def call(*args, **kw):
+                    bus.calls.append((name, method, args, kw))
+                    return 40 + len(bus.calls)
+                return call
+        return Obj()
+
+    def close(self):
+        self.closed = True
+
+
+def test_notifier_replaces_previous():
+    bus = FakeBus()
+    n = Notifier(lambda: bus, expire_ms=1500)
+    n.notify("Silent", "speedometer")
+    n.notify("Turbo")
+    first, second = bus.calls
+    assert first[1] == "Notify" and first[2][1] == 0 and first[2][3] == "G-Helper" and first[2][4] == "Silent"
+    assert second[2][1] == 41                      # replaces_id = id returned by the first toast
+    assert first[2][-1] == 1500                    # short expire timeout
+    assert bus.closed
+
+
+def test_notifier_no_daemon_is_display_error():
+    class NoBus:
+        def get_object(self, *a, **k):
+            raise RuntimeError("org.freedesktop.DBus.Error.ServiceUnknown")
+
+        def close(self):
+            pass
+
+    with pytest.raises(DisplayError):
+        Notifier(lambda: NoBus()).notify("x")
+
+
+def test_osd_shim_never_raises(monkeypatch):
+    class D(Desktop):
+        def osd(self, text, icon_name=None):
+            raise DisplayError("nope")
+
+    desktop._cached = D()
+    osd.show("hi")
+
+
+# ---------------------------------------------------------------- generic / shims
+def test_generic_desktop_reports_unsupported(monkeypatch):
+    monkeypatch.setenv("GHELPER_DESKTOP", "generic")
+    assert display.VISUAL_MODES == [] and display.visual_modes() == []
+    assert display.clamshell() is False and not display.clamshell_supported()
+    assert display.hdr() is False and not display.hdr_supported()
+    for fn in (display.internal, display.refresh_rates, lambda: display.set_rate(60), display.visual_mode,
+               lambda: display.set_hdr(True), lambda: display.set_clamshell(True)):
+        with pytest.raises(DisplayError):
+            fn()
+    assert display.available()[0] is False
+    assert kwin_load_is_noop()
+
+
+def kwin_load_is_noop():
+    from ghelper_linux import kwin
+    kwin.unload()
+    return kwin.load(True) is False
+
+
+def test_display_shim_on_kde(monkeypatch):
+    monkeypatch.setenv("GHELPER_DESKTOP", "kde")
+    fake(monkeypatch, kde_table())
+    assert display.internal()["rates"] == [60, 240]
+    assert display.VISUAL_MODES == ["Vivid", "sRGB", "Eyecare"] and display.EYECARE_K == 4500
+    assert display.available() == (True, "No built-in display found")
+
+
+def test_capabilities_keys():
+    caps = Desktop().capabilities()
+    assert caps["desktop"] == "generic" and caps["refresh"] is False and caps["clamshell"] is False
+
+
+def test_shortcuts_mapping_shape():
+    m = shortcuts.mapping()
+    assert set(m) == {"_launch", "mode", "m4"}
+    for desc, key, argv in m.values():
+        assert desc and key and isinstance(argv, list)
+
+
+def test_shortcuts_register_uses_desktop(monkeypatch):
+    got = {}
+
+    class D(Desktop):
+        def register_shortcuts(self, mapping):
+            got.update(mapping)
+            return True
+
+    desktop._cached = D()
+    assert shortcuts.register() is True and "mode" in got
+
+
+def test_portal_trigger():
+    assert portal.portal_trigger("Ctrl+Shift+F12") == "CTRL+SHIFT+F12"
+    assert portal.portal_trigger("Launch (1)") == "XF86Launch1"
+
+
+def test_portal_unavailable_returns_false(monkeypatch):
+    def boom(self):
+        return False
+    monkeypatch.setattr(portal.PortalShortcuts, "start", boom)
+    assert Desktop().register_shortcuts({"a": ("d", "Ctrl+F1", ["x"])}) is False
+
+
+def test_qt_tools_run_without_offscreen_platform(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("QT_SCALE_FACTOR", "2")
+    envs = []
+
+    def rec(argv, **kw):
+        envs.append(kw.get("env"))
+        return subprocess.CompletedProcess(argv, 0, data("kscreen-doctor-j.json") if "-j" in argv else "false\n", "")
+
+    monkeypatch.setattr(subprocess, "run", rec)
+    d = KDE()
+    d.internal()
+    d.clamshell()
+    assert envs and all(e is not None and "QT_QPA_PLATFORM" not in e and "QT_SCALE_FACTOR" not in e for e in envs)

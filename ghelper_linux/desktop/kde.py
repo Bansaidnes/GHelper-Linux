@@ -1,0 +1,246 @@
+"""KDE Plasma (Wayland or X11): kscreen-doctor, kreadconfig6/kwriteconfig6, qdbus6, KWin scripting, kglobalaccel."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import subprocess
+from pathlib import Path
+
+from ..backend.display import DisplayError
+from .base import Desktop, pick_panel, qt_env, run, session_bus
+
+log = logging.getLogger("ghelper")
+
+COMPONENT, FRIENDLY = "ghelper-linux.desktop", "G-Helper Linux"
+SCRIPT = Path(__file__).resolve().parent.parent / "kwin" / "place.js"
+SCRIPT_NAME = "ghelper-linux-placement"
+
+# Plasma colour management: "sRGB" source = no gamut mapping (panel's full native gamut, vivid);
+# "EDID" = map sRGB content to the panel's real primaries (accurate). Eyecare = accurate + Night Light.
+VISUAL_MODES = ["Vivid", "sRGB", "Eyecare"]
+EYECARE_K = 4500
+
+
+def strip_ansi(s: str) -> str:
+    return re.sub(r"\x1b\[[0-9;]*m", "", s)
+
+
+class KDE(Desktop):
+    name = "kde"
+
+    # ---- kscreen-doctor
+    def _doctor(self, *args) -> str:
+        return strip_ansi(run(["kscreen-doctor", *args]))
+
+    def _outputs(self) -> list[dict]:
+        try:
+            data = json.loads(run(["kscreen-doctor", "-j"]))
+        except ValueError as e:
+            raise DisplayError(f"kscreen-doctor -j: bad JSON: {e}") from e
+        return [o for o in data.get("outputs", []) if isinstance(o, dict)]
+
+    def _panel_output(self) -> dict | None:
+        outs = self._outputs()
+        name = pick_panel([o.get("name", "") for o in outs], self.panel())
+        return next((o for o in outs if o.get("name") == name), None)
+
+    def _panel_info(self) -> dict | None:
+        o = self._panel_output()
+        if not o:
+            return None
+        modes = o.get("modes", [])
+        cur = next((m for m in modes if str(m.get("id")) == str(o.get("currentModeId"))), None)
+        if not cur:
+            return None
+        w, h = cur["size"]["width"], cur["size"]["height"]
+        rates = sorted({round(float(m["refreshRate"])) for m in modes
+                        if m["size"]["width"] == w and m["size"]["height"] == h})
+        return {"name": o["name"], "width": int(w), "height": int(h),
+                "current": round(float(cur["refreshRate"])), "rates": rates}
+
+    def _apply_rate(self, info: dict, hz: int):
+        self._doctor(f"output.{info['name']}.mode.{info['width']}x{info['height']}@{hz}")
+
+    # ---- HDR
+    def _hdr_state(self) -> tuple[bool, bool]:
+        """(supported, enabled): the JSON 'hdr' flag when kscreen-doctor reports it, else the -o text."""
+        o = self._panel_output()
+        if o is None:
+            return False, False
+        if isinstance(o.get("hdr"), bool):
+            return True, o["hdr"]
+        try:
+            text = self._doctor("-o")
+        except DisplayError:
+            return False, False
+        for block in text.split("Output:")[1:]:
+            if block.split()[1:2] == [o["name"]]:
+                m = re.search(r"^\s*HDR:\s*(\w+)", block, re.M)
+                if m:
+                    state = m.group(1).lower()
+                    return state != "incapable", state == "enabled"
+        return False, False
+
+    def hdr_supported(self) -> bool:
+        try:
+            return self._hdr_state()[0]
+        except DisplayError:
+            return False
+
+    def hdr(self) -> bool:
+        return self._hdr_state()[1]
+
+    def set_hdr(self, on: bool):
+        o = self._panel_output()
+        if not o:
+            raise DisplayError("No built-in display found")
+        if not self._hdr_state()[0]:
+            raise DisplayError("This display does not support HDR")
+        self._doctor(f"output.{o['name']}.hdr.{'enable' if on else 'disable'}")
+
+    # ---- visual modes
+    def _kwin(self, group: str, key: str, value: str | None = None) -> str:
+        try:
+            if value is None:
+                r = subprocess.run(["kreadconfig6", "--file", "kwinrc", "--group", group, "--key", key],
+                                   capture_output=True, text=True, env=qt_env())
+                return r.stdout.strip()
+            subprocess.run(["kwriteconfig6", "--file", "kwinrc", "--group", group, "--key", key, value], check=True, env=qt_env())
+        except (OSError, subprocess.CalledProcessError) as e:
+            raise DisplayError(f"kwinrc {group}/{key}: {e}") from e
+        return value
+
+    def _reconfigure(self):
+        try:
+            subprocess.run(["qdbus6", "org.kde.KWin", "/KWin", "reconfigure"], capture_output=True, env=qt_env())
+        except OSError:
+            pass
+
+    def visual_modes(self) -> list[str]:
+        return list(VISUAL_MODES)
+
+    def visual_mode(self) -> str:
+        out = self._doctor("-o")
+        src = next((ln.split(":", 1)[1].strip() for ln in out.splitlines() if "Color profile source" in ln), "sRGB")
+        if self._kwin("NightColor", "Active") == "true" and self._kwin("NightColor", "Mode") == "Constant":
+            return "Eyecare"
+        return "sRGB" if src == "EDID" else "Vivid"
+
+    def set_visual_mode(self, name: str):
+        if name not in VISUAL_MODES:
+            raise DisplayError(f"unknown visual mode {name}")
+        d = self._need()
+        self._doctor(f"output.{d['name']}.colorProfileSource.{'sRGB' if name == 'Vivid' else 'EDID'}")
+        if name == "Eyecare":
+            self._kwin("NightColor", "Active", "true")
+            self._kwin("NightColor", "Mode", "Constant")
+            self._kwin("NightColor", "NightTemperature", str(EYECARE_K))
+        elif self._kwin("NightColor", "Mode") == "Constant":
+            self._kwin("NightColor", "Active", "false")
+        self._reconfigure()
+
+    # ---- OSD
+    def osd(self, text: str, icon_name: str | None = None):
+        try:
+            subprocess.Popen(["qdbus6", "org.kde.plasmashell", "/org/kde/osdService", "org.kde.osdService.showText",
+                              icon_name or "speedometer", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=qt_env())
+        except OSError:
+            super().osd(text, icon_name)
+
+    # ---- global shortcuts (kglobalaccel; the .desktop file's actions run the command)
+    def shortcuts_supported(self) -> bool:
+        return True
+
+    @staticmethod
+    def qt_key(key: str) -> int:
+        from PySide6.QtGui import QKeySequence
+        ks = QKeySequence(key, QKeySequence.SequenceFormat.PortableText)
+        if ks.isEmpty():
+            raise DisplayError(f"bad key {key!r}")
+        return ks[0].toCombined()
+
+    def register_shortcuts(self, mapping: dict) -> bool:
+        try:
+            import dbus
+            ka = dbus.Interface(session_bus().get_object("org.kde.kglobalaccel", "/kglobalaccel"),
+                                "org.kde.KGlobalAccel")
+            for action, (desc, key, _argv) in mapping.items():
+                aid = dbus.Array([COMPONENT, action, FRIENDLY, desc], signature="s")
+                ka.doRegister(aid)
+                ka.setShortcut(aid, dbus.Array([self.qt_key(key)], signature="i"), dbus.UInt32(4))  # 4 = NoAutoloading
+            return True
+        except Exception as e:  # kglobalaccel not running
+            log.info("kglobalaccel registration failed: %s", e)
+            return False
+
+    # ---- window placement (KWin script)
+    def placement_supported(self) -> bool:
+        return True
+
+    @staticmethod
+    def _script(topmost: bool) -> Path:
+        """place.js with the 'Keep app window always on top' flag filled in."""
+        out = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "ghelper-linux-place.js"
+        out.write_text(f"const TOPMOST = {'true' if topmost else 'false'};\n" + SCRIPT.read_text())
+        return out
+
+    def place_windows(self, topmost: bool = False) -> bool:
+        try:
+            import dbus
+            bus = dbus.SessionBus()
+            sc = dbus.Interface(bus.get_object("org.kde.KWin", "/Scripting"), "org.kde.kwin.Scripting")
+            if sc.isScriptLoaded(SCRIPT_NAME):
+                sc.unloadScript(SCRIPT_NAME)
+            sid = int(sc.get_dbus_method("loadScript", "org.kde.kwin.Scripting")(
+                str(self._script(topmost)), SCRIPT_NAME, signature="ss"))
+            if sid < 0:
+                return False
+            for path in (f"/Scripting/Script{sid}", f"/{sid}"):
+                try:
+                    dbus.Interface(bus.get_object("org.kde.KWin", path), "org.kde.kwin.Script").run()
+                    return True
+                except dbus.DBusException:
+                    continue
+            sc.start()
+            return True
+        except Exception as e:  # KWin not reachable
+            log.info("window placement script not loaded: %s", e)
+            return False
+
+    def unplace_windows(self):
+        try:
+            import dbus
+            sc = dbus.Interface(dbus.SessionBus().get_object("org.kde.KWin", "/Scripting"), "org.kde.kwin.Scripting")
+            sc.unloadScript(SCRIPT_NAME)
+        except Exception:
+            pass
+
+    # ---- clamshell (Power Management)
+    def clamshell_supported(self) -> bool:
+        from .base import which
+        return which("kreadconfig6") and which("kwriteconfig6")
+
+    def clamshell(self) -> bool:
+        """Lid close does nothing while an external monitor is connected (KDE Power Management)."""
+        try:
+            r = subprocess.run(["kreadconfig6", "--file", "powerdevilrc", "--group", "AC", "--group",
+                                "SuspendAndShutdown", "--key", "InhibitLidActionWhenExternalMonitorPresent",
+                                "--default", "true"], capture_output=True, text=True, env=qt_env())
+        except OSError as e:
+            raise DisplayError(f"kreadconfig6: {e}") from e
+        return r.stdout.strip() != "false"
+
+    def set_clamshell(self, on: bool):
+        try:
+            for prof in ("AC", "Battery", "LowBattery"):
+                subprocess.run(["kwriteconfig6", "--file", "powerdevilrc", "--group", prof, "--group",
+                                "SuspendAndShutdown", "--key", "InhibitLidActionWhenExternalMonitorPresent",
+                                "true" if on else "false"], check=True, env=qt_env())
+            subprocess.run(["qdbus6", "org.kde.Solid.PowerManagement", "/org/kde/Solid/PowerManagement",
+                            "org.kde.Solid.PowerManagement.reparseConfiguration"], capture_output=True, env=qt_env())
+        except (OSError, subprocess.CalledProcessError) as e:
+            raise DisplayError(f"clamshell: {e}") from e
+
+
