@@ -129,6 +129,8 @@ You can also pass the path of a directory instead of a fixture name. To add a la
 
 The job has a 15 minute limit. Run the same two commands before you open a pull request.
 
+`.github/workflows/appimage.yml` builds the AppImage in an Ubuntu 22.04 container whenever a release is published, renders every window of four fixture models from it, and attaches `GHelper-Linux-x86_64.AppImage` and its `.sha256` to the release. The in-app updater downloads that file, so a release without it can't update AppImage installs. You can also start the workflow by hand from the Actions tab: the AppImage is then a workflow artifact.
+
 ## Contributing
 
 There is no `CONTRIBUTING.md` yet. These points come from the docs README, the Not ported page and the CI job:
@@ -157,3 +159,23 @@ The command prints one warning for every problem it finds: missing front matter,
 ## Packaging
 
 `packaging/aur/PKGBUILD` builds an Arch package from a release tarball. It is not published to the AUR yet. Build it locally with `makepkg -si` from that directory.
+
+### AppImage
+
+`packaging/appimage/build.sh` builds `dist/GHelper-Linux-x86_64.AppImage`. With Docker installed, build it on any distribution:
+
+```bash
+bash packaging/appimage/build.sh --docker
+```
+
+Without `--docker` the script must run on Ubuntu 22.04 (it installs its build tools with `apt`). It:
+
+1. Takes Python 3.13 from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) (pinned version and checksum).
+2. Installs PySide6-Essentials, dbus-python, numpy and python-evdev with pip, then `trim_qt.py` deletes the Qt modules, plugins and libraries the app never loads (Qt Quick, QML, Designer and so on).
+3. Bundles the xcb libraries the Qt X11 plugin needs and that GTK desktops lack (`libxcb-cursor` and others).
+4. Copies the app, `install.sh`, the helper and the packaging files to `usr/share/ghelper-linux`, and builds the idle helper.
+5. Packs it with `appimagetool`, which embeds the static AppImage runtime (no `libfuse2` needed).
+
+Ubuntu 22.04 is the oldest base the PySide6 wheels support, so the AppImage needs glibc 2.35 or newer. Test a build without FUSE, in a container for example, with `APPIMAGE_EXTRACT_AND_RUN=1` and `--simulate PATH --shots DIR`.
+
+Inside the AppImage, `APPIMAGE` points at the AppImage file. `services/appimage.py` uses it to set up the user files (it runs the bundled `install.sh --user` with `GHELPER_PYTHON` set to the bundled Python, so the launcher starts the AppImage), to copy the root files out of the mount for `pkexec install.sh --system`, and to replace the file on update.

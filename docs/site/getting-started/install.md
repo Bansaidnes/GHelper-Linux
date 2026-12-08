@@ -1,9 +1,50 @@
 ---
 title: Install
-description: Requirements, package names per distribution, and what install.sh puts on your system.
+description: Download the AppImage, or install from a git checkout with install.sh. Requirements, package names per distribution, and what gets installed.
 ---
 
-## Requirements
+There are two ways to install G-Helper Linux:
+
+- **The AppImage** (recommended): one file that brings its own Python and Qt. Nothing else to install, and it runs on distributions that don't package PySide6, such as Ubuntu 24.04.
+- **From source**: a git checkout plus `install.sh`, using your distribution's Python packages. Use this if you want to follow `main` or change the code.
+
+Either way, `asusctl` and `supergfxctl` from [asus-linux.org](https://asus-linux.org) are recommended for the full feature set. The app also works without them, through the kernel's own interfaces. See [Backends](hardware/backends.md).
+
+## AppImage
+
+1. Download `GHelper-Linux-x86_64.AppImage` from the [latest release](https://github.com/Bansaidnes/GHelper-Linux/releases/latest).
+2. Move it somewhere it can stay, for example `~/Applications`. The menu entry and autostart point at this file, so don't delete it or move it later. If you do move it, start it once from the new place and it updates them.
+3. Make it executable and start it:
+
+```bash
+mkdir -p ~/Applications
+mv ~/Downloads/GHelper-Linux-x86_64.AppImage ~/Applications/
+chmod +x ~/Applications/GHelper-Linux-x86_64.AppImage
+~/Applications/GHelper-Linux-x86_64.AppImage
+```
+
+You can also double-click it in your file manager, after ticking "Allow executing file as program" in its properties.
+
+On the first start the app:
+
+1. Adds itself to your app menu and to autostart, sets up the charge-limit unit and the desktop shortcuts, and installs the keyboard backlight idle helper. These are the same user files that `install.sh` writes (see [What it installs](#what-it-installs)). The launcher `~/.local/bin/ghelper-linux` runs the AppImage. No password is needed.
+2. Asks once to **finish setting up**. Fan curves, power limits, the battery charge limit, the ASUS keys and other settings that write to the hardware need the root helper, its polkit policy and the udev rules. Answer Yes and enter your password in the polkit dialog. If you answer No, the app still shows everything, but those settings can't be changed. It asks again with the next version, or you can install them from a terminal with `~/Applications/GHelper-Linux-x86_64.AppImage --setup-system`.
+
+If you installed the udev rules for the first time, log out and in so the new device access applies.
+
+### AppImage requirements
+
+- An x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04 and newer, Debian 12 and newer, Fedora 36 and newer, and current Arch, openSUSE Tumbleweed and their derivatives.
+- FUSE, which desktop installs have. Without it, run the AppImage with `--appimage-extract-and-run`.
+- `pkexec` (polkit) and systemd, as for any install.
+
+The AppImage includes PySide6, dbus-python, numpy and python-evdev. It does not include `ryzenadj` (AMD power limits) or MangoHud (Ally FPS limit): install those from your distribution if you need them.
+
+The AppImage has no GLib main loop for Python, so the XDG GlobalShortcuts portal is not used. KDE and GNOME shortcuts work as usual through `kglobalaccel` and `gsettings`.
+
+## Install from source
+
+### Requirements
 
 | | Needed | Notes |
 |---|---|---|
@@ -21,11 +62,11 @@ description: Requirements, package names per distribution, and what install.sh p
 
 Without the optional parts, the features that need them stay hidden or report an error. The app itself still runs.
 
-## Install the dependencies
+### Install the dependencies
 
 `install.sh` does not install packages for you. It checks for the Python modules and prints these hints for your package manager if something is missing.
 
-### Arch and derivatives (pacman)
+#### Arch and derivatives (pacman)
 
 ```bash
 sudo pacman -S pyside6 python-dbus
@@ -33,7 +74,7 @@ sudo pacman -S pyside6 python-dbus
 sudo pacman -S python-numpy python-evdev ryzenadj mangohud
 ```
 
-### Debian and Ubuntu (apt)
+#### Debian and Ubuntu (apt)
 
 ```bash
 sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtnetwork python3-dbus
@@ -43,7 +84,9 @@ sudo apt install python3-numpy python3-evdev mangohud
 
 `ryzenadj` has no package in this list. Build it from [github.com/FlyGoat/RyzenAdj](https://github.com/FlyGoat/RyzenAdj).
 
-### Fedora (dnf)
+These packages exist in Debian 13 and Ubuntu 26.04, where the test suite passes with them. Ubuntu 24.04 and older, and Debian 12, don't package PySide6: use the [AppImage](#appimage) there.
+
+#### Fedora (dnf)
 
 ```bash
 sudo dnf install python3-pyside6 python3-dbus
@@ -53,7 +96,7 @@ sudo dnf install python3-numpy python3-evdev mangohud
 
 Get `ryzenadj` from [github.com/FlyGoat/RyzenAdj](https://github.com/FlyGoat/RyzenAdj).
 
-### openSUSE (zypper)
+#### openSUSE (zypper)
 
 ```bash
 sudo zypper install python3-pyside6 python3-dbus-python
@@ -63,7 +106,7 @@ sudo zypper install python3-numpy python3-evdev MangoHud
 
 Get `ryzenadj` from [github.com/FlyGoat/RyzenAdj](https://github.com/FlyGoat/RyzenAdj).
 
-### Other distributions
+#### Other distributions
 
 Install PySide6 and dbus-python with pip, and numpy, evdev, `ryzenadj` and MangoHud if you want them:
 
@@ -73,7 +116,7 @@ pip install --user PySide6 dbus-python
 
 Install `asusctl` and `supergfxctl` separately for the full feature set. See [Linux distributions and desktops](hardware/linux.md).
 
-## Run install.sh
+### Run install.sh
 
 Clone or download the repository, then run the script from its folder as your normal user:
 
@@ -90,18 +133,18 @@ To update, click the red **Download Update** label in the app when a new release
 > [!NOTE]
 > `install.sh` keeps using the checkout. The launcher it writes points at the folder you ran the script from, so do not move or delete that folder after installing.
 
-### What it installs
+#### What it installs
 
 Files in your home directory:
 
 | File | Purpose |
 |---|---|
-| `~/.local/bin/ghelper-linux` | Launcher. Sets `PYTHONPATH` to the checkout and runs `python3 -m ghelper_linux`. |
+| `~/.local/bin/ghelper-linux` | Launcher. Sets `PYTHONPATH` to the checkout and runs `python3 -m ghelper_linux`. For the AppImage, it runs the AppImage file. |
 | `~/.local/share/applications/ghelper-linux.desktop` | The app menu entry. |
 | `~/.local/share/icons/hicolor/256x256/apps/ghelper-linux.png` | The app icon, rendered from the bundled icon. |
 | `~/.config/autostart/ghelper-linux.desktop` | Starts the app in the tray at login (`ghelper-linux --tray`). |
 | `~/.config/systemd/user/ghelper-linux-charge.service` | User unit, enabled by the script. It runs `ghelper-linux --charge` at login to re-apply your saved charge limit. |
-| `~/.local/lib/ghelper-linux/ghelper-idle` | Keyboard backlight idle helper. Built only if `make`, `gcc` and the Wayland headers are present. |
+| `~/.local/lib/ghelper-linux/ghelper-idle` | Keyboard backlight idle helper. Built only if `make`, `gcc` and the Wayland client headers are present. The AppImage brings it prebuilt. |
 
 On KDE (when `kwriteconfig6` exists) the script also registers global shortcuts. See [First launch](getting-started/first-launch.md#default-shortcuts).
 
@@ -117,7 +160,7 @@ Files outside your home directory, installed with `sudo`:
 
 The script then reloads systemd and udev. If you installed the udev rules for the first time, log out and in so the new device access applies.
 
-### Partial runs
+#### Partial runs
 
 | Command | What it does |
 |---|---|
@@ -126,19 +169,25 @@ The script then reloads systemd and udev. If you installed the udev rules for th
 
 ## Updating
 
-When a newer release is on GitHub, the version label at the bottom of the main window turns red and reads **Download Update**. Click it (or answer Yes when the app asks) and the app:
+When a newer release is on GitHub, the version label at the bottom of the main window turns red and reads **Download Update**. Click it, or answer Yes when the app asks.
+
+**AppImage:** the app downloads the new AppImage from the release, checks its size and SHA-256 checksum against GitHub's release data, replaces the old file with it, and restarts. If the new version brings a newer root helper or udev rules, it asks for your password once to install them. The folder that holds the AppImage must be writable by you.
+
+**Git checkout:** the app:
 
 1. Fetches the release from GitHub with `git` and fast-forwards your checkout to its tag. It never merges, rebases or throws away anything.
 2. Runs `install.sh --user` to refresh the launcher, menu entry and idle helper.
 3. Runs `install.sh --system` through `pkexec` only if the release changed the root helper, the polkit policy, the udev rules or the GPU unit. You see the polkit password dialog then, and not otherwise.
 4. Restarts itself.
 
-The app refuses to update, and offers the releases page instead, when:
+A git install refuses to update, and offers the releases page instead, when:
 
 - the checkout has changes that are not committed, or
 - the checkout has commits that are not in the release (for example your own branch). Update it with `git` yourself.
 
 If you installed the Arch package, update it with your package manager instead. The app tells you so.
+
+The AppImage and git installs also check the system files at each start. When the helper, polkit policy, udev rules or GPU unit are missing or older than the app's own copies (for example after a manual `git pull` without `install.sh`), the app offers to install them, once per version.
 
 ## Arch package
 

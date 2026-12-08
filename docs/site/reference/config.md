@@ -133,6 +133,8 @@ See [Keys and Extra](features/keys-and-extra.md).
 | `disable_osd` | Turn off both on-screen displays. |
 | `skip_updates` | Turn off the check for new app releases. |
 | `update_checked`, `update_latest`, `update_url`, `skip_version` | Cache of the release check. You do not need to edit these. |
+| `appimage_setup` | The AppImage version that last set up your user files (menu entry, autostart, launcher). Delete it to have the AppImage set them up again at its next start. |
+| `setup_declined` | The version for which you answered No to installing the system files. The app asks again with the next version. Delete it to be asked again now. |
 
 ### Overlay
 

@@ -5,7 +5,16 @@ description: Package names per distribution, and what each desktop environment s
 
 ## Distributions
 
-G-Helper Linux is plain Python and does not depend on one distribution. What differs is the package names and how you get `asusctl` and `supergfxctl`.
+G-Helper Linux is plain Python and does not depend on one distribution. The [AppImage](getting-started/install.md#appimage) brings its own Python and Qt and runs on any x86_64 distribution with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch, openSUSE Tumbleweed). For an install from source, what differs is the package names and how you get `asusctl` and `supergfxctl`.
+
+### Debian and Ubuntu
+
+- **Ubuntu 22.04 and 24.04, Debian 12:** these don't package PySide6. Use the AppImage.
+- **Debian 13 and Ubuntu 26.04:** the packages below exist, and the test suite passes with them. The AppImage works too.
+- `asusctl` and `supergfxctl` are not in the Debian or Ubuntu archives; you can build them from source (see [asus-linux.org](https://asus-linux.org)). Without them the app uses the kernel's interfaces directly (performance modes, fan curves, power limits, charge limit, keyboard lighting, GPU MUX on kernels with asus-armoury). See [Backends](hardware/backends.md).
+- Debian and Ubuntu have not been tried on ASUS hardware yet: only the Arch-based CachyOS install on a GU605CW has. Reports are welcome on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/issues).
+
+### Package names
 
 | Distribution | Required packages | Optional packages |
 |---|---|---|
@@ -37,7 +46,7 @@ The app picks a desktop backend from `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE` a
 | Keyboard backlight idle timeout | Wayland idle helper | Mutter idle monitor | Wayland idle helper | XScreenSaver (`libXss`) |
 | Clamshell toggle | Yes | No | No | No |
 
-The Wayland idle helper is built by `install.sh` when `make`, `gcc` and the Wayland headers are present.
+The Wayland idle helper is built by `install.sh` when `make`, `gcc` and the Wayland client headers are present. The AppImage brings it prebuilt.
 
 When a desktop cannot do something, the matching control hides or reports an error. Nothing else is affected. Any other desktop falls back to the generic backend, which only shows messages as desktop notifications.
 

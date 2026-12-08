@@ -110,11 +110,24 @@ ghelper-linux --action mode
 ghelper-linux --key m4
 ```
 
+## AppImage setup
+
+These run the AppImage's own `install.sh` in your terminal, and `sudo` asks for your password. From a git checkout, run `bash install.sh --system` or `bash install.sh --uninstall` instead; the options then exit with code 2 and say so.
+
+| Option | Effect |
+| --- | --- |
+| `--setup-system` | Installs the root helper, polkit policy, udev rules and GPU unit. The same as answering Yes to "Finish setting up" in the app. |
+| `--uninstall` | Removes everything the AppImage installed, like `install.sh --uninstall`. Delete the AppImage file yourself afterwards. See [Uninstall](getting-started/uninstall.md). |
+
+```bash
+~/Applications/GHelper-Linux-x86_64.AppImage --setup-system
+```
+
 ## Testing options
 
 | Option | Effect |
 | --- | --- |
-| `--simulate FIXTURE` | Shows the UI for another laptop model, from `tests/fixtures/sysfs/FIXTURE`. Nothing is written to the machine. |
+| `--simulate FIXTURE` | Shows the UI for another laptop model, from `tests/fixtures/sysfs/FIXTURE`, or from a folder path. Nothing is written to the machine. The AppImage has no fixtures: give it the path of a `tests/fixtures/sysfs/...` folder from a checkout. |
 | `--shots DIR` | With `--simulate`, saves a PNG of every window to `DIR` and exits. |
 | `-v`, `--verbose` | Prints informational messages to the terminal. |
 
@@ -131,7 +144,7 @@ ghelper-linux --simulate ally_rc71l --shots /tmp/shots
 | --- | --- |
 | 0 | The command worked, or it was sent to the running app. |
 | 1 | An operation failed. For `--open` and `--action`: the app is not running. For `--simulate`: at least one window failed to build. |
-| 2 | `--mode` was given an unknown mode, or the arguments could not be parsed. |
+| 2 | `--mode` was given an unknown mode, the arguments could not be parsed, or `--setup-system` / `--uninstall` was used outside the AppImage. |
 
 When an operation fails and the command ran it directly, it prints `ghelper-linux: <reason>` on standard error. When the running app handles the command, it does not report errors back to the shell. The exit code is 0 as soon as the message is delivered, and a failure shows as a tray notification and a log line in the app.
 

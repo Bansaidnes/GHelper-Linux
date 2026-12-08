@@ -46,10 +46,23 @@ small polkit-gated helper with a path allowlist.
 
 ## Install
 
+**AppImage (recommended):** download `GHelper-Linux-x86_64.AppImage` from the
+[latest release](https://github.com/Bansaidnes/GHelper-Linux/releases/latest), make it executable and run it.
+It brings its own Python and Qt, so it needs nothing installed, and runs on any x86_64 distribution with glibc
+2.35+ (Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch...). On the first start it adds itself to the app menu and
+autostart, and asks once for your password to install the root helper and udev rules. It updates itself from
+the footer's **Download Update** label. See [Install](https://bansaidn.es/ghelper-linux/docs/getting-started/install).
+
+    chmod +x GHelper-Linux-x86_64.AppImage && ./GHelper-Linux-x86_64.AppImage
+    ./GHelper-Linux-x86_64.AppImage --uninstall
+
+**From source:**
+
     bash install.sh              # asks for sudo once: helper, polkit policy, udev rules, units
     bash install.sh --uninstall
 
-Needs Python 3 with PySide6 and dbus-python. Recommended: `asusctl` (asusd) and `supergfxctl` from
+Needs Python 3 with PySide6 and dbus-python (Debian 13 and Ubuntu 26.04 package them; Ubuntu 24.04 does not, so
+use the AppImage there). Recommended: `asusctl` (asusd) and `supergfxctl` from
 [asus-linux.org](https://asus-linux.org). Optional: numpy, python-evdev, ryzenadj (AMD), MangoHud (Ally FPS
 limit), gcc + wayland headers for the keyboard-backlight idle helper. `install.sh` prints the package
 names for pacman, apt, dnf and zypper. An Arch `PKGBUILD` is in [packaging/aur](packaging/aur).

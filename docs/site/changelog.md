@@ -5,6 +5,23 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Added
+
+- An AppImage, `GHelper-Linux-x86_64.AppImage`, attached to each release. It brings its own Python, Qt, dbus-python, numpy and python-evdev, so nothing needs to be installed, and it runs on any x86_64 distribution with glibc 2.35 or newer, including Ubuntu 22.04 and 24.04, which don't package PySide6. On its first start it sets up the menu entry, autostart, launcher and shortcuts, and asks once to install the root helper, polkit policy and udev rules. It updates itself: **Download Update** downloads the new AppImage, checks its checksum and replaces the old file. See [Install](getting-started/install.md#appimage).
+- `--setup-system` and `--uninstall` for the AppImage.
+- The app checks the system files at start. When the root helper, polkit policy, udev rules or GPU unit are missing or older than its own copies (for example after a `git pull` without `install.sh --system`), it offers to install them, once per version.
+
+### Fixed
+
+- The keyboard backlight idle helper now builds on distributions whose wayland-protocols lacks `ext-idle-notify` (Ubuntu 22.04, Debian 12): the protocol file is now part of the repository.
+- `install.sh --uninstall` also stops an AppImage copy of the app.
+
+### Documentation
+
+- Debian and Ubuntu: which releases package PySide6 (Debian 13, Ubuntu 26.04) and which need the AppImage. The test suite passes on Debian 13 and Ubuntu 26.04 with their own packages.
+
 ## 0.2.2 (2026-12-08)
 
 To get this release from 0.2.1 or earlier, update once by hand with `git pull && bash install.sh`. Those versions only open the releases page. From 0.2.2 on, the app updates itself.

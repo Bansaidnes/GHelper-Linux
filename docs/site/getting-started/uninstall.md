@@ -5,19 +5,26 @@ description: Remove G-Helper Linux and its system files, and delete your setting
 
 ## Run the uninstaller
 
-From the folder you installed from:
+For the AppImage, run it with `--uninstall`, then delete the AppImage file:
+
+```bash
+~/Applications/GHelper-Linux-x86_64.AppImage --uninstall
+rm ~/Applications/GHelper-Linux-x86_64.AppImage
+```
+
+For a git install, run the script from the folder you installed from:
 
 ```bash
 bash install.sh --uninstall
 ```
 
-The script asks for `sudo` to remove the system files.
+Both ask for `sudo` to remove the system files.
 
 ### What it removes
 
 | Removed | Path |
 |---|---|
-| Running app | Stops any `python3 -m ghelper_linux` process. |
+| Running app | Stops the running app (git or AppImage). |
 | Private libraries | `~/.local/lib/ghelper-linux` (includes the idle helper). |
 | Launcher | `~/.local/bin/ghelper-linux` |
 | Menu entry | `~/.local/share/applications/ghelper-linux.desktop` |
@@ -36,7 +43,7 @@ It then reloads systemd and udev.
 ### What it keeps
 
 - Your settings in the config folder. See below.
-- The checkout folder you ran the script from. Delete it yourself if you no longer need it.
+- The checkout folder you ran the script from, or the AppImage file. Delete it yourself if you no longer need it.
 - Dependencies such as PySide6, `asusctl` or `supergfxctl`.
 
 ## Delete your settings

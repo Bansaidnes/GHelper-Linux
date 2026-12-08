@@ -322,7 +322,7 @@ Upstream: `app/Display/*` (ScreenControl, VisualControl, ScreenCCD, ColorProfile
 - **CPU package power in the overlay** (Helpers/OSDBase.cs) - RAPL energy counters are root-only; not shown.
 - **Overlay exclude list** (Helpers/OSDBase.cs) - depends on foreground-process lookup.
 - **Upstream cpu/gpu/uv/services/colors/autoupdate CLI args** (Program.cs) - `--open` and `--tab` cover the windows; services and colors are Windows-only.
-- **Auto-download and self-update** (Updates/AutoUpdateControl.cs) - *partial*. Upstream downloads a zip and swaps the exe with PowerShell. A git checkout installed with install.sh updates itself instead (fast-forward to the release tag, `install.sh --user`, `pkexec install.sh --system` when root files changed, restart). Distribution packages are left to the package manager.
+- **Auto-download and self-update** (Updates/AutoUpdateControl.cs) - *partial*. Upstream downloads a zip and swaps the exe with PowerShell. The AppImage does the same: it downloads the release's AppImage, checks it against the release's SHA-256, renames it over itself and restarts. A git checkout installed with install.sh updates itself instead (fast-forward to the release tag, `install.sh --user`, `pkexec install.sh --system` when root files changed, restart). Distribution packages are left to the package manager.
 - **Donate button, Armoury/Smart Display handling** (Settings.cs) - Windows-only.
 - **SetAsusChargeLimit registry and ASUS service** (Battery/BatteryControl.cs) - Windows registry; asusd or sysfs is used instead.
 - **powercfg battery HTML report** (Battery/*.cs) - replaced by an in-app dialog.
