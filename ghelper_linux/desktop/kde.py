@@ -17,11 +17,6 @@ COMPONENT, FRIENDLY = "ghelper-linux.desktop", "G-Helper Linux"
 SCRIPT = Path(__file__).resolve().parent.parent / "kwin" / "place.js"
 SCRIPT_NAME = "ghelper-linux-placement"
 
-# Plasma colour management: "sRGB" source = no gamut mapping (panel's full native gamut, vivid);
-# "EDID" = map sRGB content to the panel's real primaries (accurate). Eyecare = accurate + Night Light.
-VISUAL_MODES = ["Vivid", "sRGB", "Eyecare"]
-EYECARE_K = 4500
-
 
 def strip_ansi(s: str) -> str:
     return re.sub(r"\x1b\[[0-9;]*m", "", s)
@@ -100,14 +95,58 @@ class KDE(Desktop):
             raise DisplayError("This display does not support HDR")
         self._doctor(f"output.{o['name']}.hdr.{'enable' if on else 'disable'}")
 
-    # ---- visual modes
+    # ---- colour: ICC profile (Plasma 6.4+: kscreen-doctor output.X.iccprofile) and Night Light
+    def icc_supported(self) -> bool:
+        if not hasattr(self, "_icc_ok"):
+            try:
+                self._icc_ok = "iccprofile" in run(["kscreen-doctor", "--help"], check=False)
+            except DisplayError:
+                self._icc_ok = False
+        return self._icc_ok
+
+    def _output_block(self) -> str:
+        o = self._panel_output()
+        if not o:
+            raise DisplayError("No built-in display found")
+        for block in self._doctor("-o").split("Output:")[1:]:
+            if block.split()[1:2] == [o["name"]]:
+                return block
+        raise DisplayError("No built-in display found")
+
+    def icc_get(self) -> dict:
+        try:
+            block = self._output_block()
+        except DisplayError:
+            return {}
+        src = re.search(r"Color profile source:\s*(\w+)", block)
+        path = re.search(r"^\s*ICC profile:\s*(.+?)\s*$", block, re.M)
+        p = path.group(1) if path else ""
+        return {"source": src.group(1) if src else "sRGB", "path": "" if p.lower() == "none" else p}
+
+    def icc_set(self, path: str | None, restore: dict | None = None):
+        """One kscreen-doctor call sets path and source together. File names carry the parameters, so a
+        changed profile always has a new path (KWin does not necessarily re-read a rewritten file)."""
+        d = self._need()
+        n = d["name"]
+        if path:
+            args = [f"output.{n}.iccprofile.{path}", f"output.{n}.colorProfileSource.ICC"]
+        else:
+            r = restore or {}
+            src = r.get("source") if r.get("source") in ("sRGB", "EDID", "ICC") else "sRGB"
+            if src == "ICC" and not r.get("path"):
+                src = "sRGB"
+            args = ([f"output.{n}.iccprofile.{r['path']}"] if src == "ICC" else []) + \
+                   [f"output.{n}.colorProfileSource.{src}"]
+        self._doctor(*args)
+
     def _kwin(self, group: str, key: str, value: str | None = None) -> str:
         try:
             if value is None:
                 r = subprocess.run(["kreadconfig6", "--file", "kwinrc", "--group", group, "--key", key],
                                    capture_output=True, text=True, env=qt_env())
                 return r.stdout.strip()
-            subprocess.run(["kwriteconfig6", "--file", "kwinrc", "--group", group, "--key", key, value], check=True, env=qt_env())
+            subprocess.run(["kwriteconfig6", "--file", "kwinrc", "--group", group, "--key", key, value], check=True,
+                           env=qt_env())
         except (OSError, subprocess.CalledProcessError) as e:
             raise DisplayError(f"kwinrc {group}/{key}: {e}") from e
         return value
@@ -118,28 +157,29 @@ class KDE(Desktop):
         except OSError:
             pass
 
-    def visual_modes(self) -> list[str]:
-        return list(VISUAL_MODES)
+    def night_light_supported(self) -> bool:
+        from .base import which
+        return which("kreadconfig6") and which("kwriteconfig6")
 
-    def visual_mode(self) -> str:
-        out = self._doctor("-o")
-        src = next((ln.split(":", 1)[1].strip() for ln in out.splitlines() if "Color profile source" in ln), "sRGB")
-        if self._kwin("NightColor", "Active") == "true" and self._kwin("NightColor", "Mode") == "Constant":
-            return "Eyecare"
-        return "sRGB" if src == "EDID" else "Vivid"
-
-    def set_visual_mode(self, name: str):
-        if name not in VISUAL_MODES:
-            raise DisplayError(f"unknown visual mode {name}")
-        d = self._need()
-        self._doctor(f"output.{d['name']}.colorProfileSource.{'sRGB' if name == 'Vivid' else 'EDID'}")
-        if name == "Eyecare":
-            self._kwin("NightColor", "Active", "true")
+    def set_night_light(self, kelvin: int | None, restore: dict | None = None) -> dict | None:
+        """Plasma Night Light in constant mode at `kelvin`; returns what was there before. Passing None puts
+        `restore` back (or just switches it off if it is still our constant setting)."""
+        keys = (("Active", "false"), ("Mode", "Constant"), ("NightTemperature", "4500"))
+        if kelvin:
+            prev = {k: self._kwin("NightColor", k) or dflt for k, dflt in keys}
             self._kwin("NightColor", "Mode", "Constant")
-            self._kwin("NightColor", "NightTemperature", str(EYECARE_K))
-        elif self._kwin("NightColor", "Mode") == "Constant":
+            self._kwin("NightColor", "NightTemperature", str(int(kelvin)))
+            self._kwin("NightColor", "Active", "true")
+            self._reconfigure()
+            return prev
+        if restore:
+            for k, _d in keys:
+                if k in restore:
+                    self._kwin("NightColor", k, str(restore[k]))
+        else:
             self._kwin("NightColor", "Active", "false")
         self._reconfigure()
+        return None
 
     # ---- OSD
     def osd(self, text: str, icon_name: str | None = None):

@@ -1,0 +1,3 @@
+#!/bin/sh
+[ -n "$GHELPER_STUB_LOG" ] && echo "$(basename "$0") $*" >> "$GHELPER_STUB_LOG"
+exit 0

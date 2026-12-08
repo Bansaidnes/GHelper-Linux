@@ -90,8 +90,22 @@ class GNOME(Desktop):
         rates = sorted({round(float(m[3])) for m in mon[1] if int(m[1]) == w and int(m[2]) == h})
         return {"name": name, "width": w, "height": h, "current": round(float(cur[3])), "rates": rates}
 
-    def _build_config(self, state, name: str, mode_id: str) -> list:
-        """ApplyMonitorsConfig logical-monitor list: the current layout with `name` switched to mode_id."""
+    @staticmethod
+    def _monitor_props(mon) -> dict:
+        """Settings ApplyMonitorsConfig takes per monitor, carried over from the current state so that changing
+        the refresh rate does not reset underscanning or the colour mode (HDR)."""
+        import dbus
+        props = {str(k): v for k, v in mon[2].items()}
+        out = {}
+        if props.get("is-underscanning") is not None:
+            out["underscanning"] = dbus.Boolean(bool(props["is-underscanning"]))
+        if props.get("color-mode") is not None:
+            out["color-mode"] = dbus.UInt32(int(props["color-mode"]))
+        return out
+
+    def _build_config(self, state, name: str, mode_id: str, color_mode: int | None = None) -> list:
+        """ApplyMonitorsConfig logical-monitor list: the current layout with `name` switched to mode_id
+        (and, optionally, to a colour mode: 0 default, 1 BT.2100 / HDR)."""
         _serial, monitors, lms, _props = state
         by_name = {m[0][0]: m for m in monitors}
         out = []
@@ -107,7 +121,11 @@ class GNOME(Desktop):
                     if not cur:
                         continue
                     mid = cur[0]
-                cfg.append((conn, mid, {}))
+                props = self._monitor_props(by_name[conn]) if conn in by_name else {}
+                if conn == name and color_mode is not None:
+                    import dbus
+                    props["color-mode"] = dbus.UInt32(color_mode)
+                cfg.append((conn, mid, props))
             if cfg:
                 out.append((int(x), int(y), float(scale), int(transform), bool(primary), cfg))
         return out
@@ -124,7 +142,10 @@ class GNOME(Desktop):
         cur = self._current_mode(mon)
         # several modes can round to the same rate (VRR variants): keep the current one if it qualifies
         mode = cur if (cur is not None and cur in cands) else min(cands, key=lambda m: abs(float(m[3]) - hz))
-        lms = self._build_config(state, info["name"], str(mode[0]))
+        self._apply_config(state, info["name"], str(mode[0]))
+
+    def _apply_config(self, state, name: str, mode_id: str, color_mode: int | None = None):
+        lms = self._build_config(state, name, mode_id, color_mode)
         props = {}
         layout = state[3].get("layout-mode")
         if layout is not None:
@@ -139,6 +160,76 @@ class GNOME(Desktop):
             except DisplayError as e:
                 err = e
         raise err
+
+    # ---- HDR: Mutter's per-monitor "color-mode" (0 = default, 1 = BT.2100). Needs GNOME 48+.
+    def _panel_monitor(self):
+        state = self._state()
+        by_name = {m[0][0]: m for m in state[1]}
+        name = pick_panel(list(by_name), self.panel())
+        return state, by_name.get(name)
+
+    def hdr_supported(self) -> bool:
+        try:
+            _state, mon = self._panel_monitor()
+        except DisplayError:
+            return False
+        modes = mon[2].get("supported-color-modes") if mon is not None else None
+        return modes is not None and 1 in [int(m) for m in modes]
+
+    def hdr(self) -> bool:
+        try:
+            _state, mon = self._panel_monitor()
+        except DisplayError:
+            return False
+        return mon is not None and int(mon[2].get("color-mode", 0)) == 1
+
+    def set_hdr(self, on: bool):
+        state, mon = self._panel_monitor()
+        if mon is None:
+            raise DisplayError("No built-in display found")
+        if not self.hdr_supported():
+            raise DisplayError("This display does not support HDR")
+        cur = self._current_mode(mon)
+        if not cur:
+            raise DisplayError("No built-in display found")
+        self._apply_config(state, mon[0][0], str(cur[0]), 1 if on else 0)
+
+    # ---- colour: colord profiles and GNOME Night Light
+    def icc_supported(self) -> bool:
+        return self._colord_supported()
+
+    def icc_set(self, path: str | None, restore: dict | None = None):
+        self._colord_set(path)
+
+    def night_light_supported(self) -> bool:
+        return which("gsettings")
+
+    def set_night_light(self, kelvin: int | None, restore: dict | None = None) -> dict | None:
+        """Always-on Night Light at `kelvin` (schedule 00:00-23:59); returns the previous settings."""
+        schema = "org.gnome.settings-daemon.plugins.color"
+        keys = ("night-light-enabled", "night-light-schedule-automatic", "night-light-schedule-from",
+                "night-light-schedule-to", "night-light-temperature")
+
+        def get(k):
+            return run(["gsettings", "get", schema, k]).strip()
+
+        def put(k, v):
+            run(["gsettings", "set", schema, k, str(v)])
+        if kelvin:
+            prev = {k: get(k) for k in keys}
+            put("night-light-schedule-automatic", "false")
+            put("night-light-schedule-from", "0.0")
+            put("night-light-schedule-to", "23.99")
+            put("night-light-temperature", f"uint32 {int(kelvin)}")
+            put("night-light-enabled", "true")
+            return prev
+        if restore:
+            for k in keys:
+                if k in restore:
+                    put(k, restore[k])      # gsettings prints values in GVariant text, which `set` accepts
+        else:
+            put("night-light-enabled", "false")
+        return None
 
     # ---- OSD
     def osd(self, text: str, icon_name: str | None = None):

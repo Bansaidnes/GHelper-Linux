@@ -145,13 +145,53 @@ def test_kde_hdr_text_fallback(monkeypatch):
     assert KDE().hdr_supported() and KDE().hdr()
 
 
+GU605 = str(Path(__file__).parent / "fixtures" / "sysfs" / "gu605cw")
+
+
+def kde_colour(monkeypatch, extra=None):
+    """KDE with kscreen-doctor that knows `iccprofile` (Plasma 6.4+), on the GU605CW fixture's panel + EDID."""
+    monkeypatch.setenv("GHELPER_SYSFS_ROOT", GU605)
+    monkeypatch.setattr("shutil.which", lambda t: "/usr/bin/" + t)
+    return fake(monkeypatch, kde_table({("kscreen-doctor", "--help"): "output.X.iccprofile.<path>",
+                                        ("kreadconfig6",): "false\n", **(extra or {})}))
+
+
 def test_kde_visual_modes(monkeypatch):
+    from ghelper_linux.backend import color_visual
+    color_visual.reset()
+    kde_colour(monkeypatch)
     d = KDE()
-    assert d.visual_modes() == ["Vivid", "sRGB", "Eyecare"]
-    fake(monkeypatch, kde_table({("kreadconfig6",): "false\n"}))
-    assert d.visual_mode() == "Vivid"
+    assert d.visual_modes() == ["Default", "Vivid", "Eyecare", "Disabled"]
+    assert d.visual_mode() == "Default"
     with pytest.raises(DisplayError):
         d.set_visual_mode("nope")
+
+
+def test_kde_icc_set_and_restore(monkeypatch):
+    f = kde_colour(monkeypatch, {("kscreen-doctor",): ""})
+    d = KDE()
+    d.icc_set("/home/u/.local/share/ghelper-linux/icc/a.b.icc")
+    assert f.calls[-1] == ["kscreen-doctor", "output.eDP-1.iccprofile./home/u/.local/share/ghelper-linux/icc/a.b.icc",
+                           "output.eDP-1.colorProfileSource.ICC"]          # one call, dots in the path are fine
+    d.icc_set(None, {"source": "EDID", "path": ""})
+    assert f.calls[-1] == ["kscreen-doctor", "output.eDP-1.colorProfileSource.EDID"]
+    d.icc_set(None, {"source": "ICC", "path": "/x/y.icc"})
+    assert f.calls[-1] == ["kscreen-doctor", "output.eDP-1.iccprofile./x/y.icc", "output.eDP-1.colorProfileSource.ICC"]
+    d.icc_set(None)
+    assert f.calls[-1] == ["kscreen-doctor", "output.eDP-1.colorProfileSource.sRGB"]
+    assert d.icc_get() == {"source": "sRGB", "path": ""}
+
+
+def test_kde_night_light_roundtrip(monkeypatch):
+    f = kde_colour(monkeypatch, {("kwriteconfig6",): "", ("qdbus6",): ""})
+    d = KDE()
+    prev = d.set_night_light(4500)
+    assert set(prev) == {"Active", "Mode", "NightTemperature"}
+    writes = [c for c in f.calls if c[0] == "kwriteconfig6"]
+    assert [w[-1] for w in writes][-3:] == ["Constant", "4500", "true"]
+    f.calls.clear()
+    d.set_night_light(None, {"Active": "false", "Mode": "Automatic", "NightTemperature": "5000"})
+    assert [c[-1] for c in f.calls if c[0] == "kwriteconfig6"] == ["false", "Automatic", "5000"]
 
 
 def test_kde_missing_tool_is_display_error(monkeypatch):
@@ -456,9 +496,9 @@ def kwin_load_is_noop():
 
 def test_display_shim_on_kde(monkeypatch):
     monkeypatch.setenv("GHELPER_DESKTOP", "kde")
-    fake(monkeypatch, kde_table())
+    kde_colour(monkeypatch)
     assert display.internal()["rates"] == [60, 240]
-    assert display.VISUAL_MODES == ["Vivid", "sRGB", "Eyecare"] and display.EYECARE_K == 4500
+    assert display.VISUAL_MODES == ["Default", "Vivid", "Eyecare", "Disabled"] and display.EYECARE_K == 4500
     assert display.available() == (True, "No built-in display found")
 
 
