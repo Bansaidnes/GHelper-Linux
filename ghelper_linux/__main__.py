@@ -20,25 +20,19 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING, format="%(name)s: %(message)s")
 
-    if a.mode or a.gpu or a.refresh or a.kbd:
-        from . import actions, osd
-        from .backend.sensors import Sensors
+    ops = [(k, getattr(a, k)) for k in ("mode", "gpu", "refresh", "kbd") if getattr(a, k)]
+    if ops:
+        import json
+        from PySide6.QtCore import QCoreApplication
+        from .app import send_to_running
+        QCoreApplication(sys.argv)
+        if send_to_running("ops:" + json.dumps(ops)):
+            return 0
+        from . import actions
         from .controller import Controller
-        ctl = Controller()
         try:
-            if a.mode in ("next", "prev"):
-                ctl.cycle_mode(reverse=a.mode == "prev", notify=osd.show)
-            elif a.mode:
-                ctl.set_mode(a.mode, notify=osd.show)
-            if a.gpu:
-                act = ctl.set_gpu_mode(a.gpu, Sensors().read().on_battery)
-                print(f"GPU {a.gpu}: {act}")
-            if a.refresh == "toggle":
-                actions.run(ctl, "screen")
-            elif a.refresh:
-                ctl.set_refresh(a.refresh, Sensors().read().on_battery)
-            if a.kbd:
-                actions.run(ctl, f"kbd_{a.kbd}")
+            for line in actions.run_ops(Controller(), ops):
+                print(line)
         except Exception as e:
             print(f"ghelper-linux: {e}", file=sys.stderr)
             return 1

@@ -54,7 +54,8 @@ class App:
         self.tray = QSystemTrayIcon(theme.icon("standard.ico"))
         self.tray.setToolTip("G-Helper Linux")
         self.tray.activated.connect(self._on_tray)
-        self.tray.setContextMenu(self._menu())
+        self.menu = self._menu()  # keep a reference: Qt doesn't own a tray menu
+        self.tray.setContextMenu(self.menu)
         self.tray.show()
         self._tray_timer = QTimer()
         self._tray_timer.timeout.connect(self.update_tray)
@@ -144,6 +145,11 @@ class App:
         self.tray.setToolTip(f"G-Helper Linux\n{mode.capitalize()} · GPU {gm.capitalize()}")
 
     def set_gpu(self, name):
+        if name == "ultimate" and self.ctl.gpu_mode() != "ultimate":
+            from PySide6.QtWidgets import QMessageBox
+            if QMessageBox.question(None, "G-Helper Linux", "Switching to Ultimate needs a reboot. Continue?") \
+                    != QMessageBox.Yes:
+                return
         def go():
             act = self.ctl.set_gpu_mode(name, Sensors().read().on_battery)
             if act in ("logout", "reboot"):
@@ -180,6 +186,14 @@ class App:
         conn.disconnectFromServer()
         if msg == "show":
             self.show_main()
+        elif msg.startswith("ops:"):
+            import json
+            try:
+                ops = json.loads(msg[4:])
+            except ValueError:
+                return
+            self.run(lambda: actions.run_ops(self.ctl, ops))
+            self.update_tray()
         elif msg in hotkeys.ACTIONS:
             self.do(msg)
 

@@ -19,7 +19,8 @@ behaviour (main window, Fans + Power, Extra, Slash, Updates, tray) with Linux ba
 
 Features with no Linux backend on this laptop stay in the layout, greyed out, with a tooltip
 that says why (FPPT, CPU temp limit, undervolting, Visual Mode, keyboard timeout, Windows-only
-options). The NVML **GPU Power Limit** slider is greyed because NVIDIA's driver refuses
+options). Power limits need a custom fan curve: asusd only accepts them with "PPT group" tuning on,
+which the app switches on (with the current curve points) on the first power-limit change. The NVML **GPU Power Limit** slider
 `nvmlDeviceSetPowerManagementLimit` on laptop GPUs; GPU power is set through asusd's
 GPU Power (TGP) + Dynamic Boost instead.
 

@@ -39,3 +39,27 @@ def run(ctl, action: str):
         osd.show(f"Keyboard: {['Off', 'Low', 'Medium', 'High'][b]}", "input-keyboard")
     else:
         raise ValueError(f"unknown action {action}")
+
+
+def run_ops(ctl, ops: list) -> list[str]:
+    """CLI operations [(kind, value)], run in the tray app when it is running (so its config stays current)."""
+    out = []
+    for kind, val in ops:
+        if kind == "mode":
+            if val in ("next", "prev"):
+                ctl.cycle_mode(reverse=val == "prev", notify=osd.show)
+            else:
+                ctl.set_mode(val, notify=osd.show)
+        elif kind == "gpu":
+            act = ctl.set_gpu_mode(val, _on_battery())
+            osd.show(f"GPU {val.capitalize()}" + (f": {act} to finish" if act in ("logout", "reboot") else ""),
+                     "video-display")
+            out.append(f"GPU {val}: {act}")
+        elif kind == "refresh":
+            if val == "toggle":
+                run(ctl, "screen")
+            else:
+                ctl.set_refresh(val, _on_battery())
+        elif kind == "kbd":
+            run(ctl, f"kbd_{val}")
+    return out

@@ -77,6 +77,13 @@ class Platform:
         i = order.index(current) + (-1 if reverse else 1)
         return order[i % 3]
 
+    def tuning(self) -> bool:
+        """asusd only accepts power-limit writes while 'PPT group' tuning is on for the current profile."""
+        return bool(_get(ROOT, self.IF, "EnablePptGroup"))
+
+    def set_tuning(self, on: bool):
+        _set(ROOT, self.IF, "EnablePptGroup", dbus.Boolean(on))
+
     def charge_limit(self) -> int:
         return int(_get(ROOT, self.IF, "ChargeControlEndThreshold"))
 

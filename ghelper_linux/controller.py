@@ -50,7 +50,7 @@ class Controller:
             for key, val in mc.get("limits", {}).items():
                 if key in keys:
                     try:
-                        self.armoury.set(key, int(val))
+                        self.set_limit(key, int(val))
                     except asusd.AsusdError as e:
                         log.warning("limit %s: %s", key, e)
         if mc.get("auto_apply_gpu") and (mc.get("gpu_core") or mc.get("gpu_memory")):
@@ -58,6 +58,23 @@ class Controller:
                 nvgpu.apply_offsets(mc.get("gpu_core", 0), mc.get("gpu_memory", 0))
             except Exception as e:  # helper missing, GPU off in Eco, ...
                 log.warning("gpu offsets: %s", e)
+
+    def ensure_tuning(self):
+        """asusd refuses power limits unless the current profile has a custom fan curve and
+        'PPT group' tuning on (G-Helper likewise ties power limits to the custom curve)."""
+        if self.platform.tuning():
+            return
+        mode = self.mode()
+        self.fans.set_enabled(mode, True)  # keeps the profile's current points
+        self.platform.set_tuning(True)
+
+    def set_limit(self, key: str, value: int):
+        """Write one asus-armoury limit. Unchanged values are skipped: every GPU write makes
+        asusd restart nvidia-powerd, and too many restarts make systemd give up on it."""
+        self.ensure_tuning()
+        if self.armoury.get(key).value == int(value):
+            return
+        self.armoury.set(key, int(value))
 
     # ------------------------------------------------------------ GPU mode
     def gpu_mode(self) -> str:

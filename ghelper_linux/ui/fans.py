@@ -389,9 +389,12 @@ class FansWindow(QWidget):
         self.ctl.save()
         if self.mode == self.ctl.mode():
             try:
-                self.ctl.armoury.set(key, int(value))
+                self.ctl.set_limit(key, int(value))
             except asusd.AsusdError as e:
                 self._err(f"Setting {key}", e)
+            self.check_curve.blockSignals(True)
+            self.check_curve.setChecked(True)  # asusd turned the custom curve on for tuning
+            self.check_curve.blockSignals(False)
         self.load_gpu_info() if key.startswith("nv_") else None
 
     def toggle_power(self, on):
