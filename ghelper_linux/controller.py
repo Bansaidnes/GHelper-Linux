@@ -333,7 +333,7 @@ class Controller:
         for fan in missing:
             c = cur.get(fan)
             if c is not None and any(c.pwm):
-                mc[f"fan_{fan}"] = list(c.temps) + list(c.percent)
+                mc[f"fan_{fan}"] = power.spread_unused(list(c.temps) + list(c.percent))
             elif c is not None or fan in ("cpu", "gpu"):
                 mc[f"fan_{fan}"] = power.fix_curve(power.default_curve(base, fan), self.fan_clamp())
         if "auto_apply" not in mc:

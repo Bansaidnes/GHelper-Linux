@@ -105,6 +105,20 @@ def valid_curve(curve) -> bool:
     return isinstance(curve, list) and len(curve) == 16 and any(curve) and all(isinstance(v, int) for v in curve)
 
 
+def spread_unused(curve: list[int], top: int = 100) -> list[int]:
+    """asusd fills unused trailing points with 255 °C (e.g. GU605 Silent: ..., 80, 255, 255). Spread them
+    evenly up to 100 °C at the last used point's speed: same fan behaviour, and they fit the chart."""
+    curve = list(curve)
+    used = next((i for i in range(8) if curve[i] > top), 8)
+    if used == 8 or used == 0:
+        return curve
+    last, n = curve[used - 1], 8 - used
+    for k, i in enumerate(range(used, 8), 1):
+        curve[i] = min(top, last + round((top - last) * k / n)) if last < top else top
+        curve[i + 8] = curve[used - 1 + 8]
+    return curve
+
+
 def fix_curve(curve: list[int], clamp: bool = True) -> list[int]:
     """AsusACPI.FixFanCurve: strictly rising temperatures, an extra 30 °C point when the curve starts
     at 40 °C or later, and (Clamp to Grid) each point kept within its 10 °C column."""

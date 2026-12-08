@@ -471,3 +471,10 @@ def test_cycle_debounce_applies_only_the_last_press(ctl):
         if t.name == "ghelper-mode":
             t.join(5)
     assert [e[1] for e in c.log if e[0] == "profile"] == ["silent"]
+
+
+def test_asusd_unused_points_spread_to_100():
+    c = [58, 62, 66, 70, 75, 80, 255, 255, 1, 6, 10, 17, 24, 35, 35, 35]
+    assert power.spread_unused(c) == [58, 62, 66, 70, 75, 80, 90, 100, 1, 6, 10, 17, 24, 35, 35, 35]
+    full = [20, 25, 39, 48, 59, 68, 80, 96] + [10] * 8
+    assert power.spread_unused(full) == full
