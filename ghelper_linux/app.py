@@ -185,56 +185,44 @@ class App:
     # ------------------------------------------------------------ tray
     def rebuild_menu(self):
         """Settings.SetContextMenu: Performance Mode, GPU Mode (where the laptop has them), tray icon options,
-        Overlay, Open, Quit."""
+        Overlay, Open, Quit (rows from tray.menu_spec)."""
         from .ui.sections.gpu import gpu_modes
         m = self.menu
         m.clear()
         cfg = self.ctl.cfg
-
-        def head(text):
-            a = QAction(text, m)
-            a.setEnabled(False)
-            m.addAction(a)
-
-        def item(text, fn, checked=None, enabled=True):
-            a = QAction(text, m)
-            if checked is not None:
-                a.setCheckable(True)
-                a.setChecked(bool(checked))
-            a.setEnabled(enabled)
-            a.triggered.connect(lambda _=False: fn())
-            m.addAction(a)
-            return a
-
+        current = gm = None
         try:
             current = self.ctl.mode()
         except Exception:  # noqa: BLE001
-            current = None
-        head("Performance Mode")
-        for mode in self.ctl.modes():                       # Silent, Balanced, Turbo, then custom modes
-            item(self.ctl.mode_name(mode), lambda mode=mode: self.run(lambda: self.ctl.set_mode(mode, osd.show)),
-                 checked=mode == current)
-        m.addSeparator()
+            pass
         modes = gpu_modes(self.ctl)
         if modes:
             try:
                 gm = self.ctl.gpu_mode()
             except Exception:  # noqa: BLE001
                 gm = None
-            head("GPU Mode")
-            for g in ("eco", "standard", "ultimate", "optimized"):   # Ultimate only with a MUX (isMuxGpu)
-                if g in modes:
-                    item(g.capitalize(), lambda g=g: self.set_gpu(g), checked=g == gm)
-            m.addSeparator()
-        item("B/W tray icon", lambda: self.toggle_cfg("bw_icon"), checked=cfg.get("bw_icon"))
-        item("Tray icon follows performance mode", lambda: self.toggle_cfg("icon_mode"), checked=cfg.get("icon_mode"))
-        m.addSeparator()
-        item("Overlay", self.toggle_overlay, checked=self.overlay.enabled)
-        item("Overlay only in games", self.toggle_overlay_game_only, checked=self.overlay.game_only,
-             enabled=self.overlay.enabled)
-        m.addSeparator()
-        item("Open G-Helper", self.show_main)
-        item("Quit", self.quit)
+        actions_ = {"bw_icon": lambda: self.toggle_cfg("bw_icon"), "icon_mode": lambda: self.toggle_cfg("icon_mode"),
+                    "overlay": self.toggle_overlay, "overlay_game": self.toggle_overlay_game_only,
+                    "open": self.show_main, "quit": self.quit}
+        for key, text, checked, enabled in tray.menu_spec(
+                self.ctl.modes(), {x: self.ctl.mode_name(x) for x in self.ctl.modes()}, current, modes, gm,
+                cfg.get("bw_icon"), cfg.get("icon_mode"), self.overlay.enabled, self.overlay.game_only):
+            if key == "sep":
+                m.addSeparator()
+                continue
+            a = QAction(text, m)
+            a.setEnabled(enabled)
+            if checked is not None:
+                a.setCheckable(True)
+                a.setChecked(checked)
+            if key.startswith("mode:"):
+                mode = key[5:]
+                a.triggered.connect(lambda _=False, mode=mode: self.run(lambda: self.ctl.set_mode(mode, osd.show)))
+            elif key.startswith("gpu:"):
+                a.triggered.connect(lambda _=False, g=key[4:]: self.set_gpu(g))
+            elif key in actions_:
+                a.triggered.connect(lambda _=False, fn=actions_[key]: fn())
+            m.addAction(a)
 
     def toggle_cfg(self, key: str):
         self.ctl.cfg[key] = 0 if self.ctl.cfg.get(key) else 1

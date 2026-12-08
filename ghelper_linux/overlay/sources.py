@@ -6,6 +6,7 @@ FPS needs a frame-timing source (ETW on Windows); on Linux the MangoHud overlay 
 from __future__ import annotations
 
 import ctypes
+import os
 import time
 from dataclasses import dataclass
 
@@ -105,7 +106,7 @@ class Source:
     def _gpu_extra(self, r: Readings):
         """Clock and VRAM of the dGPU, without waking a suspended one."""
         g = pci.dgpu()
-        if g is None or not g.active:
+        if g is None or not g.active or os.environ.get("GHELPER_SYSFS_ROOT"):    # never open NVML for a fixture
             return
         if g.is_nvidia:
             try:
@@ -156,7 +157,6 @@ def game_running(proc: str | None = None) -> bool:
     """Stand-in for upstream's foreground-process check, which Wayland does not allow: a Steam/Proton game
     (steam's 'reaper' wrapper), Wine or gamescope process of this user is running."""
     root = proc or sysfs.p("/proc")
-    import os
     me = os.getuid()
     try:
         pids = [x for x in os.listdir(root) if x.isdigit()]

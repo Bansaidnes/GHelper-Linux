@@ -38,3 +38,22 @@ def tooltip(mode_name: str, gpu_mode: str | None, snap=None, fan_text=None) -> s
                 rate = f", Discharging: {round(-w, 1)}W"
             lines.append(f"Battery: {snap.battery_pct}%{rate}")
     return "\n".join(lines)
+
+
+def menu_spec(modes, mode_names, current_mode, gpu_modes, current_gpu, bw_icon, icon_mode, overlay, overlay_game_only):
+    """Settings.SetContextMenu as data: (id, text, checked, enabled) rows; id 'sep' is a separator, 'head:*' a disabled
+    title. GPU rows only for modes the laptop has (Ultimate only with a MUX: see ui/sections/gpu.gpu_modes)."""
+    rows = [("head:perf", "Performance Mode", None, False)]
+    rows += [(f"mode:{m}", mode_names[m], m == current_mode, True) for m in modes]
+    rows.append(("sep", "", None, True))
+    if gpu_modes:
+        rows.append(("head:gpu", "GPU Mode", None, False))
+        rows += [(f"gpu:{g}", g.capitalize(), g == current_gpu, True) for g in ("eco", "standard", "ultimate", "optimized")
+                 if g in gpu_modes]
+        rows.append(("sep", "", None, True))
+    rows += [("bw_icon", "B/W tray icon", bool(bw_icon), True),
+             ("icon_mode", "Tray icon follows performance mode", bool(icon_mode), True), ("sep", "", None, True),
+             ("overlay", "Overlay", bool(overlay), True),
+             ("overlay_game", "Overlay only in games", bool(overlay_game_only), bool(overlay)), ("sep", "", None, True),
+             ("open", "Open G-Helper", None, True), ("quit", "Quit", None, True)]
+    return rows
