@@ -240,7 +240,7 @@ def _on(cfg: dict, key: str) -> bool:
 
 def _on_battery(cfg: dict, key: str) -> bool:
     """AppConfig.IsOnBattery: '<key>_bat' falling back to '<key>' (missing counts as 0 there)."""
-    v = cfg.get(key + "_bat", cfg.get(key, 0))
+    v = cfg.get(key + "_bat", cfg.get(key, -1))    # AppConfig.Get default is -1 (counts as on)
     return v not in (0, False, "0", "false", None)
 
 

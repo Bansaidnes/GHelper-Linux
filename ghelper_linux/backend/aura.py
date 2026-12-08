@@ -35,6 +35,15 @@ DT_2021, DT_PRE2021, DT_TUF, DT_ALLY = 0, 1, 2, 4
 SPEED_FROM_ASUSD = {"Low": P.SLOW, "Med": P.NORMAL, "High": P.FAST}
 
 
+def ambient_capture_available() -> bool:
+    """Ambient mode grabs the screen; only X11 allows that without a portal prompt
+    (see docs/not-ported/lighting.md)."""
+    import os
+    return os.environ.get("XDG_SESSION_TYPE", "") == "x11" or (
+        bool(os.environ.get("DISPLAY")) and not os.environ.get("WAYLAND_DISPLAY")
+        and os.environ.get("QT_QPA_PLATFORM", "") != "offscreen")
+
+
 def _cfg_color(cfg: dict, key: str, default: P.Color) -> P.Color:
     return P.int_color(cfg[key], default) if key in cfg else default
 
@@ -517,6 +526,8 @@ class Lighting:
             m = {k: v for k, v in m.items() if k in P.SOFTWARE_MODES or k in hw}
         if not self.software_capable():
             m = {k: v for k, v in m.items() if k in P.HARDWARE_MODES}
+        if not ambient_capture_available():
+            m.pop(P.AMBIENT, None)
         return m
 
     def software_capable(self) -> bool:

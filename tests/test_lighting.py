@@ -345,11 +345,14 @@ class FixtureCase(unittest.TestCase):
         sysfs.ROOT = self.root
         os.environ["GHELPER_OFFLINE"] = "1"
         hid.FAKE_LOG.clear()
+        self._amb = A.ambient_capture_available
+        A.ambient_capture_available = lambda: False
         self.ctl = FakeCtl(self.root)
         self.lt = A.Lighting(self.ctl)
 
     def tearDown(self):
         sysfs.ROOT = self._old
+        A.ambient_capture_available = self._amb
         shutil.rmtree(self.tmp)
 
     def led(self, attr):
@@ -363,7 +366,7 @@ class TestTuf(FixtureCase):
     def test_backend(self):
         self.assertEqual(self.lt.kind, "sysfs")
         self.assertTrue(self.lt.family.is_acpi)
-        self.assertEqual(list(self.lt.modes()), [0, 1, 2, 10, 20, 21, 22, 23, 26, 27])
+        self.assertEqual(list(self.lt.modes()), [0, 1, 2, 10, 20, 21, 23, 26, 27])
         self.assertEqual(self.lt.brightness(), 2)
 
     def test_apply_and_power(self):
@@ -439,3 +442,53 @@ class TestMigration(unittest.TestCase):
         lt = A.Lighting(ctl, backend=None)
         lt.migrate_power_cfg()
         self.assertEqual(ctl.cfg, {"keyboard_awake": 0, "keyboard_awake_logo": 1, "keyboard_awake_bat": 1})
+
+
+class TestService(FixtureCase):
+    fixture = "strix_g634"
+
+    def test_software_modes(self):
+        from PySide6.QtCore import QCoreApplication
+        _app = QCoreApplication.instance() or QCoreApplication([])  # noqa: F841
+        from ghelper_linux.services.lighting import LightingService, ambient_colors
+        svc = LightingService(self.ctl)
+        self.lt.software = svc
+        _ = self.lt.family
+        hid.FAKE_LOG.clear()
+        self.ctl.cfg["aura_mode"] = P.ZONETEST
+        self.lt.apply()
+        feats = [d for _n, k, d in hid.FAKE_LOG if k == "feature"]
+        self.assertEqual(feats[0], bytes([0x5D, 0xBC, 0]).ljust(len(feats[0]), b"\0"))
+        self.ctl.cfg["aura_mode"] = P.HEATMAP
+        self.lt.apply()
+        self.assertTrue(svc.timer.isActive())
+        self.assertEqual(svc.timer.interval(), 2000)
+        self.ctl.cfg["aura_mode"] = P.STATIC
+        self.lt.apply()
+        self.assertFalse(svc.timer.isActive())
+        pix = [[(255, 0, 0)] * 4, [(0, 0, 255)] * 4]
+        self.assertEqual(len(ambient_colors(pix, True, 3)), 8)
+        self.assertEqual(ambient_colors(pix, False, 3)[0], P.up_saturation((127, 0, 127), 0.3))
+
+
+class TestLeds(FixtureCase):
+    fixture = "tuf_fa507"
+
+    def test_leds_and_als(self):
+        from ghelper_linux.backend import leds
+        d = os.path.join(self.root, "sys/class/leds/platform::micmute")
+        os.makedirs(d)
+        for a, v in (("brightness", "1"), ("max_brightness", "1"), ("trigger", "none [audio-micmute] disk")):
+            with open(os.path.join(d, a), "w") as f:
+                f.write(v)
+        st = leds.status_leds()
+        self.assertEqual([x.name for x in st], ["platform::micmute"])
+        self.assertTrue(st[0].on and st[0].follows_audio)
+        self.assertEqual(leds.duo_micmute_report(True), bytes([0x5A, 0xD0, 0x7C, 1]))
+        als = os.path.join(self.root, "sys/bus/iio/devices/iio:device0")
+        os.makedirs(als)
+        for a, v in (("in_illuminance_raw", "100"), ("in_illuminance_scale", "0.5")):
+            with open(os.path.join(als, a), "w") as f:
+                f.write(v)
+        self.assertEqual(leds.lux(), 50.0)
+        self.assertEqual([leds.ambient_level(x) for x in (0.1, 1, 5, 50)], [3, 2, 1, 0])
