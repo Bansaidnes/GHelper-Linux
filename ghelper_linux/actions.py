@@ -153,6 +153,17 @@ def run(ctl, action: str):
         screenpad(ctl, 10)
     elif action == "screenpad_down":
         screenpad(ctl, -10)
+    elif action in ("controller", "ally_fps"):
+        if not ctl.model.is_ally:
+            raise ValueError("Controller actions are for the ROG Ally only")
+        from .services import ally
+        c = ally.control(ctl)
+        if action == "controller":
+            c.toggle_mode_hotkey()
+            osd.show(c.mode_text(), "input-gaming")
+        else:
+            c.toggle_fps()
+            osd.show(f"FPS Limit {c.fps_text()}", "video-display")
     elif action == "camera":
         on = toggles.camera_toggle()
         osd.show("Camera " + ("On" if on else "Off"), "camera-web")

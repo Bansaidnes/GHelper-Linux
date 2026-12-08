@@ -35,6 +35,7 @@ ACTIONS = {
     "calculator": "Calculator", "screenpad_down": "Screenpad Brightness Down",
     "screenpad_up": "Screenpad Brightness Up", "custom": "Custom",
     # not upstream: kept from the first Linux version and used by --action / the tray
+    "controller": "Controller Mode", "ally_fps": "FPS Limit",
     "screen": "Toggle refresh rate", "gpu": "Toggle Eco / Standard",
 }
 UPSTREAM_ORDER = ["volume_down", "volume_up", "backlight_down", "backlight_up", "mute", "screenshot", "play",
@@ -101,6 +102,8 @@ def combo_actions(key: str, model) -> list[tuple[str, str]]:
     """SetKeyCombo's list for one key: [(id, label)], first entry '' = the default action."""
     skey = storage_key(key, model)
     acts = {i: ACTIONS[i] for i in UPSTREAM_ORDER}
+    if model.is_ally:
+        acts.update(controller=ACTIONS["controller"], ally_fps=ACTIONS["ally_fps"])
     if model.is_duo:
         acts.update(screenpad_down=ACTIONS["screenpad_down"], screenpad_up=ACTIONS["screenpad_up"])
     default_label = DEFAULTS.get(skey, ("none", EMPTY))[1]
