@@ -59,14 +59,12 @@ class MatrixSection(MatrixPanel):
         return self.mc.matrix is not None                 # InitMatrix: no device -> panel hidden
 
     def on_button(self):
-        from ..matrix import toggle_window
-        toggle_window(self)
+        self.win.toggle_window("matrix")
 
     def set_mode(self, i):
         super().set_mode(i)
         if i == am.TEXT:                                   # selecting Text opens the editor
-            from ..matrix import open_window
-            open_window(self)
+            self.win.open_window("matrix")
 
 
 class SlashSection(MatrixPanel):

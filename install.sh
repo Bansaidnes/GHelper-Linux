@@ -12,24 +12,62 @@ POLICY=/usr/share/polkit-1/actions/org.ghelperlinux.helper.policy
 UDEV=/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules
 UDEV_HID=/etc/udev/rules.d/70-ghelper-linux-hid.rules
 UNIT=/etc/systemd/system/ghelper-linux-gpu.service
+CHARGE_UNIT="$HOME/.config/systemd/user/ghelper-linux-charge.service"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# Package names for the python dependencies, by package manager (hints only: nothing is installed for you).
+dep_hints() {
+  if have pacman; then
+    echo "  required: sudo pacman -S pyside6 python-dbus        optional: python-numpy python-evdev ryzenadj mangohud"
+  elif have apt-get; then
+    echo "  required: sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtnetwork python3-dbus"
+    echo "  optional: sudo apt install python3-numpy python3-evdev mangohud   (ryzenadj: build from github.com/FlyGoat/RyzenAdj)"
+  elif have dnf; then
+    echo "  required: sudo dnf install python3-pyside6 python3-dbus"
+    echo "  optional: sudo dnf install python3-numpy python3-evdev mangohud   (ryzenadj: github.com/FlyGoat/RyzenAdj)"
+  elif have zypper; then
+    echo "  required: sudo zypper install python3-pyside6 python3-dbus-python"
+    echo "  optional: sudo zypper install python3-numpy python3-evdev MangoHud   (ryzenadj: github.com/FlyGoat/RyzenAdj)"
+  else
+    echo "  required: PySide6 (Qt for Python 6) and dbus-python (pip: pip install --user PySide6 dbus-python)"
+    echo "  optional: numpy, evdev, ryzenadj, MangoHud"
+  fi
+  echo "  also needed for the full feature set: asusctl (asusd) and supergfxctl from https://asus-linux.org"
+}
 
 if [[ "${1:-}" == "--uninstall" ]]; then
   pkill -x -f "python3 -m ghelper_linux.*" 2>/dev/null || true
   rm -rf "$HOME/.local/lib/ghelper-linux"
   rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$HOME/.config/autostart/ghelper-linux.desktop"
+  systemctl --user disable ghelper-linux-charge.service 2>/dev/null || true
+  rm -f "$CHARGE_UNIT"
   sudo systemctl disable ghelper-linux-gpu.service 2>/dev/null || true
   sudo rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT"
   sudo systemctl daemon-reload; sudo udevadm control --reload
-  kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key _launch --delete 2>/dev/null || true
+  if have kwriteconfig6; then
+    kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key _launch --delete 2>/dev/null || true
+  fi
   echo "Uninstalled (settings kept in ~/.config/ghelper-linux)."
   exit 0
 fi
 
-python3 -c 'import PySide6, dbus' || { echo "Needs python-pyside6 and python-dbus: sudo pacman -S pyside6 python-dbus"; exit 1; }
+python3 -c 'import PySide6.QtWidgets, PySide6.QtNetwork, dbus' 2>/dev/null || {
+  echo "Missing Python dependencies (PySide6 and dbus-python):"; dep_hints; exit 1; }
+for opt in numpy evdev; do
+  python3 -c "import $opt" 2>/dev/null || echo "note: python '$opt' is not installed (optional: some features stay hidden)"
+done
+have ryzenadj || echo "note: ryzenadj not found (optional: AMD power limits)"
+have mangohud || echo "note: mangohud not found (optional: Ally FPS limit)"
+have pkexec || echo "note: pkexec (polkit) not found: settings that need root will not work"
 
 echo "== user files"
-make -s -C "$ROOT/idle-helper"   # keyboard backlight timeout helper (needs gcc, wayland)
-install -Dm755 "$ROOT/idle-helper/ghelper-idle" "$HOME/.local/lib/ghelper-linux/ghelper-idle"
+# keyboard backlight timeout helper (needs gcc, make and the wayland client headers); the app works without it
+if have make && have gcc && make -s -C "$ROOT/idle-helper" 2>/dev/null; then
+  install -Dm755 "$ROOT/idle-helper/ghelper-idle" "$HOME/.local/lib/ghelper-linux/ghelper-idle"
+else
+  echo "note: idle helper not built (needs make, gcc and wayland headers): the keyboard backlight timeout stays off"
+fi
 mkdir -p "$(dirname "$BIN")" "$APPS" "$(dirname "$ICON")"
 cat > "$BIN" <<SH
 #!/bin/sh
@@ -38,7 +76,7 @@ exec python3 -m ghelper_linux "\$@"
 SH
 chmod +x "$BIN"
 sed "s|@BIN@|$BIN|g" "$ROOT/packaging/ghelper-linux.desktop" > "$APPS/ghelper-linux.desktop"
-QT_QPA_PLATFORM=offscreen python3 - "$ROOT/ghelper_linux/ui/icons/standard.ico" "$ICON" <<'PY'
+QT_QPA_PLATFORM=offscreen python3 - "$ROOT/ghelper_linux/ui/icons/standard.ico" "$ICON" <<'PY' || echo "note: could not render the app icon"
 import sys
 from PySide6.QtGui import QGuiApplication, QIcon
 app = QGuiApplication([])
@@ -53,13 +91,23 @@ Exec=$BIN --tray
 Icon=ghelper-linux
 X-KDE-autostart-after=panel
 DESK
-# KDE global shortcuts like G-Helper: Ctrl+Shift+F12 opens it, Ctrl+Shift+F5 toggles the mode.
-kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key _launch "Ctrl+Shift+F12"
-kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key mode "Ctrl+Shift+F5"
-# M4 (ROG key) comes from the keyboard as KEY_PROG1 on newer models, not from asus-nb-wmi
-kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key m4 "Launch (1)"
-update-desktop-database "$APPS" 2>/dev/null || true
-kbuildsycoca6 >/dev/null 2>&1 || true
+# The charge limit: re-apply it at login (upstream's scheduled `GHelper charge` task); a systemd user unit
+if have systemctl; then
+  mkdir -p "$(dirname "$CHARGE_UNIT")"
+  sed "s|@BIN@|$BIN|g" "$ROOT/packaging/ghelper-linux-charge.service" > "$CHARGE_UNIT"
+  systemctl --user daemon-reload 2>/dev/null || true
+  systemctl --user enable ghelper-linux-charge.service 2>/dev/null || true
+fi
+# KDE global shortcuts like G-Helper: Ctrl+Shift+F12 opens it, Ctrl+Shift+F5 toggles the mode (other desktops: bind
+# a key to `ghelper-linux --show` / `ghelper-linux --mode next` yourself).
+if have kwriteconfig6; then
+  kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key _launch "Ctrl+Shift+F12"
+  kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key mode "Ctrl+Shift+F5"
+  # M4 (ROG key) comes from the keyboard as KEY_PROG1 on newer models, not from asus-nb-wmi
+  kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key m4 "Launch (1)"
+fi
+have update-desktop-database && update-desktop-database "$APPS" 2>/dev/null || true
+have kbuildsycoca6 && { kbuildsycoca6 >/dev/null 2>&1 || true; }
 PYTHONPATH="$ROOT" python3 -m ghelper_linux.shortcuts || true   # live, no re-login needed
 
 echo "== system files (sudo)"

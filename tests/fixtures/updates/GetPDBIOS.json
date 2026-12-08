@@ -1,0 +1,9 @@
+{"Result": {"Obj": [
+  {"Name": "BIOS", "Files": [
+    {"Title": "GU605CW BIOS 314", "Version": "314", "ReleaseDate": "2026/11/05", "DownloadUrl": {"Global": "https://dlcdnets.asus.com/pub/ASUS/example/GU605CW-BIOS-314.zip"}},
+    {"Title": "GU605CW BIOS 310", "Version": "310", "ReleaseDate": "2025/12/05", "DownloadUrl": {"Global": "https://dlcdnets.asus.com/pub/ASUS/example/GU605CW-BIOS-310.zip"}}
+  ]},
+  {"Name": "Firmware", "Files": [
+    {"Title": "ROG MCU Firmware", "Version": "1.0.4", "ReleaseDate": "2026/03/18", "DownloadUrl": {"Global": "https://dlcdnets.asus.com/pub/ASUS/example/mcu.zip"}}
+  ]}
+]}}

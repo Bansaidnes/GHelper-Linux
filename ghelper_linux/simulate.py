@@ -31,14 +31,16 @@ def setup_env(name: str):
     os.environ["GHELPER_OFFLINE"] = "1"
     os.environ.setdefault("GHELPER_DESKTOP", "generic")
     os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="ghelper-sim-")
+    canned = os.path.join(os.path.dirname(FIXTURES), "updates", "GetPDBIOS.json")   # the Updates window, offline
+    if os.path.exists(canned):
+        os.environ.setdefault("GHELPER_UPDATES_JSON", canned)
 
 
 def make(name, ctl):
     from .autostart import Autostart
     if name == "settings":
         from .ui.settings import SettingsWindow
-        noop = lambda: None  # noqa: E731
-        return SettingsWindow(ctl, noop, noop, noop, noop, noop, Autostart())
+        return SettingsWindow(ctl, autostart=Autostart())
     from .ui import windows
     return windows.create(name, ctl)
 

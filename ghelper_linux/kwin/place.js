@@ -6,18 +6,43 @@
 //  extra:   5 px left of main; taller -> bottom-aligned, clipped to main's height if it would go off-screen
 //  updates: 5 px left of main, same height, top-aligned
 //  slash:   like extra
+//  matrix, handheld (Controller), keyboard, overlay settings, mouse: like extra (any other window of ours that is
+//           not main, the overlay or the toast is placed like extra, e.g. the mouse window named after the device)
+//  overlay: the hardware overlay: always on top, no taskbar entry, at the position its title carries
+//           ("G-Helper Overlay @x,y")
+//  toast:   bottom centre of the screen, 300 px above the edge (ToastForm)
 const MAIN = "G-Helper Linux";
 const KINDS = [["Fans and Power", "fans"], ["Extra Settings", "extra"], ["Slash Lighting", "slash"],
-               ["BIOS and Driver Updates", "updates"]];
+               ["BIOS and Driver Updates", "updates"], ["Anime Matrix", "extra"], ["Controller", "extra"],
+               ["Laptop Keyboard", "extra"], ["Overlay", "extra"]];
+const OVERLAY = "G-Helper Overlay", TOAST = "G-Helper Toast";
 
 function isOurs(w) {
-    return w && w.normalWindow && (w.resourceClass == "ghelper-linux" || w.resourceClass == "python3");
+    return w && (w.normalWindow || w.utility) && (w.resourceClass == "ghelper-linux" || w.resourceClass == "python3");
 }
 function kind(w) {
     if (!isOurs(w)) return null;
+    if (w.caption.indexOf(OVERLAY) == 0) return "overlay";
+    if (w.caption.indexOf(TOAST) == 0) return "toast";
+    if (!w.normalWindow) return null;
     if (w.caption.indexOf(MAIN) == 0) return "main";
     for (const [prefix, k] of KINDS) if (w.caption.indexOf(prefix) == 0) return k;
-    return null;
+    return w.caption.length && w.resourceClass == "ghelper-linux" ? "extra" : null;   // e.g. the mouse window
+}
+function placeOverlay(w) {
+    w.keepAbove = true;
+    w.skipTaskbar = true; w.skipPager = true; w.skipSwitcher = true;
+    const m = /@(-?\d+),(-?\d+)/.exec(w.caption);
+    if (!m) return;
+    const g = w.frameGeometry, x = parseInt(m[1]), y = parseInt(m[2]);
+    if (g.x != x || g.y != y) w.frameGeometry = {x: x, y: y, width: g.width, height: g.height};
+}
+function placeToast(w) {
+    w.keepAbove = true;
+    w.skipTaskbar = true; w.skipPager = true; w.skipSwitcher = true;
+    const a = workspace.clientArea(KWin.FullScreenArea, w), g = w.frameGeometry;
+    w.frameGeometry = {x: a.x + (a.width - g.width) / 2, y: a.y + a.height - 300 - g.height, width: g.width,
+                       height: g.height};
 }
 function findMain() {
     for (const w of workspace.windowList()) if (kind(w) == "main") return w;
@@ -53,6 +78,8 @@ function placeChild(w, k) {
 function place(w) {
     const k = kind(w);
     if (k == "main") placeMain(w);
+    else if (k == "overlay") placeOverlay(w);
+    else if (k == "toast") placeToast(w);
     else if (k) placeChild(w, k);
 }
 function watch(w) {
@@ -60,6 +87,7 @@ function watch(w) {
     place(w);
     // captions are set before mapping, but re-check once the window settles its size
     w.frameGeometryChanged.connect(function () { if (kind(w) == "main") placeMain(w); });
+    w.captionChanged.connect(function () { if (kind(w) == "overlay") placeOverlay(w); });
 }
 workspace.windowAdded.connect(watch);
 for (const w of workspace.windowList()) watch(w);

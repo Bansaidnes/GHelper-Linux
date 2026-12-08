@@ -10,7 +10,7 @@ from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import actions, hotkeys, kwin, osd
+from . import actions, cli_ops, hotkeys, kwin, osd, tray
 from .autostart import Autostart
 from .backend import asusd, gfx
 from .backend.sensors import Sensors
@@ -20,7 +20,6 @@ from .ui import theme
 
 log = logging.getLogger("ghelper")
 SOCKET = "ghelper-linux"
-TRAY_ICON = {"eco": "eco.ico", "standard": "standard.ico", "optimized": "standard.ico", "ultimate": "ultimate.ico"}
 
 
 def send_to_running(msg: str) -> bool:
@@ -35,32 +34,55 @@ def send_to_running(msg: str) -> bool:
     return True
 
 
+def is_dark() -> bool:
+    """Dark system theme (CheckSystemDarkModeStatus): picks the light B/W tray icons."""
+    from PySide6.QtCore import Qt
+    hints = QGuiApplication.styleHints()
+    try:
+        scheme = hints.colorScheme()
+        if scheme != Qt.ColorScheme.Unknown:
+            return scheme == Qt.ColorScheme.Dark
+    except AttributeError:
+        pass
+    return QGuiApplication.palette().window().color().lightness() < 128
+
+
 class App:
     def __init__(self, qapp: QApplication):
         self.qapp = qapp
         self.ctl = Controller()
         self.autostart = Autostart()
-        self.windows = {}
         from .ui.settings import SettingsWindow
-        self.main = SettingsWindow(self.ctl, open_fans=lambda: self.open("fans"), open_extra=lambda: self.open("extra"),
-                                   open_slash=lambda: self.open("slash"), open_updates=lambda: self.open("updates"),
-                                   quit_app=self.quit, autostart=self.autostart)
+        # fans/extra/slash/updates/matrix/handheld/mouse/overlay windows are managed by the main window
+        self.main = SettingsWindow(self.ctl, quit_app=self.quit, autostart=self.autostart,
+                                   window_icon=theme.icon("standard.ico"))
         self.main.setWindowIcon(theme.icon("standard.ico"))
+        self.main.toggle_overlay = self.toggle_overlay
 
         self.server = QLocalServer()
         QLocalServer.removeServer(SOCKET)
         self.server.listen(SOCKET)
         self.server.newConnection.connect(self._on_message)
 
+        from . import overlay
+        from .backend import battery
+        osd.install_toast()
+        self.overlay = overlay.controller(self.ctl)
+        self.charge = battery.FullCharge(self.ctl)
+        self._icon_state = None
+        self._snap = None
         self.tray = QSystemTrayIcon(theme.icon("standard.ico"))
         self.tray.setToolTip("G-Helper Linux")
         self.tray.activated.connect(self._on_tray)
-        self.menu = self._menu()  # keep a reference: Qt doesn't own a tray menu
+        self.menu = QMenu()                               # keep a reference: Qt doesn't own a tray menu
+        self.menu.aboutToShow.connect(self.rebuild_menu)  # SetContextMenu: modes, GPU modes and checks stay current
+        self.rebuild_menu()
         self.tray.setContextMenu(self.menu)
         self.tray.show()
         self._tray_timer = QTimer()
         self._tray_timer.timeout.connect(self.update_tray)
         self._tray_timer.start(5000)
+        events().tick.connect(self.on_tick)
         self.update_tray()
 
         self._last_key: dict[str, float] = {}
@@ -77,6 +99,9 @@ class App:
 
         from . import services
         services.start_all(self.ctl)
+        self.overlay.apply()               # "if (AppConfig.IsOverlay()) hardwareOverlay.StartOverlay()"
+
+        self.run_quiet(lambda: self.charge.auto(init=True))     # AutoBattery(init): the saved charge limit
 
         # Apply the current mode's saved limits once at start (G-Helper does this on launch).
         try:
@@ -85,82 +110,161 @@ class App:
             log.warning("startup apply: %s", e)
 
     # ------------------------------------------------------------ windows
-    def open(self, name: str):
-        w = self.windows.get(name)
-        if w is None:
-            from .ui import windows
-            w = windows.create(name, self.ctl)
-            w.setWindowIcon(theme.icon("standard.ico"))
-            self.windows[name] = w
-        w.show()
-        w.raise_()
-        w.activateWindow()
+    @property
+    def windows(self) -> dict:
+        return self.main.child_windows
+
+    def open(self, name: str, toggle: bool = False):
+        return self.main.open_window(name, toggle=toggle)
 
     def on_power_change(self, on_battery: bool):
         self.ctl.on_power_change(on_battery)
+        self.run_quiet(self.charge.auto)
         self.update_tray()
         if self.main.isVisible():
             self.main.refresh()
 
     def on_resume(self):
         """Firmware can drop custom fan curves / limits across sleep (G-Helper re-applies on wake)."""
+        self.run_quiet(self.charge.auto)
         try:
             self.ctl.apply_mode_settings(self.ctl.mode())
         except Exception as e:  # noqa: BLE001
             log.warning("resume apply: %s", e)
 
     def show_main(self):
+        if not self.main.isVisible():
+            self.place_main()
         self.main.show()
         self.main.raise_()
         self.main.activateWindow()
 
-    def toggle_main(self):
-        if self.main.isVisible() and self.main.isActiveWindow():
-            self.main.hide()
+    def place_main(self):
+        """Settings.SettingsToggle: bottom-right of the work area, 10 px from the edges (on Wayland a window
+        manager script does this: kwin/place.js)."""
+        if QGuiApplication.platformName() not in ("xcb", "windows", "cocoa"):
+            return
+        scr = QGuiApplication.primaryScreen().availableGeometry()
+        self.main.adjustSize()
+        w, h = self.main.width(), self.main.height()
+        y = scr.bottom() - 10 - h
+        if self.ctl.model.is_ally:
+            y = max(10, scr.height() - 110 - h)
+        self.main.move(scr.right() - 10 - w, max(scr.top() + 10, y))
+
+    def settings_toggle(self, check_focus: bool = True, tray_click: bool = False):
+        """Program.SettingsToggle: a visible window that lost the focus is raised first, a focused one is hidden
+        (HideAll closes every window); a tray click that just took the focus away still counts as focused."""
+        if self.main.isVisible():
+            if check_focus and not self.main.has_any_focus(tray_click) and not self.ctl.cfg.get("topmost"):
+                self.main.raise_()
+                self.main.activateWindow()
+            else:
+                self.main.hide()
         else:
             self.show_main()
+
+    def toggle_main(self):
+        self.settings_toggle()
+
+    def toggle_overlay(self):
+        self.overlay.toggle()
+        self.rebuild_menu()
+        if self.main.isVisible():
+            self.main.refresh()
 
     def quit(self):
         from . import services
         services.stop_all()
+        self.overlay.stop()
         self.ctl.idle.stop()
         kwin.unload()
         self.tray.hide()
         self.qapp.quit()
 
     # ------------------------------------------------------------ tray
-    def _menu(self) -> QMenu:
-        m = QMenu()
-        for mode in self.ctl.modes():                       # Silent, Balanced, Turbo, then custom modes
-            a = QAction(self.ctl.mode_name(mode), m)
-            a.triggered.connect(lambda _=False, mode=mode: self.run(lambda: self.ctl.set_mode(mode, osd.show)))
+    def rebuild_menu(self):
+        """Settings.SetContextMenu: Performance Mode, GPU Mode (where the laptop has them), tray icon options,
+        Overlay, Open, Quit (rows from tray.menu_spec)."""
+        from .ui.sections.gpu import gpu_modes
+        m = self.menu
+        m.clear()
+        cfg = self.ctl.cfg
+        current = gm = None
+        try:
+            current = self.ctl.mode()
+        except Exception:  # noqa: BLE001
+            pass
+        modes = gpu_modes(self.ctl)
+        if modes:
+            try:
+                gm = self.ctl.gpu_mode()
+            except Exception:  # noqa: BLE001
+                gm = None
+        actions_ = {"bw_icon": lambda: self.toggle_cfg("bw_icon"), "icon_mode": lambda: self.toggle_cfg("icon_mode"),
+                    "overlay": self.toggle_overlay, "overlay_game": self.toggle_overlay_game_only,
+                    "open": self.show_main, "quit": self.quit}
+        for key, text, checked, enabled in tray.menu_spec(
+                self.ctl.modes(), {x: self.ctl.mode_name(x) for x in self.ctl.modes()}, current, modes, gm,
+                cfg.get("bw_icon"), cfg.get("icon_mode"), self.overlay.enabled, self.overlay.game_only):
+            if key == "sep":
+                m.addSeparator()
+                continue
+            a = QAction(text, m)
+            a.setEnabled(enabled)
+            if checked is not None:
+                a.setCheckable(True)
+                a.setChecked(checked)
+            if key.startswith("mode:"):
+                mode = key[5:]
+                a.triggered.connect(lambda _=False, mode=mode: self.run(lambda: self.ctl.set_mode(mode, osd.show)))
+            elif key.startswith("gpu:"):
+                a.triggered.connect(lambda _=False, g=key[4:]: self.set_gpu(g))
+            elif key in actions_:
+                a.triggered.connect(lambda _=False, fn=actions_[key]: fn())
             m.addAction(a)
-        m.addSeparator()
-        for g in ("eco", "standard", "optimized", "ultimate"):
-            a = QAction(g.capitalize(), m)
-            a.triggered.connect(lambda _=False, g=g: self.set_gpu(g))
-            m.addAction(a)
-        m.addSeparator()
-        a = QAction("Open G-Helper", m)
-        a.triggered.connect(self.show_main)
-        m.addAction(a)
-        a = QAction("Quit", m)
-        a.triggered.connect(self.quit)
-        m.addAction(a)
-        return m
+
+    def toggle_cfg(self, key: str):
+        self.ctl.cfg[key] = 0 if self.ctl.cfg.get(key) else 1
+        self.ctl.save()
+        self.update_tray()
+
+    def toggle_overlay_game_only(self):
+        self.overlay.toggle_game_only()
+        self.rebuild_menu()
 
     def _on_tray(self, reason):
-        if reason == QSystemTrayIcon.Trigger:
-            self.toggle_main()
+        if reason == QSystemTrayIcon.Trigger:               # left click: TrayIcon_MouseClick -> SettingsToggle
+            self.settings_toggle(tray_click=True)
+
+    def run_quiet(self, fn):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001 - no charge control on this battery, asusd missing...
+            log.info("%s", e)
+
+    def on_tick(self, snap):
+        self._snap = snap
+        self.run_quiet(lambda: self.charge.tick(snap.battery_pct))
+        self.update_tray()
 
     def update_tray(self):
+        """VisualiseIcon + the tray text: icon by GPU mode (or performance mode), B/W set for light/dark panels."""
         try:
-            gm = self.ctl.gpu_mode()
             mode = self.ctl.mode()
-        except Exception:
+            real = gfx.mode() if gfx.available()[0] else "standard"
+            base = self.ctl.mode_base(mode)
+            gpu_name = None if self.ctl.model.no_gpu or not gfx.available()[0] else real
+        except Exception:  # noqa: BLE001
             return
-        self.tray.setIcon(theme.icon(TRAY_ICON.get(gm, "standard.ico")))
-        self.tray.setToolTip(f"G-Helper Linux\n{mode.capitalize()} · GPU {gm.capitalize()}")
+        cfg = self.ctl.cfg
+        gpu = tray.effective_gpu_mode(real, base, bool(cfg.get("icon_mode")))
+        state = (gpu, bool(cfg.get("bw_icon")), is_dark())
+        if state != self._icon_state:
+            self._icon_state = state
+            self.tray.setIcon(theme.icon(tray.icon_file(*state)))
+        self.tray.setToolTip("G-Helper Linux\n" + tray.tooltip(self.ctl.mode_name(mode), gpu_name, self._snap,
+                                                                self.main.fan_text))
 
     def set_gpu(self, name):
         if name == "ultimate" and self.ctl.gpu_mode() != "ultimate":
@@ -221,16 +325,22 @@ class App:
             self.show_main()
         elif msg.startswith("key:") and msg[4:] in hotkeys.DEFAULT_BINDINGS:
             self.on_hotkey(msg[4:])
-        elif msg.startswith("open:") and msg[5:] in __import__("ghelper_linux.ui.windows", fromlist=["names"]).names():
-            self.show_main()
-            self.open(msg[5:])
+        elif msg.startswith("open:"):
+            from .ui import windows
+            name, _, arg = msg[5:].partition(":")
+            if name in windows.names():
+                self.show_main()
+                w = self.open(name)
+                if name == "fans" and arg.isdigit() and w is not None:      # upstream: `GHelper cpu|gpu|uv`
+                    w.show_tab(int(arg))
         elif msg.startswith("ops:"):
             import json
             try:
                 ops = json.loads(msg[4:])
             except ValueError:
                 return
-            self.run(lambda: actions.run_ops(self.ctl, ops))
+            self.run(lambda: cli_ops.run_ops(self.ctl, ops, self.overlay))
+            self.rebuild_menu()
             self.update_tray()
         elif msg in hotkeys.ACTIONS or msg in ("kbd_idle", "kbd_wake"):
             self.do(msg)

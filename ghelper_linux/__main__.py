@@ -1,32 +1,67 @@
-"""ghelper-linux [--tray | --show] [--mode next|silent|balanced|turbo] [--gpu eco|standard|optimized|ultimate]
-             [--refresh toggle|auto|low|high] [--kbd up|down] [--action NAME]"""
+"""ghelper-linux [--tray | --show] [--mode ...] [--gpu ...] [--charge [N]] [--refresh ...] [--kbd ...] [--aura ...]
+             [--overlay ...] [--open WINDOW [--tab cpu|gpu|uv]] [--action NAME] [--key KEY]"""
 from __future__ import annotations
 
 import argparse
 import logging
 import sys
 
+EPILOG = """\
+Operations run in the tray app when it is running (so its settings stay current), otherwise directly.
 
-def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="ghelper-linux", description="G-Helper for Linux (ASUS ROG)")
+  --mode silent|balanced|turbo|<custom mode id>   switch performance mode; next / prev cycle through all of them
+  --gpu eco|standard|optimized|ultimate           switch GPU mode (Ultimate needs a MUX model and a reboot)
+  --charge 80                                     set the battery charge limit (40-100, or 60/80/100 on some models)
+  --charge                                        re-apply the saved charge limit (run at boot, like upstream's `charge`)
+  --refresh toggle|auto|low|high                  screen refresh rate
+  --kbd up|down                                   keyboard backlight brightness
+  --aura next|prev                                keyboard lighting mode
+  --overlay on|off|toggle                         hardware overlay
+  --open fans|extra|slash|updates|matrix|...      open a window; with fans, --tab cpu|gpu|uv picks the tab
+  --action mode|aura|screen|gpu|...               run a hotkey action in the running app
+  --key m4|fn_f4|fn_f5                            act as if that ASUS key was pressed (uses its binding)
+"""
+
+TABS = {"cpu": 0, "gpu": 1, "uv": 2}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="ghelper-linux", description="G-Helper for Linux (ASUS ROG)", epilog=EPILOG,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--tray", action="store_true", help="start in the tray (autostart)")
     p.add_argument("--show", action="store_true", help="open the main window")
     p.add_argument("--mode", metavar="MODE", help="next, prev, silent, balanced, turbo or a custom mode id")
     p.add_argument("--gpu", choices=["eco", "standard", "optimized", "ultimate"])
+    p.add_argument("--charge", nargs="?", const="saved", metavar="N",
+                   help="set the charge limit to N percent; without N apply the saved limit")
     p.add_argument("--refresh", choices=["toggle", "auto", "low", "high"])
     p.add_argument("--kbd", choices=["up", "down"])
+    p.add_argument("--aura", choices=["next", "prev"], help="cycle the keyboard lighting mode")
+    p.add_argument("--overlay", choices=["on", "off", "toggle"], help="hardware overlay")
+    p.add_argument("--open", metavar="WINDOW", help="open a window in the running app (fans, extra, slash, updates...)")
+    p.add_argument("--tab", choices=list(TABS), help="with --open fans: the tab to show")
     p.add_argument("--action", help="run a hotkey action (mode, aura, screen, gpu) in the running app")
     p.add_argument("--key", choices=["m4", "fn_f4", "fn_f5"], help="act as if an ASUS key was pressed (uses its binding)")
     p.add_argument("--simulate", metavar="FIXTURE", help="show the UI for another model from tests/fixtures/sysfs")
     p.add_argument("--shots", metavar="DIR", help="with --simulate: save PNGs of every window and exit")
     p.add_argument("-v", "--verbose", action="store_true")
-    a = p.parse_args(argv)
+    return p
+
+
+def ops_of(a) -> list:
+    """The machine-changing operations in the order upstream's hotkeys would apply them."""
+    return [(k, getattr(a, k)) for k in ("mode", "gpu", "charge", "refresh", "kbd", "aura", "overlay")
+            if getattr(a, k) is not None]
+
+
+def main(argv=None) -> int:
+    a = build_parser().parse_args(argv)
     if a.simulate:
         from .simulate import run
         return 1 if run(a.simulate, a.shots) else 0
     logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING, format="%(name)s: %(message)s")
 
-    ops = [(k, getattr(a, k)) for k in ("mode", "gpu", "refresh", "kbd") if getattr(a, k)]
+    ops = ops_of(a)
     if ops:
         import json
         from PySide6.QtCore import QCoreApplication
@@ -34,15 +69,25 @@ def main(argv=None) -> int:
         QCoreApplication(sys.argv)
         if send_to_running("ops:" + json.dumps(ops)):
             return 0
-        from . import actions
+        from . import cli_ops
         from .controller import Controller
         try:
-            for line in actions.run_ops(Controller(), ops):
+            for line in cli_ops.run_ops(Controller(), ops):
                 print(line)
         except Exception as e:
             print(f"ghelper-linux: {e}", file=sys.stderr)
             return 1
         return 0
+
+    if a.open:
+        from PySide6.QtCore import QCoreApplication
+        from .app import send_to_running
+        QCoreApplication(sys.argv)
+        msg = "open:" + a.open + (f":{TABS[a.tab]}" if a.tab and a.open == "fans" else "")
+        if send_to_running(msg):
+            return 0
+        print("ghelper-linux is not running (start it, then use --open)", file=sys.stderr)
+        return 1
 
     if a.action:
         from PySide6.QtCore import QCoreApplication
