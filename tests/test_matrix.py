@@ -192,3 +192,71 @@ def test_dotnet_format():
     assert anime.dotnet_format(t, "HH:mm") == "15:04" and anime.dotnet_format(t, "yy.MM.dd") == "26.12.07"
     assert anime.dotnet_format(t, "h:mm tt") == "3:04 PM" and anime.dotnet_format(t, "dddd d MMM yyyy") == "Monday 7 Dec 2026"
     assert anime.dotnet_format(t, "HH'h'mm") == "15h04"
+
+
+# ---------------------------------------------------------------- transports on fixtures (never touches /dev)
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+
+from ghelper_linux import hid, sysfs  # noqa: E402
+
+FIX = os.path.join(os.path.dirname(__file__), "fixtures", "sysfs")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def test_slash_device_writes_upstream_bytes(monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", os.path.join(FIX, "gu605cw"))
+    dev = slash.detect()
+    assert dev and dev.pid == 0x19B6 and dev.feature_len(0x5D) == 128
+    hid.FAKE_LOG.clear()
+    sd = slash.SlashDevice(dev, long=False)
+    sd.set_custom(bytes([1, 2, 3, 4, 5, 6, 7]))
+    sent = [d for _n, k, d in hid.FAKE_LOG if k == "feature"]
+    assert sent[0][:6].hex() == "5dd2020108ac" and sent[1][:12].hex() == "5dd3030108acffff0105ffff"
+    assert sent[2][:6].hex() == "5dd4000001ac" and sent[3][:11].hex() == "5dd3000007010203040506"
+    assert all(len(d) == 128 for d in sent) and len(sent) == 4
+    hid.FAKE_LOG.clear()
+    sd.set_options(True, 2, 3)
+    assert hid.FAKE_LOG[-1][2][1:13] == slash.options_cmd(True, 2, 3)
+
+
+def test_slash_not_detected_without_hid(monkeypatch, tmp_path):
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    assert slash.detect() is None
+
+
+def test_anime_transport_sends_pages(monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", os.path.join(FIX, "ga402_anime"))
+    m = anime.AnimeMatrix("GA402XY")
+
+    class NoAsusd:
+        path = None
+    tr = anime.AnimeTransport(NoAsusd(), m)
+    assert tr.present and tr.dev.pid == 0x193B and tr.dev.feature_len(0x5E) == 640
+    hid.FAKE_LOG.clear()
+    m.buf[5] = 99
+    tr.present_buffer()
+    sent = [d for _n, k, d in hid.FAKE_LOG]
+    assert len(sent) == 4 and all(len(d) == 640 for d in sent)
+    assert sent[0][:7] == bytes([0x5E, 0xC0, 0x02, 0x01, 0x00, 0xEA, 0x01]) and sent[0][7 + 5] == 99
+    assert sent[-1][:3] == bytes([0x5E, 0xC0, 0x03])
+    m.display_on = False
+    hid.FAKE_LOG.clear()
+    tr.present_buffer()
+    assert not hid.FAKE_LOG                                  # Present() is skipped while the display is off
+    tr.set_display(True)
+    tr.set_brightness(2)
+    assert hid.FAKE_LOG[-2][2][:4] == bytes([0x5E, 0xC3, 0x01, 0x00]) and hid.FAKE_LOG[-1][2][:4] == bytes([0x5E, 0xC0, 0x04, 0x02])
+
+
+@pytest.mark.parametrize("fixture,windows", [("gu605cw", ["settings", "slash", "matrix"]),
+                                              ("ga402_anime", ["settings", "matrix"]),
+                                              ("tuf_fa507", ["settings", "matrix"])])
+def test_windows_build_for_matrix(fixture, windows):
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=ROOT)
+    import tempfile
+    with tempfile.TemporaryDirectory() as shots:
+        code = f"import sys; from ghelper_linux.simulate import run; sys.exit(run({fixture!r}, {shots!r}, {windows!r}))"
+        r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120)
+        assert r.returncode == 0, r.stderr[-3000:]
+        assert len(os.listdir(shots)) == len(windows), r.stderr[-3000:]
