@@ -62,6 +62,7 @@ class App:
         self._tray_timer.start(5000)
         self.update_tray()
 
+        self._last_key: dict[str, float] = {}
         self.keys = hotkeys.HotkeyReader()
         self.keys.pressed.connect(self.on_hotkey)
         if not self.keys.start():
@@ -184,6 +185,11 @@ class App:
 
     # ------------------------------------------------------------ hotkeys / IPC
     def on_hotkey(self, key: str):
+        import time
+        now = time.monotonic()
+        if now - self._last_key.get(key, 0) < 0.35:  # one action per press
+            return
+        self._last_key[key] = now
         action = {**hotkeys.DEFAULT_BINDINGS, **self.ctl.cfg.get("bindings", {})}.get(key, "none")
         self.do(action)
 
@@ -201,6 +207,8 @@ class App:
         conn.disconnectFromServer()
         if msg == "show":
             self.show_main()
+        elif msg.startswith("key:") and msg[4:] in hotkeys.DEFAULT_BINDINGS:
+            self.on_hotkey(msg[4:])
         elif msg.startswith("open:") and msg[5:] in ("fans", "extra", "slash", "updates"):
             self.show_main()
             self.open(msg[5:])

@@ -16,6 +16,7 @@ def main(argv=None) -> int:
     p.add_argument("--refresh", choices=["toggle", "auto", "low", "high"])
     p.add_argument("--kbd", choices=["up", "down"])
     p.add_argument("--action", help="run a hotkey action (mode, aura, screen, gpu) in the running app")
+    p.add_argument("--key", choices=["m4", "fn_f4", "fn_f5"], help="act as if an ASUS key was pressed (uses its binding)")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING, format="%(name)s: %(message)s")
@@ -46,6 +47,14 @@ def main(argv=None) -> int:
             print("ghelper-linux is not running", file=sys.stderr)
             return 1
         return 0
+
+    if a.key:
+        from PySide6.QtCore import QCoreApplication
+        from .app import send_to_running
+        QCoreApplication(sys.argv)
+        if send_to_running("key:" + a.key):
+            return 0
+        a.show = True  # not running yet: M4 starts it
 
     from .app import run_gui
     return run_gui(show=a.show or not a.tray)

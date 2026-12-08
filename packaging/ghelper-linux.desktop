@@ -9,7 +9,7 @@ Categories=System;Settings;HardwareSettings;
 Keywords=asus;rog;fan;gpu;power;ghelper;
 StartupNotify=false
 SingleMainWindow=true
-Actions=mode;screen;gpu;
+Actions=m4;mode;screen;gpu;
 
 [Desktop Action mode]
 Name=Toggle performance mode
@@ -22,3 +22,7 @@ Exec=@BIN@ --refresh toggle
 [Desktop Action gpu]
 Name=Toggle Eco / Standard
 Exec=@BIN@ --action gpu
+
+[Desktop Action m4]
+Name=M4 key (open G-Helper)
+Exec=@BIN@ --key m4

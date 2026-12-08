@@ -55,8 +55,11 @@ DESK
 # KDE global shortcuts like G-Helper: Ctrl+Shift+F12 opens it, Ctrl+Shift+F5 toggles the mode.
 kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key _launch "Ctrl+Shift+F12"
 kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key mode "Ctrl+Shift+F5"
+# M4 (ROG key) comes from the keyboard as KEY_PROG1 on newer models, not from asus-nb-wmi
+kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key m4 "Launch (1)"
 update-desktop-database "$APPS" 2>/dev/null || true
 kbuildsycoca6 >/dev/null 2>&1 || true
+PYTHONPATH="$ROOT" python3 -m ghelper_linux.shortcuts || true   # live, no re-login needed
 
 echo "== system files (sudo)"
 sudo install -Dm755 "$ROOT/helper/ghelper-linux-helper" "$HELPER"
