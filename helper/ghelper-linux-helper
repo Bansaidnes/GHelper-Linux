@@ -12,6 +12,7 @@ the unprivileged app sends is trusted.
       (--stapm/fast/slow/apu-slow-limit in mW, --tctl-temp in degC, --set-coall/--set-cogfx in 0x100000 steps)
 """
 import ctypes
+import glob
 import json
 import os
 import re
@@ -152,7 +153,8 @@ def set_boost(on: bool):
 # ------------------------------------------------------------------ write allowlist
 VALUE_RE = re.compile(r"-?[0-9]{1,12}|[0-9a-zA-Z _-]{1,64}")
 ASUS_NB_WMI_ATTRS = ("panel_od", "boot_sound", "mini_led_mode", "fan_boost_mode", "throttle_thermal_policy",
-                     "egpu_enable", "dgpu_disable", "gpu_mux_mode")
+                     "egpu_enable", "dgpu_disable", "gpu_mux_mode", "fnlock_default", "camera")
+CAMERA_STATE = "/run/ghelper-linux-cameras"   # USB cameras this helper de-authorised (only those are re-authorised)
 # (regex on the requested, normalised path, extra check name)
 WRITE_RULES = [
     (re.compile(r"/sys/class/firmware-attributes/asus-armoury/attributes/[^/]+/current_value"), None),
@@ -168,6 +170,11 @@ WRITE_RULES = [
     # GPU Eco without supergfxd: detach the dGPU (and its audio function) before dgpu_disable, rescan after
     (re.compile(r"/sys/bus/pci/devices/[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]/remove"), "pci_dgpu"),
     (re.compile(r"/sys/bus/pci/rescan"), "value_one"),
+    # Fn-lock on hid-asus keyboards, Screenpad backlight (Duo models)
+    (re.compile(r"/sys/bus/hid/drivers/asus/[0-9A-F]{4}:[0-9A-F]{4}:[0-9A-F]{4}\.[0-9A-F]{4}/fn_lock"), None),
+    (re.compile(r"/sys/class/backlight/asus_screenpad/(brightness|bl_power)"), None),
+    # camera off without an asus-wmi switch: de-authorise the USB video-class camera
+    (re.compile(r"/sys/bus/usb/devices/[0-9]+-[0-9.]+/authorized"), "usb_camera"),
 ]
 
 
@@ -175,7 +182,15 @@ class WriteRefused(Exception):
     pass
 
 
-def _check_extra(kind, real_path):
+def _camera_state():
+    try:
+        with open(root() + CAMERA_STATE) as f:
+            return set(f.read().split())
+    except OSError:
+        return set()
+
+
+def _check_extra(kind, real_path, value=None):
     d = os.path.dirname(real_path)
     if kind == "hwmon_asus_custom_fan_curve":
         if _read_real(d + "/name") != "asus_custom_fan_curve":
@@ -189,6 +204,17 @@ def _check_extra(kind, real_path):
             raise WriteRefused("refusing to detach the boot GPU")
     elif kind == "value_one":
         pass
+    elif kind == "usb_camera":
+        name = os.path.basename(d)
+        if value == "0":
+            classes = [_read_real(i) for i in glob.glob(d + "/" + name + ":*/bInterfaceClass")]
+            if "0e" not in classes:
+                raise WriteRefused("not a USB video-class camera")
+        elif value == "1":
+            if name not in _camera_state():
+                raise WriteRefused("only cameras G-Helper switched off can be switched back on")
+        else:
+            raise WriteRefused("authorized only accepts 0 or 1")
     elif kind == "drm_vendor_amd":
         if (_read_real(d + "/vendor") or "").lower() != "0x1002":
             raise WriteRefused("not an AMD GPU")
@@ -223,7 +249,7 @@ def validate_write(path: str, value: str) -> str:
     if not os.path.isfile(real):
         raise WriteRefused("no such attribute")
     if extra:
-        _check_extra(extra, real)
+        _check_extra(extra, real, value)
     return real
 
 
@@ -233,6 +259,15 @@ def do_write(path: str, value: str):
         raise WriteRefused("remove/rescan only accept 1")
     with open(real, "w") as f:
         f.write(value)
+    if path.startswith("/sys/bus/usb/devices/") and path.endswith("/authorized"):
+        names = _camera_state()
+        name = path.split("/")[-2]
+        names = names | {name} if value == "0" else names - {name}
+        try:
+            with open(root() + CAMERA_STATE, "w") as f:
+                f.write("\n".join(sorted(names)))
+        except OSError:
+            pass
 
 
 # ------------------------------------------------------------------ ryzenadj

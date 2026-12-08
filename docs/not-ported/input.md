@@ -28,3 +28,10 @@ Also: install.sh's udev rule should make the ASUS keyboard event node (vendor 0b
 - Screenpad brightness / toggle, MiniLED toggle and combo, MCU powersave, XG Mobile, iGPU memory (`apu_mem`), Fn-lock (`fnlock_default`, hid-asus `fn_lock`), camera toggle: tested against fixtures only (`duo_gx650`); this GU605CW exposes only `boot_sound`.
 - Touchpad / touchscreen toggle (KWin InputDevice D-Bus, GNOME gsettings, xinput), tablet-mode service, mic mute (wpctl), screen off, lock, brightness via logind, Custom key sending.
 - The Fn+F4 Aura cycle uses `ctl.aura.modes()` and shows the mode names; keyboard brightness keys save `kbd_brightness_ac/_battery`.
+
+- **ROG/M4 key from the keyboard's own event node on desktops without global shortcuts** (wlroots, plain X11) —
+  install.sh does NOT add a udev rule giving the user read access to the ASUS keyboard's event node: that node
+  carries every keystroke, so a blanket `uaccess` rule would let any process in the session log keys. On KDE and
+  GNOME the key arrives through the desktop's global shortcut instead; elsewhere bind the key in the compositor to
+  `ghelper-linux --key m4`. The "Asus WMI hotkeys" node (hotkeys only) is readable through
+  packaging/70-ghelper-linux-hotkeys.rules.

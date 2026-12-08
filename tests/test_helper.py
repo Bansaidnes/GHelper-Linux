@@ -173,3 +173,36 @@ def test_ryzenadj_validation(helper):
 
 def test_ryzenadj_only_trusted_dirs(helper):
     assert helper.RYZENADJ_DIRS == ("/usr/bin", "/usr/local/bin")
+
+
+def test_usb_camera_authorized(helper, fake):
+    root = fake("gu605cw")
+    cam = root / "sys/bus/usb/devices/3-5"
+    (cam / "3-5:1.0").mkdir(parents=True)
+    (cam / "3-5:1.0/bInterfaceClass").write_text("0e\n")
+    (cam / "authorized").write_text("1\n")
+    (root / "run").mkdir()
+    disk = root / "sys/bus/usb/devices/3-7"
+    (disk / "3-7:1.0").mkdir(parents=True)
+    (disk / "3-7:1.0/bInterfaceClass").write_text("08\n")
+    (disk / "authorized").write_text("0\n")
+    with pytest.raises(helper.WriteRefused):          # not a camera
+        helper.validate_write("/sys/bus/usb/devices/3-7/authorized", "0")
+    with pytest.raises(helper.WriteRefused):          # never switched off by us
+        helper.validate_write("/sys/bus/usb/devices/3-7/authorized", "1")
+    with pytest.raises(helper.WriteRefused):
+        helper.validate_write("/sys/bus/usb/devices/3-5/authorized", "2")
+    helper.do_write("/sys/bus/usb/devices/3-5/authorized", "0")
+    assert (cam / "authorized").read_text() == "0"
+    (cam / "3-5:1.0/bInterfaceClass").unlink()        # interfaces vanish while de-authorised
+    helper.do_write("/sys/bus/usb/devices/3-5/authorized", "1")
+    assert (cam / "authorized").read_text() == "1"
+    assert (root / "run/ghelper-linux-cameras").read_text() == ""
+
+
+def test_fnlock_and_screenpad_rules(helper):
+    for p in ("/sys/devices/platform/asus-nb-wmi/fnlock_default", "/sys/devices/platform/asus-nb-wmi/camera",
+              "/sys/bus/hid/drivers/asus/0003:0B05:19B6.0001/fn_lock",
+              "/sys/class/backlight/asus_screenpad/brightness"):
+        assert any(rx.fullmatch(p) for rx, _ in helper.WRITE_RULES), p
+    assert not any(rx.fullmatch("/sys/class/backlight/intel_backlight/brightness") for rx, _ in helper.WRITE_RULES)
