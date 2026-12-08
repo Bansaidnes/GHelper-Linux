@@ -1,39 +1,54 @@
-"""Keyboard backlight timeout (G-Helper Extra > Backlight > Timeout). KDE doesn't tell apps the idle
-time on Wayland, so this runs swayidle, which uses the Wayland idle-notify protocol KWin supports,
-and has it message the running app on idle / activity."""
+"""Keyboard backlight timeout (G-Helper Extra > Backlight > Timeout).
+
+G-Helper times out on the last keyboard/mouse input, ignoring apps that keep the screen awake.
+KDE doesn't tell apps the idle time on Wayland, so a tiny Wayland client (idle-helper/ghelper-idle,
+built by install.sh) asks KWin for an *input* idle notification (ext_idle_notifier_v1 v2) and
+prints "idle" / "resume"; a thread here turns those into keyboard off / restore."""
 from __future__ import annotations
 
-import shutil
 import subprocess
-import sys
+import threading
 from pathlib import Path
 
 TIMEOUTS = [0, 15, 30, 60, 120, 300]  # seconds, 0 = never (G-Helper's choices)
-BIN = Path.home() / ".local/bin/ghelper-linux"
+CANDIDATES = [Path.home() / ".local/lib/ghelper-linux/ghelper-idle",
+              Path(__file__).resolve().parent.parent / "idle-helper/ghelper-idle"]
+
+
+def _exe() -> Path | None:
+    return next((p for p in CANDIDATES if p.exists()), None)
 
 
 def available() -> tuple[bool, str]:
-    if not shutil.which("swayidle"):
-        return False, "Needs swayidle: sudo pacman -S swayidle"
-    return True, ""
+    return (True, "") if _exe() else (False, "idle helper not built (run install.sh)")
 
 
 class IdleWatcher:
-    def __init__(self):
+    def __init__(self, on_idle=None, on_resume=None):
+        self.on_idle, self.on_resume = on_idle, on_resume
         self.proc: subprocess.Popen | None = None
         self.seconds = 0
 
     def set_timeout(self, seconds: int):
-        if seconds == self.seconds and (self.proc is None) == (seconds == 0):
+        if seconds == self.seconds and (self.proc is not None) == (seconds > 0):
             return
         self.stop()
         self.seconds = seconds
-        if seconds <= 0 or not available()[0]:
+        exe = _exe()
+        if seconds <= 0 or not exe:
             return
-        exe = str(BIN) if BIN.exists() else f"{sys.executable} -m ghelper_linux"
-        self.proc = subprocess.Popen(
-            ["swayidle", "-w", "timeout", str(seconds), f"{exe} --action kbd_idle", "resume", f"{exe} --action kbd_wake"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.proc = subprocess.Popen([str(exe), str(seconds)], stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True)
+        threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
+
+    def _read(self, proc):
+        for line in proc.stdout:
+            cb = self.on_idle if line.strip() == "idle" else self.on_resume
+            if cb:
+                try:
+                    cb()
+                except Exception:
+                    pass
 
     def stop(self):
         if self.proc and self.proc.poll() is None:

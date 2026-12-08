@@ -15,6 +15,7 @@ behaviour (main window, Fans + Power, Extra, Slash, Updates, tray) with Linux ba
 | Aura keyboard, brightness, Slash bar | asusd Aura / Slash |
 | Charge limit, one-shot 100 % | asusd |
 | M4 / Fn+F5 / Fn+F4 bindings | reads the `Asus WMI hotkeys` input device (udev `uaccess` rule) |
+| Keyboard backlight timeout | `idle-helper/ghelper-idle`: KWin input-idle notification (ext-idle-notify v2) |
 | BIOS / driver updates | ROG support API (same as G-Helper), pacman |
 
 Features with no Linux backend on this laptop stay in the layout, greyed out, with a tooltip
@@ -29,7 +30,7 @@ GPU Power (TGP) + Dynamic Boost instead.
     bash install.sh          # asks for sudo once (helper, polkit policy, udev rule, resume service)
     bash install.sh --uninstall
 
-Needs `pyside6`, `python-dbus`, `asusctl` (asusd), `supergfxctl` and `swayidle` (installed by install.sh).
+Needs `pyside6`, `python-dbus`, `asusctl` (asusd), `supergfxctl`, plus `gcc` and `wayland` to build the small idle helper.
 
 ## CLI
 

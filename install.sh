@@ -14,6 +14,7 @@ UNIT=/etc/systemd/system/ghelper-linux-gpu.service
 
 if [[ "${1:-}" == "--uninstall" ]]; then
   pkill -x -f "python3 -m ghelper_linux.*" 2>/dev/null || true
+  rm -rf "$HOME/.local/lib/ghelper-linux"
   rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$HOME/.config/autostart/ghelper-linux.desktop"
   sudo systemctl disable ghelper-linux-gpu.service 2>/dev/null || true
   sudo rm -f "$HELPER" "$POLICY" "$UDEV" "$UNIT"
@@ -25,9 +26,9 @@ fi
 
 python3 -c 'import PySide6, dbus' || { echo "Needs python-pyside6 and python-dbus: sudo pacman -S pyside6 python-dbus"; exit 1; }
 
-command -v swayidle >/dev/null || { echo "== installing swayidle (keyboard backlight timeout)"; sudo pacman -S --needed --noconfirm swayidle; }
-
 echo "== user files"
+make -s -C "$ROOT/idle-helper"   # keyboard backlight timeout helper (needs gcc, wayland)
+install -Dm755 "$ROOT/idle-helper/ghelper-idle" "$HOME/.local/lib/ghelper-linux/ghelper-idle"
 mkdir -p "$(dirname "$BIN")" "$APPS" "$(dirname "$ICON")"
 cat > "$BIN" <<SH
 #!/bin/sh

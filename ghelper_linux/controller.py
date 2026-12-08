@@ -24,7 +24,7 @@ class Controller:
         self.armoury = asusd.Armoury()
         self.aura = asusd.Aura()
         self.slash = asusd.Slash()
-        self.idle = IdleWatcher()
+        self.idle = IdleWatcher(on_idle=self.kbd_idle, on_resume=self.kbd_wake)
         self.kbd_saved = None  # brightness before the idle timeout turned it off
 
     def save(self):
