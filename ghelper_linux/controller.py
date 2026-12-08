@@ -4,15 +4,17 @@ when the charger is plugged or unplugged."""
 from __future__ import annotations
 
 import logging
+import threading
+import time
 
-from . import config, model
-from .backend import asusd, display, gfx, nvgpu, platform_sysfs, sensors
+from . import config, model, sysfs
+from .backend import asusd, display, gfx, nvgpu, platform_sysfs, power, power_profiles, ryzen, sensors
 from .idle import IdleWatcher
 
 log = logging.getLogger("ghelper")
 
-# asus-armoury keys shown in Fans + Power, in G-Helper order
-CPU_LIMITS = [("ppt_pl1_spl", "SPL"), ("ppt_pl2_sppt", "SPPT"), ("ppt_fppt", "FPPT")]
+# asus-armoury keys shown in Fans + Power, in G-Helper order (see backend/power.py for the full mapping)
+CPU_LIMITS = [("ppt_pl1_spl", "SPL"), ("ppt_pl2_sppt", "SPPT"), ("ppt_pl3_fppt", "FPPT")]
 GPU_LIMITS = [("nv_dynamic_boost", "Dynamic Boost"), ("nv_temp_target", "Thermal Target"), ("nv_tgp", "GPU Power")]
 
 
@@ -33,20 +35,86 @@ class Controller:
         self.backlight = asusd.Backlight()
         self.idle = IdleWatcher(on_idle=self.kbd_idle, on_resume=self.kbd_wake)
         self.kbd_saved = None  # brightness before the idle timeout turned it off
+        # mode apply sequencing (ModeControl): worker generation, custom fan/power flags for the label
+        self._lock = threading.Lock()
+        self._gen = 0
+        self.sync = False           # tests: run the apply sequence inline
+        self.delay_scale = 1.0      # tests: 0 skips the 100 ms / 1 s firmware settle delays
+        self.on_applied = None      # UI hook, called from the worker thread when a mode finished applying
+        self.custom_fans, self.custom_power = False, 0
+        self.fans_result = ""
+        self.ryzen_state = {"cpu_uv": 0, "igpu_uv": 0, "cpu_temp": ryzen.ranges(self.cfg)["cpu_temp"][1]}
+        sensors.set_fan_max_rpm(sensors.fan_max(self.model.name, 0, self.cfg) * 100)
 
     def save(self):
         config.save(self.cfg)
 
-    # ------------------------------------------------------------ modes
+    # ------------------------------------------------------------ modes (app/Mode/Modes.cs, ModeControl.cs)
+    def modes(self) -> list[str]:
+        """Every mode in cycle order: Silent, Balanced, Turbo, then custom modes."""
+        return power.ids(self.cfg)
+
+    def mode_name(self, mode: str | None = None) -> str:
+        return power.name(self.cfg, mode if mode is not None else self.mode())
+
+    def mode_base(self, mode: str | None = None) -> str:
+        return power.base(self.cfg, mode if mode is not None else self.mode())
+
     def mode(self) -> str:
-        return self.platform.mode()
+        """The current mode id. A custom mode is current while the firmware runs its base mode; if the
+        firmware mode was changed elsewhere (asusctl, Fn+F5 handled by asusd, power-profiles-daemon,
+        AC/battery switching) the matching built-in mode is reported."""
+        b = self.platform.mode()
+        cur = self.cfg.get("performance_mode")
+        if cur and cur != b and power.exists(self.cfg, cur) and power.base(self.cfg, cur) == b:
+            return cur
+        return b
+
+    def mode_label(self) -> str:
+        """ModeControl.SetModeLabel: name, '+' with a custom fan curve, ' NNW' with custom power."""
+        try:
+            name = self.mode_name()
+        except Exception:  # noqa: BLE001
+            return "Mode"
+        return f"Mode: {name}" + ("+" if self.custom_fans else "") + \
+            (f" {self.custom_power}W" if self.custom_power > 0 else "")
+
+    def profile_owner(self) -> str:
+        """Who writes the firmware mode: 'asusd', 'power-profiles-daemon' / 'tuned-ppd', or 'sysfs'."""
+        if self.backend == "asusd":
+            return "asusd"
+        try:
+            if power_profiles.owns_platform_profile():
+                return power_profiles.daemon() or "power-profiles-daemon"
+        except Exception:  # noqa: BLE001
+            pass
+        return "sysfs"
+
+    def set_base(self, base: str):
+        """Switch the firmware mode. Without asusd, a running power-profiles-daemon/tuned-ppd owns
+        platform_profile: switch through it so it doesn't put its own profile back."""
+        if self.backend != "asusd":
+            try:
+                if power_profiles.owns_platform_profile():
+                    power_profiles.set_mode(base)
+                    return
+            except power_profiles.PPDError as e:
+                log.warning("power-profiles-daemon: %s", e)
+        self.platform.set_mode(base)
 
     def set_mode(self, mode: str, notify=None):
-        self.platform.set_mode(mode)
+        """SetPerformanceMode: switch the firmware mode now, then fans and power in the background."""
+        if not power.exists(self.cfg, mode):
+            mode = "balanced"
+        try:
+            old = self.mode()
+        except Exception:  # noqa: BLE001
+            old = None
+        self.cfg["performance_mode"] = mode
         self.remember_mode(mode)
-        self.apply_mode_settings(mode)
+        self.apply_mode(mode, old=old, set_profile=True)
         if notify:
-            notify(f"{mode.capitalize()} mode")
+            notify(f"{self.mode_name(mode)} mode")
 
     def remember_mode(self, mode: str):
         """G-Helper keeps the last mode separately for plugged in and on battery and restores it when
@@ -58,9 +126,10 @@ class Controller:
             self.save()
             if not getattr(self.platform, "native_auto_switch", True):
                 return
+            base = power.base(self.cfg, mode)
             a = self.platform.auto_switch()
-            ac = a["ac_mode"] if on_battery else mode
-            bat = mode if on_battery else a["battery_mode"]
+            ac = a["ac_mode"] if on_battery else base
+            bat = base if on_battery else a["battery_mode"]
             if (a["on_ac"], a["on_battery"], a["ac_mode"], a["battery_mode"]) != (True, True, ac, bat):
                 self.platform.set_auto_switch(True, True, ac, bat)
         except Exception as e:  # noqa: BLE001 - optional nicety
@@ -83,49 +152,411 @@ class Controller:
             log.warning("led battery: %s", e)
 
     def cycle_mode(self, reverse=False, notify=None) -> str:
-        nxt = self.platform.next_mode(self.mode(), reverse)
+        nxt = power.next_mode(self.cfg, self.mode(), reverse)
         self.set_mode(nxt, notify)
         return nxt
 
+    def add_mode(self) -> str | None:
+        """Fans + Power '+': a custom mode on the current base with the current mode's settings."""
+        try:
+            cur = self.mode()
+        except Exception:  # noqa: BLE001
+            cur = self.cfg.get("performance_mode", "balanced")
+        self.seed_mode(cur)
+        new = power.add(self.cfg, cur)
+        self.save()
+        if new:
+            self.set_mode(new)
+        return new
+
+    def remove_mode(self, mode: str):
+        if not power.is_custom(mode):
+            return
+        power.remove(self.cfg, mode)
+        for k in ("performance_mode", "mode_ac", "mode_battery"):
+            if self.cfg.get(k) == mode:
+                self.cfg.pop(k)
+        self.save()
+        self.set_mode("balanced")
+
+    def rename_mode(self, mode: str, name: str):
+        power.rename(self.cfg, mode, name)
+        self.save()
+
     def apply_mode_settings(self, mode: str):
-        """Re-apply this mode's saved limits/offsets (G-Helper 'Apply Power Limits' / 'Auto Apply')."""
+        """Re-apply this mode's saved fans/limits/clocks without switching the firmware mode
+        (start-up, resume from sleep, charger change; G-Helper 'Auto Apply')."""
+        self.apply_mode(mode, set_profile=False)
+
+    def apply_mode(self, mode: str, old: str | None = None, set_profile: bool = True):
+        """ModeControl.SetPerformanceMode: firmware mode, GPU clocks, then after 100 ms the fan curves
+        (a platform_profile write makes asus-wmi drop the custom curve: throttle_thermal_policy_write
+        clears every fan's 'enabled'), then after 1 s the power limits and Ryzen settings. Each new
+        call cancels the steps of the previous one that haven't run yet."""
+        with self._lock:
+            self._gen += 1
+            gen = self._gen
+        base = power.base(self.cfg, mode)
         mc = config.mode_cfg(self.cfg, mode)
-        if mc.get("auto_apply_power"):
-            keys = self.armoury.keys()
-            for key, val in mc.get("limits", {}).items():
-                if key in keys:
-                    try:
-                        self.set_limit(key, int(val))
-                    except asusd.AsusdError as e:
-                        log.warning("limit %s: %s", key, e)
+        self.seed_mode(mode)
+        # IsResetRequired (G14 2024): limits aren't reset when re-entering the same firmware mode
+        reset = bool(self.model.is_reset_required and old is not None and power.base(self.cfg, old) == base
+                     and self.custom_power > 0 and not mc.get("auto_apply_power"))
+        if set_profile and not reset:
+            self.set_base(base)
+        self.apply_os_settings(mode)
+        if self.sync:
+            self._sequence(mode, gen, reset, base, set_profile)
+            return None
+        t = threading.Thread(target=self._sequence, args=(mode, gen, reset, base, set_profile),
+                             name="ghelper-mode", daemon=False)
+        t.start()
+        return t
+
+    def _alive(self, gen: int) -> bool:
+        return gen == self._gen
+
+    def _sleep(self, seconds: float):
+        if self.delay_scale > 0:
+            time.sleep(seconds * self.delay_scale)
+
+    def _sequence(self, mode: str, gen: int, reset: bool, base: str, set_profile: bool):
+        try:
+            self.custom_fans, self.custom_power = False, 0
+            if reset:
+                self.platform.set_mode("balanced" if base == "turbo" else "turbo")   # "ModeReset"
+                self._sleep(1.5)
+                if not self._alive(gen):
+                    return
+                if set_profile:
+                    self.set_base(base)
+            self.apply_gpu_clocks(mode)
+            self._sleep(0.1)
+            if not self._alive(gen):
+                return
+            self.auto_fans(mode)
+            self._sleep(1.0)
+            if not self._alive(gen):
+                return
+            self.auto_power(mode)
+        except Exception as e:  # noqa: BLE001 - never kill the app from the worker
+            log.warning("apply mode %s: %s", mode, e)
+        finally:
+            if self.on_applied and self._alive(gen):
+                try:
+                    self.on_applied()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    # ------------------------------------------------------------ OS side of a mode
+    def apply_os_settings(self, mode: str):
+        """Energy preference (asusd's per-profile EPP; G-Helper's Windows power mode) and CPU boost."""
+        mc = config.mode_cfg(self.cfg, mode)
+        if "epp" in mc and self.backend == "asusd":
+            try:
+                base = power.base(self.cfg, mode)
+                if self.platform.epp(base) != int(mc["epp"]):
+                    self.platform.set_epp(base, int(mc["epp"]))
+            except asusd.AsusdError as e:
+                log.warning("epp: %s", e)
         if "cpu_boost" in mc:
             try:
                 self.set_cpu_boost(bool(mc["cpu_boost"]))
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 log.warning("cpu boost: %s", e)
-        # G-Helper always applies a mode's GPU clocks when switching to it
-        if mc.get("gpu_core") or mc.get("gpu_memory"):
+
+    def apply_gpu_clocks(self, mode: str):
+        """SetGPUClocks: NVIDIA offsets and core clock limit (skipped in Eco: the dGPU is off the bus)."""
+        if not nvgpu.gpu_present():
+            return
+        mc = config.mode_cfg(self.cfg, mode)
+        modes = [m for m in self.cfg.get("modes", {}).values() if isinstance(m, dict)]
+        # a mode without offsets resets them, but only once some mode uses them (no helper calls otherwise)
+        if any(m.get("gpu_core") or m.get("gpu_memory") for m in modes):
             try:
-                nvgpu.apply_offsets(mc.get("gpu_core", 0), mc.get("gpu_memory", 0))
+                nvgpu.apply_offsets(int(mc.get("gpu_core", 0)), int(mc.get("gpu_memory", 0)))
             except Exception as e:  # helper missing, GPU off in Eco, ...
                 log.warning("gpu offsets: %s", e)
-        if nvgpu.gpu_present() and \
-                any(m.get("gpu_clock_limit") for m in self.cfg.get("modes", {}).values()):
+        if any(m.get("gpu_clock_limit") for m in modes):
             try:
                 nvgpu.set_clock_limit(int(mc.get("gpu_clock_limit", 0)))
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 log.warning("gpu clock limit: %s", e)
+
+    # ------------------------------------------------------------ fan curves
+    def fan_names(self) -> list[str]:
+        """Fans with a custom curve on this laptop: 'cpu', 'gpu', and 'mid' when hwmon/asusd has pwm3."""
+        try:
+            return [c.fan.lower() for c in self.fans.get(self.mode_base())]
+        except Exception:  # noqa: BLE001
+            return []
+
+    def backend_curves(self, base: str) -> dict[str, asusd.FanCurve]:
+        try:
+            return {c.fan.lower(): c for c in self.fans.get(base)}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def seed_mode(self, mode: str):
+        """First use of a mode: take its fan curves and the 'Apply Fan Curve' state from the backend
+        (asusd keeps one curve per firmware mode), like LoadProfile reading the firmware default."""
+        mc = config.mode_cfg(self.cfg, mode)
+        base = power.base(self.cfg, mode)
+        missing = [f for f in ("cpu", "gpu", "mid") if not power.valid_curve(mc.get(f"fan_{f}"))]
+        if not missing and "auto_apply" in mc:
+            return
+        cur = self.backend_curves(base)
+        for fan in missing:
+            c = cur.get(fan)
+            if c is not None and any(c.pwm):
+                mc[f"fan_{fan}"] = list(c.temps) + list(c.percent)
+            elif c is not None or fan in ("cpu", "gpu"):
+                mc[f"fan_{fan}"] = power.fix_curve(power.default_curve(base, fan), self.fan_clamp())
+        if "auto_apply" not in mc:
+            mc["auto_apply"] = any(c.enabled for c in cur.values())
+        try:
+            self.save()
+        except OSError as e:
+            log.warning("save: %s", e)
+
+    def fan_clamp(self) -> bool:
+        return self.model.is_not_false("fan_clamp") if "fan_clamp" not in self.cfg else bool(self.cfg["fan_clamp"])
+
+    def mode_curve(self, mode: str, fan: str) -> list[int]:
+        mc = config.mode_cfg(self.cfg, mode)
+        c = mc.get(f"fan_{fan}")
+        if not power.valid_curve(c):
+            self.seed_mode(mode)
+            c = mc.get(f"fan_{fan}")
+        return list(c) if power.valid_curve(c) else power.default_curve(power.base(self.cfg, mode), fan)
+
+    def set_mode_curve(self, mode: str, fan: str, curve: list[int]):
+        config.mode_cfg(self.cfg, mode)[f"fan_{fan}"] = [int(v) for v in curve]
+        self.save()
+
+    def write_curves(self, mode: str, enabled: bool) -> bool:
+        """Write the mode's curves to every fan the backend has, then enable them (custom curve on)
+        or switch back to the firmware curves. Returns False if the backend refused."""
+        base = power.base(self.cfg, mode)
+        scale = int(self.cfg.get("fan_scale", 100))
+        ok = True
+        for fan in self.backend_curves(base):
+            if fan == "xgm":
+                continue
+            c = self.mode_curve(mode, fan)
+            pct = [max(0, min(100, p)) * scale // 100 for p in c[8:]]
+            try:
+                self.fans.set(base, asusd.FanCurve(fan.upper(), c[:8], asusd.FanCurve.pwm_from_percent(pct),
+                                                   enabled))
+            except Exception as e:  # noqa: BLE001
+                log.warning("fan curve %s: %s", fan, e)
+                ok = False
+        try:
+            self.fans.set_enabled(base, enabled)
+        except Exception as e:  # noqa: BLE001
+            log.warning("fan curves enable: %s", e)
+            ok = False
+        return ok
+
+    def auto_fans(self, mode: str, force: bool = False):
+        """ModeControl.AutoFans."""
+        self.custom_fans = False
+        mc = config.mode_cfg(self.cfg, mode)
+        base = power.base(self.cfg, mode)
+        if mc.get("auto_apply") or force:
+            ok = self.write_curves(mode, True)
+            self.custom_fans = ok
+            self.fans_result = "" if ok else "Model doesn't support custom fan curves"
+            # IsPowerRequired (FX507/517/707): the BIOS needs SPL/SPPT set after a custom curve
+            if ok and self.model.is_power_required and not mc.get("auto_apply_power"):
+                self._sleep(1.0)
+                for key in ("ppt_pl1_spl", "ppt_pl2_sppt"):
+                    try:
+                        self.set_limit(key, 80)
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("power limit fix %s: %s", key, e)
+        elif any(c.enabled for c in self.backend_curves(base).values()):
+            # asusd re-applies its stored curve on every mode switch: turn it off for this mode
+            self.write_curves(mode, False)
+
+    # ------------------------------------------------------------ power limits
+    def armoury_keys(self) -> list[str]:
+        try:
+            return self.armoury.keys()
+        except Exception:  # noqa: BLE001
+            return []
+
+    def limit_range(self, key: str) -> tuple[int, int, int]:
+        """(min, max, default) for a canonical limit key: firmware attribute, else model.Limits."""
+        attr = power.resolve(key, self.armoury_keys())
+        if attr:
+            try:
+                lim = self.armoury.get(attr)
+                if lim.max > 0:
+                    return lim.min, lim.max, lim.default
+            except Exception:  # noqa: BLE001
+                pass
+        return power.model_range(key, self.model.limits)
+
+    def mode_limits(self, mode: str) -> dict:
+        lim = config.mode_cfg(self.cfg, mode).setdefault("limits", {})
+        if "ppt_fppt" in lim and "ppt_pl3_fppt" not in lim:   # name used before asus-armoury
+            lim["ppt_pl3_fppt"] = lim.pop("ppt_fppt")
+        return lim
+
+    def ryzen_power(self) -> bool:
+        """AMD CPU without ASUS PPT attributes: SPL/sPPT/fPPT through ryzenadj."""
+        return power.resolve("ppt_pl1_spl", self.armoury_keys()) is None and ryzen.available()
+
+    def auto_power(self, mode: str):
+        """ModeControl.AutoPower."""
+        self.custom_power = 0
+        mc = config.mode_cfg(self.cfg, mode)
+        apply_power = bool(mc.get("auto_apply_power"))
+        if apply_power and not mc.get("auto_apply") and self.model.is_fan_required:
+            self.auto_fans(mode, force=True)
+            self._sleep(0.5)
+        if apply_power:
+            self.set_power(mode)
+        self._sleep(0.5)
+        self.set_gpu_power(mode)
+        self.auto_ryzen(mode)
+
+    def set_power(self, mode: str):
+        """ModeControl.SetPower: SPL/PL1 + sPPT/PL2 (+ fPPT, + CPU on all-AMD models), or ryzenadj."""
+        lim = self.mode_limits(mode)
+        keys = self.armoury_keys()
+        all_amd = power.is_all_amd(keys, self.model)
+        total = lim.get("ppt_pl1_spl")
+        slow = total if all_amd else lim.get("ppt_pl2_sppt", total)
+        fast = lim.get("ppt_pl3_fppt", slow)
+        values = {"ppt_pl1_spl": total, "ppt_pl2_sppt": slow, "ppt_pl3_fppt": fast,
+                  "ppt_apu_sppt": lim.get("ppt_apu_sppt")}
+        if power.resolve("ppt_pl1_spl", keys) is None and total is not None and ryzen.available():
+            lo, hi, _ = power.model_range("ppt_pl1_spl", self.model.limits)
+            if all(v is not None and lo <= int(v) <= hi for v in (total, slow, fast)):
+                try:
+                    ryzen.apply(stapm=int(total), fast=int(fast), slow=int(slow))
+                    self.custom_power = int(total)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("ryzenadj power: %s", e)
+            return
+        for key in power.CPU_KEYS:
+            v = values.get(key)
+            if v is None or not power.resolve(key, keys):
+                continue
+            if key == "ppt_pl2_sppt" and lim.get(key) is None and not all_amd:
+                continue            # not set by the user for this mode
+            if key == "ppt_pl3_fppt" and lim.get(key) is None:
+                continue
+            try:
+                self.set_limit(key, int(v))
+                if key == "ppt_pl1_spl" or (all_amd and key == "ppt_apu_sppt"):
+                    self.custom_power = int(v)
+            except Exception as e:  # noqa: BLE001
+                log.warning("limit %s: %s", key, e)
+
+    def set_gpu_power(self, mode: str):
+        """ModeControl.SetGPUPower: TGP, Dynamic Boost, Thermal Target (applied whenever saved)."""
+        lim = self.mode_limits(mode)
+        keys = self.armoury_keys()
+        for key in power.GPU_KEYS:
+            if lim.get(key) is None or not power.resolve(key, keys):
+                continue
+            try:
+                self.set_limit(key, int(lim[key]))
+            except Exception as e:  # noqa: BLE001
+                log.warning("limit %s: %s", key, e)
+
+    # ------------------------------------------------------------ AMD (ModeControl.SetRyzen / AutoRyzen)
+    def auto_ryzen(self, mode: str):
+        if not power.is_amd_cpu() or not ryzen.available():
+            return
+        if config.mode_cfg(self.cfg, mode).get("auto_uv"):
+            self.set_ryzen(mode)
+        else:
+            self.reset_ryzen()
+
+    def set_ryzen(self, mode: str) -> str:
+        """Curve Optimizer (CPU, iGPU) and CPU temperature limit for this mode in one ryzenadj call."""
+        mc = config.mode_cfg(self.cfg, mode)
+        rng = ryzen.ranges(self.cfg)
+        kw, text = {}, []
+        uv, iuv, temp = int(mc.get("cpu_uv", 0)), int(mc.get("igpu_uv", 0)), mc.get("cpu_temp")
+        if ryzen.supports_uv() and rng["cpu_uv"][0] <= uv <= rng["cpu_uv"][1]:
+            kw["coall"] = uv
+            text.append(f"CPU UV {uv}")
+        if ryzen.supports_uv_igpu() and rng["igpu_uv"][0] <= iuv <= rng["igpu_uv"][1]:
+            kw["cogfx"] = iuv
+            text.append(f"iGPU UV {iuv}")
+        lo, hi = rng["cpu_temp"]
+        if temp is not None and lo <= int(temp) <= hi and not (int(temp) == hi and self.ryzen_state["cpu_temp"] == hi):
+            kw["tctl"] = int(temp)
+            text.append(f"CPU Temp {temp}°C")
+        if not kw:
+            return ""
+        try:
+            ryzen.apply(**kw)
+            self.ryzen_state.update({k: v for k, v in (("cpu_uv", kw.get("coall")), ("igpu_uv", kw.get("cogfx")),
+                                                       ("cpu_temp", kw.get("tctl"))) if v is not None})
+            return ", ".join(text) + ": OK"
+        except Exception as e:  # noqa: BLE001
+            log.warning("ryzenadj: %s", e)
+            return ", ".join(text) + f": {e}"
+
+    def reset_ryzen(self):
+        """ResetRyzen: undo undervolt / temperature limit left by another mode."""
+        st, kw = self.ryzen_state, {}
+        hi = ryzen.ranges(self.cfg)["cpu_temp"][1]
+        if st["cpu_uv"]:
+            kw["coall"] = 0
+        if st["igpu_uv"]:
+            kw["cogfx"] = 0
+        if st["cpu_temp"] != hi:
+            kw["tctl"] = hi
+        if not kw:
+            return
+        try:
+            ryzen.apply(**kw)
+            self.ryzen_state.update({"cpu_uv": 0, "igpu_uv": 0, "cpu_temp": hi})
+        except Exception as e:  # noqa: BLE001
+            log.warning("ryzenadj reset: %s", e)
+
+    # ------------------------------------------------------------ fan calibration (FanSensorControl)
+    def start_calibration(self) -> bool:
+        """Turbo with every fan at 100 % so the real maximum speed can be measured."""
+        try:
+            self.set_base("turbo")
+            full = [20, 30, 40, 50, 60, 70, 80, 90]
+            for fan in self.backend_curves("turbo"):
+                self.fans.set("turbo", asusd.FanCurve(fan.upper(), full, [255] * 8, True))
+            self.fans.set_enabled("turbo", True)
+            return True
+        except Exception as e:  # noqa: BLE001
+            log.warning("calibration: %s", e)
+            return False
+
+    def finish_calibration(self, measured_rpm: dict[str, int]):
+        """Store measured maxima (100 RPM units like upstream), then restore the current mode."""
+        for i, fan in enumerate(("cpu", "gpu", "mid")):
+            v = round(measured_rpm.get(fan, 0) / 100)
+            if 30 < v < sensors.FAN_INADEQUATE_MAX:
+                self.cfg[f"fan_max_{i}"] = v
+        sensors.set_fan_max_rpm(sensors.fan_max(self.model.name, 0, self.cfg) * 100)
+        self.save()
+        try:
+            self.set_mode(self.cfg.get("performance_mode") or "balanced")
+        except Exception as e:  # noqa: BLE001
+            log.warning("calibration restore: %s", e)
 
     NO_TURBO = "/sys/devices/system/cpu/intel_pstate/no_turbo"     # Intel: 0 = boost on
     CPUFREQ_BOOST = "/sys/devices/system/cpu/cpufreq/boost"         # AMD / acpi-cpufreq: 1 = boost on
 
     def cpu_boost(self) -> bool | None:
         for path, on in ((self.NO_TURBO, "0"), (self.CPUFREQ_BOOST, "1")):
-            try:
-                with open(path) as f:
-                    return f.read().strip() == on
-            except OSError:
-                continue
+            v = sysfs.read(path)
+            if v is not None:
+                return v == on
         return None
 
     def set_cpu_boost(self, on: bool):
@@ -138,17 +569,18 @@ class Controller:
         'PPT group' tuning on (G-Helper likewise ties power limits to the custom curve)."""
         if self.platform.tuning():
             return
-        mode = self.mode()
+        mode = self.mode_base()
         self.fans.set_enabled(mode, True)  # keeps the profile's current points
         self.platform.set_tuning(True)
 
     def set_limit(self, key: str, value: int):
-        """Write one asus-armoury limit. Unchanged values are skipped: every GPU write makes
-        asusd restart nvidia-powerd, and too many restarts make systemd give up on it."""
+        """Write one asus-armoury limit (canonical key or attribute name). Unchanged values are skipped:
+        every GPU write makes asusd restart nvidia-powerd, and too many restarts make systemd give up on it."""
+        attr = power.resolve(key, self.armoury_keys()) or key
         self.ensure_tuning()
-        if self.armoury.get(key).value == int(value):
+        if self.armoury.get(attr).value == int(value):
             return
-        self.armoury.set(key, int(value))
+        self.armoury.set(attr, int(value))
 
     # ------------------------------------------------------------ battery
     def set_charge_limit(self, pct: int) -> int:
@@ -222,11 +654,20 @@ class Controller:
     def on_power_change(self, on_battery: bool):
         """Charger plugged/unplugged. asusd switches the performance mode itself; without it the
         mode last used on this power source is restored here (G-Helper's per-source mode memory)."""
-        if not getattr(self.platform, "native_auto_switch", True):
-            want = self.cfg.get("mode_battery" if on_battery else "mode_ac")
+        want = self.cfg.get("mode_battery" if on_battery else "mode_ac")
+        if want and not power.exists(self.cfg, want):
+            want = None
+        try:
+            cur = self.mode()
+        except asusd.AsusdError:
+            cur = None
+        mode_applied = False
+        if want and want != cur and (power.is_custom(want) or not getattr(self.platform, "native_auto_switch", True)):
+            # AutoPerformance: the mode last used on this power source (asusd only switches built-in modes)
             try:
-                if want and want != self.mode():
-                    self.platform.set_mode(want)
+                self.cfg["performance_mode"] = want
+                self.apply_mode(want, old=cur, set_profile=True)
+                mode_applied = True
             except asusd.AsusdError as e:
                 log.warning("auto mode: %s", e)
         if self.cfg.get("gpu_auto"):
@@ -249,7 +690,8 @@ class Controller:
                 log.warning("kbd brightness: %s", e)
         self.update_idle(on_battery)
         self.apply_led_battery(on_battery)
-        try:
-            self.apply_mode_settings(self.mode())
-        except asusd.AsusdError as e:
-            log.warning("mode settings: %s", e)
+        if not mode_applied:
+            try:
+                self.apply_mode_settings(self.mode())
+            except asusd.AsusdError as e:
+                log.warning("mode settings: %s", e)
