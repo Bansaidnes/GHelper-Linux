@@ -13,7 +13,6 @@ import sys
 import tempfile
 
 FIXTURES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "sysfs")
-WINDOWS = ["settings", "fans", "extra", "slash", "updates"]
 
 
 def fixtures() -> list[str]:
@@ -55,8 +54,9 @@ def run(fixture: str, shots: str | None = None, windows=None) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setStyleSheet(theme.QSS)
     ctl = Controller()
+    from .ui import windows as registry
     failed, built = 0, {}
-    for n in windows or (WINDOWS if shots else ["settings"]):
+    for n in windows or (["settings", *registry.names()] if shots else ["settings"]):
         try:
             w = make(n, ctl)
             w.setWindowTitle(f"[{fixture}] {w.windowTitle()}")
