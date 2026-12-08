@@ -147,7 +147,8 @@ def test_boost_intel_vs_amd(helper, fake):
 
 
 def test_boost_unavailable_dies(helper, fake):
-    fake("gu605cw")
+    root = fake("gu605cw")
+    (root / "sys/devices/system/cpu/intel_pstate/no_turbo").unlink()   # neither boost control present
     with pytest.raises(SystemExit):
         helper.set_boost(True)
 

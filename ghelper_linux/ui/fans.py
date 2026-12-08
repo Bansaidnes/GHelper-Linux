@@ -1,57 +1,88 @@
-"""Fans + Power window, after G-Helper's Fans form (app/Fans.Designer.cs):
-CPU | GPU tabs with power and GPU sliders on the left, fan curves per mode on the right."""
+"""Fans + Power window, after G-Helper's Fans form (app/Fans.cs, app/Fans.Designer.cs):
+CPU | GPU | Advanced tabs with power, GPU and Ryzen sliders on the left; the mode selector (remove,
+rename, modes, add) and the fan curves (CPU, GPU, Mid, XG Mobile) of the current mode on the right."""
 from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QMessageBox, QStackedWidget,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel, QMessageBox, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from .. import config
-from ..backend import asusd, nvgpu
-from ..controller import CPU_LIMITS
+from ..backend import asusd, nvgpu, power, ryzen, sensors
+from ..controller import CPU_LIMITS  # noqa: F401 - kept for callers importing it from here
 from . import theme
-from .theme import RButton, TrackBar, apply_check, combo, fans_title, px, tip, unavailable
+from .theme import RButton, TrackBar, apply_check, combo, fans_title, px, tip
 
 log = logging.getLogger("ghelper")
-MODES = ["silent", "balanced", "turbo"]
+MODES = list(power.BASES)
 TMIN, TMAX = 20, 110  # Fans.cs tempMin / tempMax
+FAN_INDEX = {"cpu": 0, "gpu": 1, "mid": 2, "xgm": 3}
+CHART_TITLES = {"cpu": "CPU Fan Profile", "gpu": "GPU Fan Profile", "mid": "Mid Fan Profile", "xgm": "XG Mobile"}
+CHART_COLORS = {"cpu": theme.COLOR_STANDARD, "gpu": theme.COLOR_TURBO, "mid": theme.COLOR_ECO, "xgm": "#FFA500"}
+RISKY = ("Undervolting is an experimental and risky feature. If applied values are too low for your hardware, "
+         "it can become unstable, shut down or cause data corruption. If you want to try - start from small "
+         "values first, click Apply and test what works for you.")
 
 
 class FanChart(QWidget):
-    """8-point fan curve, temperature (x) vs fan % (y); points are draggable like in G-Helper."""
+    """8-point fan curve, temperature (x) vs fan % (y); points are draggable like in G-Helper
+    (ChartCPU_MouseMove / AdjustAllLevels: neighbours follow, Shift drags the whole curve, the
+    'dymin' rule keeps high temperatures from getting too low a speed). Clicking the Y axis switches
+    between RPM and % labels."""
     changed = Signal()
+    axis_clicked = Signal()
+    hint = Signal(bool)
 
-    def __init__(self, title: str, color: str):
+    def __init__(self, fan: str, product: str = "", cfg: dict | None = None):
         super().__init__()
-        self.title, self.color = title, QColor(color)
+        self.fan = fan
+        self.product, self.cfg = product, cfg or {}
+        self.title = CHART_TITLES[fan] + ", RPM/°C"
+        self.color = QColor(CHART_COLORS[fan])
+        self.active = True
+        self.rpm = True
         self.temps = [30, 40, 50, 60, 70, 80, 90, 100]
         self.pct = [0] * 8
         self.drag = None
+        self.hover = None
         self.clamp = True
         self.setMinimumSize(380, 200)
         self.setMouseTracking(True)
 
-    def set_curve(self, temps, pct):
-        self.temps, self.pct = list(temps), list(pct)
+    def set_curve(self, curve: list[int]):
+        self.temps, self.pct = list(curve[:8]), list(curve[8:])
         self.update()
+
+    def curve(self) -> list[int]:
+        return [int(round(t)) for t in self.temps] + [int(round(p)) for p in self.pct]
+
+    def y_label(self, p: int, unit: str = "") -> str:
+        """Fans.ChartYLabel."""
+        if p == 0:
+            return "OFF"
+        if self.rpm:
+            i = FAN_INDEX[self.fan]
+            lo, hi = sensors.fan_min(self.product, i), sensors.fan_max(self.product, i, self.cfg)
+            return f"{int(200 * ((lo * 100 + (hi - lo) * p) // 200))}{unit}"
+        return f"{p}%"
 
     def _area(self) -> QRectF:
         # MS Chart inner plot area: title on top, Y labels left, X labels below
-        return QRectF(40, 26, self.width() - 52, self.height() - 26 - 22)
+        return QRectF(46, 26, self.width() - 58, self.height() - 26 - 22)
 
     def _xy(self, t, p) -> QPointF:
         a = self._area()
         t = min(TMAX, max(TMIN, t))
         return QPointF(a.left() + (t - TMIN) / (TMAX - TMIN) * a.width(), a.bottom() - p / 100 * a.height())
 
-    def _tp(self, pos) -> tuple[int, int]:
+    def _tp(self, pos) -> tuple[float, float]:
         a = self._area()
         t = TMIN + (pos.x() - a.left()) / a.width() * (TMAX - TMIN)
         p = (a.bottom() - pos.y()) / a.height() * 100
-        return round(t), round(p)
+        return t, p
 
     def paintEvent(self, _e):
         q = QPainter(self)
@@ -76,24 +107,25 @@ class FanChart(QWidget):
             q.drawLine(QPointF(a.left(), y), QPointF(a.right(), y))
             q.setPen(fore)
             q.drawLine(QPointF(a.left() - 3, y), QPointF(a.left(), y))
-            q.drawText(QRectF(0, y - 7, a.left() - 5, 14), Qt.AlignRight | Qt.AlignVCenter,
-                       "OFF" if p == 0 else f"{p}%")
+            q.drawText(QRectF(0, y - 7, a.left() - 5, 14), Qt.AlignRight | Qt.AlignVCenter, self.y_label(p))
         tf = theme.ui_font(12)
         q.setFont(tf)
         q.setPen(fore)
         q.drawText(QRectF(0, 4, self.width(), 18), Qt.AlignHCenter | Qt.AlignTop, self.title)
+        color = self.color if self.active else QColor("gray")
         pts = [self._xy(t, p) for t, p in zip(self.temps, self.pct)]
-        q.setPen(QPen(self.color, 1.5))
+        q.setPen(QPen(color, 1.5))
         for i in range(7):
             q.drawLine(pts[i], pts[i + 1])
         q.setPen(Qt.NoPen)
-        q.setBrush(self.color)
+        q.setBrush(color)
         for i, pt in enumerate(pts):
             r = 5.5 if i == self.drag else 4.5   # MarkerSize 10
             q.drawEllipse(pt, r, r)
-        if self.drag is not None:            # labelTip
-            pt = pts[self.drag]
-            text = f"{self.temps[self.drag]}°C, {self.pct[self.drag]}%"
+        shown = self.drag if self.drag is not None else self.hover
+        if shown is not None:            # labelTip
+            pt = pts[shown]
+            text = f"{round(self.temps[shown])}°C, {self.y_label(round(self.pct[shown]), ' RPM')}"
             q.setFont(tf)
             w = q.fontMetrics().horizontalAdvance(text) + 8
             box = QRectF(min(pt.x() + 8, self.width() - w - 2), max(2, pt.y() - 26), w, 20)
@@ -101,37 +133,83 @@ class FanChart(QWidget):
             q.setPen(fore)
             q.drawText(box, Qt.AlignCenter, text)
 
-    def mousePressEvent(self, e):
+    def _nearest(self, pos):
         pts = [self._xy(t, p) for t, p in zip(self.temps, self.pct)]
-        d = [(pt - e.position()).manhattanLength() for pt in pts]
+        d = [(pt - pos).manhattanLength() for pt in pts]
         i = min(range(8), key=lambda k: d[k])
-        self.drag = i if d[i] < 24 else None
+        return i if d[i] < 24 else None
+
+    def mousePressEvent(self, e):
+        if e.position().x() < self._area().left():      # Y axis labels: RPM <-> %
+            self.axis_clicked.emit()
+            return
+        self.drag = self._nearest(e.position())
+        self.update()
+
+    def leaveEvent(self, _e):
+        self.hover = None
+        self.hint.emit(False)
         self.update()
 
     def mouseMoveEvent(self, e):
         if self.drag is None:
+            h = self._nearest(e.position())
+            if h != self.hover:
+                self.hover = h
+                self.hint.emit(h is not None)
+                self.update()
             return
         i = self.drag
-        t, p = self._tp(e.position())
-        lo_t = self.temps[i - 1] + 1 if i else TMIN
-        hi_t = self.temps[i + 1] - 1 if i < 7 else TMAX
-        t = max(lo_t, min(hi_t, t))
+        dx, dy = self._tp(e.position())
+        dx = max(TMIN, min(TMAX, dx))
+        dy = max(0.0, min(100.0, dy))
+        dy = max(dy, (dx - 70) * 1.2)                   # dymin
         if self.clamp:
-            p = round(p / 5) * 5
-        p = max(0, min(100, p))
-        self.temps[i], self.pct[i] = t, p
-        # curves must not go down as temperature rises (asusd/firmware rule)
-        for k in range(i + 1, 8):
-            self.pct[k] = max(self.pct[k], p)
-        for k in range(i):
-            self.pct[k] = min(self.pct[k], p)
+            dx = max(30 + i * 10, min(30 + i * 10 + 9, dx))
+        if QApplication.keyboardModifiers() & Qt.ShiftModifier:
+            delta = dy - self.pct[i]
+            self.pct = [max(0.0, min(100.0, p + delta)) for p in self.pct]
+            self.temps[i] = dx
+        else:
+            self.temps[i], self.pct[i] = dx, dy
+            adjust_levels(self.temps, self.pct, i, dx, dy)
         self.update()
 
     def mouseReleaseEvent(self, _e):
         if self.drag is not None:
             self.drag = None
+            self.temps = [round(t) for t in self.temps]
+            self.pct = [round(p) for p in self.pct]
             self.update()
             self.changed.emit()
+
+
+def adjust_levels(temps: list, pct: list, index: int, x: float, y: float):
+    """Fans.AdjustAllLevels: points after a dragged point are raised to it (speed and temperature),
+    points before it are lowered."""
+    n = len(pct)
+    if index < n - 1:
+        if y > pct[index + 1]:
+            for i in range(index + 1, n):
+                if pct[i] >= y:
+                    break
+                pct[i] = y
+        if x > temps[index + 1]:
+            for i in range(index + 1, n):
+                if temps[i] >= x:
+                    break
+                temps[i] = x
+    if index > 0:
+        if y <= int(pct[index - 1]):
+            for i in range(index - 1, -1, -1):
+                if pct[i] < y:
+                    break
+                pct[i] = int(y)
+        if x < temps[index - 1]:
+            for i in range(index - 1, -1, -1):
+                if temps[i] <= x:
+                    break
+                temps[i] = x
 
 
 POWER_MODES = [("Best power efficiency", asusd.EPP["power"]), ("Balanced power", asusd.EPP["balance_power"]),
@@ -142,6 +220,7 @@ class SliderRow(QWidget):
     """Fans slider panel (panelX, 124 Designer px): title label at (10,10), bold value right-aligned
     at the right edge, RTrackBar underneath at (6,48)."""
     released = Signal(int)
+    moved = Signal(int)
 
     def __init__(self, title, unit="W", lo=0, hi=100, step=1, signed=False, tick=5, fmt=None):
         super().__init__()
@@ -155,6 +234,7 @@ class SliderRow(QWidget):
         self.s = TrackBar(lo, hi, step, tick)
         self.s.setParent(self)
         self.s.valueChanged.connect(self._show)
+        self.s.valueChanged.connect(self.moved.emit)
         self.s.sliderReleased.connect(lambda: self.released.emit(self.value()))
         self._show(self.s.value())
 
@@ -164,6 +244,10 @@ class SliderRow(QWidget):
         self.lab.adjustSize()
         self.s.setGeometry(px(6), px(48), w - px(12), px(90))
         super().resizeEvent(e)
+
+    def set_title(self, text):
+        self.lab.setText(text)
+        self.lab.adjustSize()
 
     def _show(self, v):
         if self.fmt:
@@ -177,25 +261,32 @@ class SliderRow(QWidget):
             self.s.setRange(lo, hi)
         self.s.setValue(int(v))
         self.s.blockSignals(False)
-        self._show(int(v))
+        self._show(self.s.value())
 
     def value(self):
         return self.s.value()
 
 
-CPU_LABELS = {"ppt_pl1_spl": "PL1 (CPU sustained)", "ppt_pl2_sppt": "PL2 (CPU long boost)",  # Intel names
-              "ppt_fppt": "fPPT (CPU short boost)"}
 BOOST_MODES = [("Disabled", 0), ("Enabled", 1)]
 
 
 class FansWindow(QWidget):
+    applied = Signal()
+
     def __init__(self, ctl):
         super().__init__()
         self.ctl = ctl
+        self.product = ctl.model.name
         self.setWindowTitle("Fans and Power")
-        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowMaximizeButtonHint)  # MinimizeBox/MaximizeBox as in the Designer
+        cpu = power.cpu_name()
+        if cpu:                                       # InitCPU
+            self.setWindowTitle(f"Fans and Power - {cpu}")
+        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowMaximizeButtonHint)
         self.resize(px(1350), px(1100))               # ClientSize 1350 x 1100
-        self.setMinimumHeight(px(2 * 200 + 100) * 2 // 2)   # Fans.cs: chartCount * 200 + 100
+        self.setMinimumHeight(px(2 * 200 + 100))      # Fans.cs: chartCount * 200 + 100
+        self.armoury = ctl.armoury_keys()
+        self.amd = power.is_amd_cpu()
+        self.all_amd = power.is_all_amd(self.armoury, ctl.model)
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -212,43 +303,69 @@ class FansWindow(QWidget):
         nav.setSpacing(px(8))
         self.btn_cpu = RButton("CPU", secondary=True, accent="standard", radius=2, checkable=True, height=px(58))
         self.btn_gpu = RButton("GPU", secondary=True, accent="turbo", radius=2, checkable=True, height=px(58))
-        for b in (self.btn_cpu, self.btn_gpu):
+        self.btn_adv = RButton("Advanced", secondary=True, accent="gray", radius=2, checkable=True, height=px(58))
+        for b in (self.btn_cpu, self.btn_gpu, self.btn_adv):
             nav.addWidget(b)
         left.addWidget(nav_w)
         self.pages = QStackedWidget()
         left.addWidget(self.pages, 1)
         self.btn_cpu.clicked.connect(lambda: self.show_tab(0))
         self.btn_gpu.clicked.connect(lambda: self.show_tab(1))
+        self.btn_adv.clicked.connect(lambda: self.show_tab(2))
+        self.pages.addWidget(self._build_cpu())
+        self.pages.addWidget(self._build_gpu())
+        self.pages.addWidget(self._build_advanced())
+        root.addWidget(left_w)
+        root.addWidget(self._build_fans(), 1)
+        # the GPU tab only for an NVIDIA dGPU or ASUS GPU power attributes (Fans.InitGPU hides it otherwise)
+        self.btn_gpu.setVisible(nvgpu.gpu_present() or any(power.resolve(k, self.armoury) for k in power.GPU_KEYS))
+        self.btn_adv.setVisible(self.amd)              # buttonAdvanced.Visible = CpuInfo.IsAMD
+        self.show_tab(0)
+        self._gpu_info_loaded = False
+        self.calib = None
+        self.applied.connect(self.after_apply)
 
-        # ---- panelPower
+    # ================================================================== layout
+    def _combo_panel(self, c):
+        """panelPowerMode / panelBoost: 64 high, combo 329 wide at (13, 12)."""
+        w = QWidget()
+        w.setFixedHeight(px(64))
+        c.setParent(w)
+        c.setGeometry(px(13), px(12), px(329), px(40))
+        return w
+
+    def _build_cpu(self) -> QWidget:
+        """panelPower: Power Mode, CPU Boost, Power Limits (SPL/PL1, sPPT/PL2, fPPT, CPU), Apply."""
         cpu = QWidget()
         cl = QVBoxLayout(cpu)
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(0)
-        hdr, _ = fans_title("icons8-gauge-32.png", "Power Mode")
-        cl.addWidget(hdr)
         self.combo_epp = combo()
         for text, val in POWER_MODES:
             self.combo_epp.addItem(text, val)
         self.combo_epp.setToolTip("CPU energy preference (EPP) for this performance mode,\n"
                                   "the Linux counterpart of Windows power modes.")
         self.combo_epp.currentIndexChanged.connect(self.set_epp)
-        cl.addWidget(self._combo_panel(self.combo_epp))
-        hdr, _ = fans_title("icons8-rocket-32.png", "CPU Boost")
-        cl.addWidget(hdr)
+        self.epp_widgets = [fans_title("icons8-gauge-32.png", "Power Mode")[0], self._combo_panel(self.combo_epp)]
         self.combo_boost = combo()
         for text, val in BOOST_MODES:
             self.combo_boost.addItem(text, val)
-        self.combo_boost.setToolTip("Intel Turbo Boost for this performance mode")
+        self.combo_boost.setToolTip(("AMD Core Performance Boost" if self.amd else "Intel Turbo Boost")
+                                    + " for this performance mode")
         self.combo_boost.currentIndexChanged.connect(self.set_boost)
-        cl.addWidget(self._combo_panel(self.combo_boost))
-        hdr, _ = fans_title("icons8-processor-32.png", "Power Limits")
-        cl.addWidget(hdr)
-        self.cpu_rows = {}
-        for key, _label in CPU_LIMITS:
-            r = SliderRow(CPU_LABELS.get(key, key))
+        self.boost_widgets = [fans_title("icons8-rocket-32.png", "CPU Boost")[0], self._combo_panel(self.combo_boost)]
+        for w in self.epp_widgets + self.boost_widgets:
+            cl.addWidget(w)
+        self.limits_title = fans_title("icons8-processor-32.png", "Power Limits")[0]
+        cl.addWidget(self.limits_title)
+        self.cpu_rows: dict[str, SliderRow] = {}
+        self.cpu_keys = power.visible_cpu_keys(self.armoury, self.amd, self.all_amd, self.ctl.ryzen_power())
+        for key in power.CPU_KEYS:
+            r = SliderRow(power.cpu_label(key, self.amd, self.all_amd))
+            r.moved.connect(lambda v, k=key: self.cpu_moved(k, v))
             r.released.connect(lambda v, k=key: self.limit_changed(k, v))
             self.cpu_rows[key] = r
+            r.setVisible(key in self.cpu_keys)
             cl.addWidget(r)
         box = QWidget()                                 # panelApplyPower: Padding(15)
         bl = QVBoxLayout(box)
@@ -258,15 +375,20 @@ class FansWindow(QWidget):
         self.check_power.toggled.connect(self.toggle_power)
         bl.addWidget(self.check_power)
         cl.addWidget(box)
+        self.limits_title.setVisible(bool(self.cpu_keys))   # panelTitleCPU / panelApplyPower
+        box.setVisible(bool(self.cpu_keys))
+        if self.ctl.ryzen_power() and self.cpu_keys:
+            self.check_power.setToolTip("Applied through ryzenadj (no ASUS power-limit attributes on this model)")
         cl.addStretch(1)
-        self.pages.addWidget(cpu)
+        return cpu
 
-        # ---- panelGPU: Padding(0, 0, 0, 18)
+    def _build_gpu(self) -> QWidget:
+        """panelGPU: Core Clock Limit, Core / Memory Clock Offset, GPU Power, Dynamic Boost, Thermal Target."""
         gpu = QWidget()
         gl = QVBoxLayout(gpu)
-        gl.setContentsMargins(0, 0, 0, px(18))
+        gl.setContentsMargins(0, 0, 0, px(18))         # Padding(0, 0, 0, 18)
         gl.setSpacing(0)
-        hdr, _ = fans_title("icons8-video-card-32.png", "GPU Settings")
+        hdr, self.lab_gpu = fans_title("icons8-video-card-32.png", "GPU Settings")
         gl.addWidget(hdr)
         self.row_clk = SliderRow("Core Clock Limit", "MHz", 0, 3135, 15, tick=50,
                                  fmt=lambda v: "Default" if v < 300 else f"{v} MHz")
@@ -277,166 +399,619 @@ class FansWindow(QWidget):
         self.row_core.released.connect(lambda _v: self.gpu_offsets())
         self.row_mem.released.connect(lambda _v: self.gpu_offsets())
         for r in (self.row_clk, self.row_core, self.row_mem):
+            r.setVisible(nvgpu.gpu_present())
             gl.addWidget(r)
-        self.gpu_rows = {}
+        self.base_tgp = None
+        if power.BASE_TGP in self.armoury:
+            try:
+                self.base_tgp = self.ctl.armoury.get(power.BASE_TGP).value or None
+            except Exception:  # noqa: BLE001
+                self.base_tgp = None
+        self.gpu_rows: dict[str, SliderRow] = {}
         for key, label, unit in (("nv_tgp", "GPU Power", "W"), ("nv_dynamic_boost", "Dynamic Boost", "W"),
-                                 ("nv_temp_target", "Temperature Target", "°C")):
-            r = SliderRow(label, unit)
+                                 ("nv_temp_target", "Thermal Target", "°C")):
+            fmt = self._tgp_fmt if key == "nv_tgp" else None
+            r = SliderRow(label, unit, fmt=fmt)
             r.released.connect(lambda v, k=key: self.limit_changed(k, v))
+            r.setVisible(power.resolve(key, self.armoury) is not None)
             self.gpu_rows[key] = r
             gl.addWidget(r)
-        self.gpu_rows["nv_tgp"].setToolTip(
-            "Watts the firmware adds on top of the 80 W base (G-Helper on Windows: 0-75 with this vBIOS).\n"
-            "Measured under load: +20 = 90 W, +40 = 124 W, +60 = 143 W, +75 and above = ~164 W (plateau).\n"
-            "The Linux minimum (80) is already past Windows G-Helper's maximum.")
+        if self.ctl.model.has("GU605C"):
+            self.gpu_rows["nv_tgp"].setToolTip(
+                "Measured under load on a GU605CW: +20 = 90 W, +40 = 124 W, +60 = 143 W, +75 and above = ~164 W "
+                "(plateau). nvidia-powerd sets the live limit on top of this.")
         self.lab_vbios = tip()
         self.lab_vbios.setContentsMargins(px(10), px(10), px(10), 0)
         gl.addWidget(self.lab_vbios)
         gl.addStretch(1)
-        self.pages.addWidget(gpu)
-        root.addWidget(left_w)
+        return gpu
 
-        # ================= panelFans: Dock Fill, Padding(0, 0, 10, 0)
+    def _tgp_fmt(self, v):
+        r = self.gpu_rows.get("nv_tgp")
+        return power.tgp_text(v, self.base_tgp, r.s.minimum() if r else 0)
+
+    def _build_advanced(self) -> QWidget:
+        """panelAdvanced: Temp Limit, Undervolting (CPU, iGPU), risk note, Apply, Auto Apply (AMD only)."""
+        adv = QWidget()
+        al = QVBoxLayout(adv)
+        al.setContentsMargins(0, 0, 0, 0)
+        al.setSpacing(0)
+        self.adv_ok = ryzen.available()
+        if not self.adv_ok:                              # panelDownload: PawnIO -> ryzenadj on Linux
+            t = tip("Temperature limit and undervolting need ryzenadj (install it from your distribution, "
+                    "e.g. the 'ryzenadj' package) and the G-Helper Linux root helper (install.sh).")
+            t.setContentsMargins(px(20), px(20), px(20), px(20))
+            al.addWidget(t)
+            al.addStretch(1)
+            return adv
+        rng = ryzen.ranges(self.ctl.cfg)
+        al.addWidget(fans_title("icons8-temperature-32.png", "Temp Limit")[0])
+        lo, hi = rng["cpu_temp"]
+        self.row_temp = SliderRow("CPU Temp Limit", "°C", lo, hi, 1,
+                                  fmt=lambda v, hi=hi: "Default" if v >= hi else f"{v}°C")
+        self.row_temp.moved.connect(self.advanced_scroll)
+        al.addWidget(self.row_temp)
+        self.uv_title = fans_title("icons8-voltage-32.png", "Undervolting")[0]
+        al.addWidget(self.uv_title)
+        self.row_uv = SliderRow("CPU", "", *rng["cpu_uv"], 1, fmt=str)
+        self.row_uv_igpu = SliderRow("iGPU", "", *rng["igpu_uv"], 1, fmt=str)
+        for r in (self.row_uv, self.row_uv_igpu):
+            r.moved.connect(self.advanced_scroll)
+            al.addWidget(r)
+        self.lab_risky = tip(RISKY)
+        self.lab_risky.setContentsMargins(px(10), px(10), px(10), px(5))
+        al.addWidget(self.lab_risky)
+        uv = ryzen.supports_uv()
+        for w in (self.uv_title, self.row_uv, self.lab_risky):
+            w.setVisible(uv)
+        self.row_uv_igpu.setVisible(ryzen.supports_uv_igpu())
+        box = QWidget()                                 # panelAdvancedApply: Padding(15)
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(px(15), px(15), px(15), px(15))
+        b = RButton("Apply", secondary=True, radius=2, height=px(50))
+        b.clicked.connect(self.apply_advanced)
+        bl.addWidget(b)
+        al.addWidget(box)
+        box2 = QWidget()                                # panelAdvancedAlways: Padding(16, 0, 16, 15)
+        b2 = QVBoxLayout(box2)
+        b2.setContentsMargins(px(16), 0, px(16), px(15))
+        self.check_uv = apply_check("Auto Apply")
+        self.check_uv.setFixedHeight(px(46))
+        self.check_uv.toggled.connect(self.toggle_uv)
+        b2.addWidget(self.check_uv)
+        al.addWidget(box2)
+        al.addStretch(1)
+        return adv
+
+    def _build_fans(self) -> QWidget:
+        """panelFans: title with the mode table, fan charts, Factory Defaults / Calibrate / Apply."""
         fans_w = QWidget()
         right = QVBoxLayout(fans_w)
-        right.setContentsMargins(0, 0, px(10), 0)
+        right.setContentsMargins(0, 0, px(10), 0)       # Padding(0, 0, 10, 0)
         right.setSpacing(0)
         title = QWidget()                               # panelTitleFans 66: picture (18,18), label (53,17)
         title.setFixedHeight(px(66))
         tl = QHBoxLayout(title)
-        tl.setContentsMargins(px(18), 0, px(4) + px(6), 0)
+        tl.setContentsMargins(px(18), 0, px(4), 0)
         tl.setSpacing(px(3))
         tl.addWidget(theme.Picture("icons8-fan-32.png"), 0, Qt.AlignVCenter)
         self.lab_fans = QLabel("BIOS Fan Curves")
         self.lab_fans.setObjectName("title")
         tl.addWidget(self.lab_fans, 0, Qt.AlignVCenter)
         tl.addStretch(1)
+        # tableLayoutModes: remove 60 | rename 60 | combo | add 60, buttons 54 x 46
+        self.btn_remove = RButton("", "icons8-remove-64.png", secondary=True, radius=2, layout="before", height=px(46))
+        self.btn_rename = RButton("", "icons8-edit-32.png", secondary=True, radius=2, layout="before", height=px(46))
+        self.btn_add = RButton("", "icons8-add-64.png", secondary=True, radius=2, layout="before", height=px(46))
+        for b, t in ((self.btn_remove, "Remove this custom mode"), (self.btn_rename, "Rename this custom mode"),
+                     (self.btn_add, "Add a custom mode based on the current one")):
+            b.setFixedWidth(px(54))
+            b.setToolTip(t)
+        self.btn_remove.clicked.connect(self.remove_mode)
+        self.btn_rename.clicked.connect(self.rename_toggle)
+        self.btn_add.clicked.connect(self.add_mode)
         self.combo_mode = combo()                       # comboModes 290 wide
         self.combo_mode.setFixedWidth(px(290))
-        self.combo_mode.addItems([m.capitalize() for m in MODES])
-        self.combo_mode.currentIndexChanged.connect(self.load_mode)
+        self.combo_mode.activated.connect(self.mode_selected)
+        tl.addWidget(self.btn_remove, 0, Qt.AlignVCenter)
+        tl.addWidget(self.btn_rename, 0, Qt.AlignVCenter)
         tl.addWidget(self.combo_mode, 0, Qt.AlignVCenter)
+        tl.addWidget(self.btn_add, 0, Qt.AlignVCenter)
         right.addWidget(title)
         charts = QVBoxLayout()                          # tableFanCharts: Padding(10, 0, 10, 5), Margin(2, 10)
-        charts.setContentsMargins(px(10) + px(2), 0, px(10) + px(2), px(5))
+        charts.setContentsMargins(px(12), px(10), px(12), px(15))
         charts.setSpacing(px(20))
-        self.chart_cpu = FanChart("CPU Fan Profile, RPM/°C", theme.COLOR_STANDARD)
-        self.chart_gpu = FanChart("GPU Fan Profile, RPM/°C", theme.COLOR_TURBO)
-        for c in (self.chart_cpu, self.chart_gpu):
+        backend_fans = self.ctl.fan_names()
+        self.has_curves = bool(backend_fans)
+        self.charts: dict[str, FanChart] = {}
+        for fan in ("cpu", "gpu", "mid", "xgm"):
+            c = FanChart(fan, self.product, self.ctl.cfg)
             c.setMinimumSize(0, px(160))
             c.changed.connect(self.curve_edited)
+            c.axis_clicked.connect(self.toggle_axis)
+            c.hint.connect(self.drag_hint)
+            # CPU/GPU always (G-Helper shows both), Mid when the fan has a curve, XG Mobile: no Linux backend
+            c.setVisible(fan in ("cpu", "gpu") or (fan == "mid" and "mid" in backend_fans))
+            self.charts[fan] = c
             charts.addWidget(c, 1)
-        charts.setContentsMargins(px(12), px(10), px(12), px(15))
+        count = sum(not c.isHidden() for c in self.charts.values())
+        self.setMinimumHeight(px(count * 200 + 100))
         right.addLayout(charts, 1)
         bottom = QWidget()                              # panelApplyFans 116
         bottom.setFixedHeight(px(116))
+        self.lab_result = QLabel(bottom)                # labelFansResult (18, 2) 771 x 32
+        self.lab_result.setGeometry(px(18), px(2), px(771), px(32))
+        self.lab_result.setStyleSheet(f"color: {theme.COLOR_TURBO};")
+        self.lab_result.hide()
         bl = QHBoxLayout(bottom)
         bl.setContentsMargins(px(15), px(36), px(15), px(116 - 90))
+        bl.setSpacing(px(8))
         b_def = RButton("Factory Defaults", secondary=True, radius=2, height=px(54))
         b_def.setFixedWidth(px(252))
         b_def.clicked.connect(self.factory_defaults)
+        self.btn_calib = RButton("Calibrate", secondary=True, radius=2, height=px(54))
+        self.btn_calib.setFixedWidth(px(141))
+        self.btn_calib.setToolTip("Run every fan at full speed in Turbo to measure its maximum RPM")
+        self.btn_calib.clicked.connect(self.start_calibration)
+        self.btn_calib.setVisible(self.has_curves)      # needs DevsCPUFanCurve upstream
         self.check_curve = apply_check("Apply Fan Curve")
         self.check_curve.setFixedHeight(px(48))
         self.check_curve.toggled.connect(self.toggle_curve)
+        self.check_curve.setVisible(self.has_curves)
         bl.addWidget(b_def, 0, Qt.AlignBottom)
+        bl.addWidget(self.btn_calib, 0, Qt.AlignBottom)
         bl.addStretch(1)
         bl.addWidget(self.check_curve, 0, Qt.AlignBottom)
+        self.lab_result.raise_()
         right.addWidget(bottom)
-        root.addWidget(fans_w, 1)
         # checkFanClamp floats over the top-left of the charts (Location 18, 80; Segoe UI 8 pt)
         self.check_clamp = QCheckBox("Clamp to Grid", fans_w)
         self.check_clamp.setStyleSheet("font-size: 11px;")
-        self.check_clamp.setChecked(bool(ctl.cfg.get("fan_clamp", True)))
+        self.check_clamp.setChecked(self.ctl.fan_clamp())
         self.check_clamp.toggled.connect(self.toggle_clamp)
         self.check_clamp.move(px(18) + px(8), px(80))
         self.check_clamp.adjustSize()
         self.check_clamp.raise_()
-        for c in (self.chart_cpu, self.chart_gpu):
+        for c in self.charts.values():
             c.clamp = self.check_clamp.isChecked()
-        self.show_tab(0)
+        return fans_w
 
-        self._gpu_info_loaded = False
-
-    def _combo_panel(self, c):
-        """panelPowerMode / panelBoost: 64 high, combo 329 wide at (13, 12)."""
-        w = QWidget()
-        w.setFixedHeight(px(64))
-        c.setParent(w)
-        c.setGeometry(px(13), px(12), px(329), px(40))
-        return w
-
-    def toggle_clamp(self, v):
-        for c in (self.chart_cpu, self.chart_gpu):
-            c.clamp = v
-        self.ctl.cfg["fan_clamp"] = bool(v)
-        self.ctl.save()
-
-    # ------------------------------------------------------------------
+    # ================================================================== navigation / modes
     def show_tab(self, i):
         self.pages.setCurrentIndex(i)
         self.btn_cpu.setChecked(i == 0)
         self.btn_gpu.setChecked(i == 1)
+        self.btn_adv.setChecked(i == 2)
 
     def showEvent(self, e):
-        try:
-            m = self.ctl.mode()
-            self.combo_mode.blockSignals(True)
-            self.combo_mode.setCurrentIndex(MODES.index(m))
-            self.combo_mode.blockSignals(False)
-        except asusd.AsusdError:
-            pass
-        self.load_mode()
-        if not self._gpu_info_loaded:
+        self.ctl.on_applied = self.applied.emit       # Signal emit is thread-safe (queued to the UI)
+        self.init_all()
+        if not self._gpu_info_loaded and nvgpu.gpu_present():
             self.load_gpu_info()
         super().showEvent(e)
 
+    def hideEvent(self, e):
+        if self.ctl.on_applied == self.applied.emit:
+            self.ctl.on_applied = None
+        super().hideEvent(e)
+
     @property
-    def mode(self):
-        return MODES[self.combo_mode.currentIndex()]
+    def mode(self) -> str:
+        try:
+            return self.ctl.mode()
+        except Exception:  # noqa: BLE001
+            return self.ctl.cfg.get("performance_mode") or "balanced"
+
+    def fill_modes(self):
+        """FillModes + InitMode."""
+        cur = self.mode
+        self.combo_mode.blockSignals(True)
+        self.combo_mode.setEditable(False)
+        self.combo_mode.clear()
+        for m in self.ctl.modes():
+            self.combo_mode.addItem(self.ctl.mode_name(m), m)
+        self.combo_mode.setCurrentIndex(max(0, self.combo_mode.findData(cur)))
+        self.combo_mode.blockSignals(False)
+        custom = power.is_custom(cur)
+        self.btn_rename.setVisible(custom)
+        self.btn_remove.setVisible(custom)
+
+    def mode_selected(self, _i):
+        m = self.combo_mode.currentData()
+        if m is None or m == self.mode:
+            return
+        self.switch_mode(m)
+
+    def switch_mode(self, m):
+        try:
+            self.ctl.set_mode(m)
+        except Exception as e:  # noqa: BLE001
+            self._err("Changing performance mode", e)
+        self.init_all()
+
+    def add_mode(self):
+        try:
+            self.ctl.add_mode()
+        except Exception as e:  # noqa: BLE001
+            self._err("Adding a mode", e)
+        self.init_all()
+
+    def remove_mode(self):
+        m = self.mode
+        if not power.is_custom(m):
+            return
+        try:
+            self.ctl.remove_mode(m)
+        except Exception as e:  # noqa: BLE001
+            self._err("Removing a mode", e)
+        self.init_all()
+
+    def rename_toggle(self):
+        """RenameToggle: the combo becomes editable; Enter (or the button again) keeps the name."""
+        if not self.combo_mode.isEditable():
+            self.combo_mode.setEditable(True)
+            le = self.combo_mode.lineEdit()
+            le.selectAll()
+            le.setFocus()
+            le.returnPressed.connect(self.rename_commit)
+        else:
+            self.rename_commit()
+
+    def rename_commit(self):
+        if self.combo_mode.isEditable():
+            self.ctl.rename_mode(self.mode, self.combo_mode.currentText())
+        self.fill_modes()
+
+    def init_all(self):
+        """Fans.InitAll for the current mode."""
+        self.fill_modes()
+        self.init_fans()
+        self.init_power()
+        self.init_power_plan()
+        self.init_uv()
+        self.init_gpu()
+        self.after_apply()
+
+    def after_apply(self):
+        res = self.ctl.fans_result
+        if res and self.calib is None:
+            self.result(res)
+        self.update_curve_colors()
 
     def _err(self, what, e):
         log.warning("%s: %s", what, e)
         QMessageBox.warning(self, "Fans and Power", f"{what} failed:\n{e}")
 
-    def load_mode(self, *_):
-        mc = config.mode_cfg(self.ctl.cfg, self.mode)
-        try:
-            curves = {c.fan.upper(): c for c in self.ctl.fans.get(self.mode)}
-            if "CPU" in curves:
-                self.chart_cpu.set_curve(curves["CPU"].temps, curves["CPU"].percent)
-            if "GPU" in curves:
-                self.chart_gpu.set_curve(curves["GPU"].temps, curves["GPU"].percent)
-            custom = any(c.enabled for c in curves.values())
-            self.check_curve.blockSignals(True)
-            self.check_curve.setChecked(custom)
-            self.check_curve.blockSignals(False)
-            self.lab_fans.setText("Fan Curves" if custom else "BIOS Fan Curves")
-        except asusd.AsusdError as e:
-            for w in (self.chart_cpu, self.chart_gpu, self.check_curve):
-                unavailable(w, str(e))
-        keys = self.ctl.armoury.keys()
-        for key, row in {**self.cpu_rows, **self.gpu_rows}.items():
-            if key not in keys:
-                row.hide()  # e.g. FPPT: not on this laptop
+    def result(self, text: str, gray=False):
+        """LabelFansResult."""
+        self.lab_result.setText(text)
+        self.lab_result.setStyleSheet(f"color: {theme.COLOR_GRAY if gray else theme.COLOR_TURBO};")
+        self.lab_result.setVisible(bool(text))
+
+    def drag_hint(self, show):
+        if self.calib is None:
+            self.result("Hold SHIFT to drag all points together" if show else "", gray=True)
+
+    # ================================================================== fans
+    def mc(self) -> dict:
+        return config.mode_cfg(self.ctl.cfg, self.mode)
+
+    def init_fans(self):
+        m = self.mode
+        for fan, c in self.charts.items():
+            if c.isHidden() or fan == "xgm":
                 continue
-            lim = self.ctl.armoury.get(key)
-            saved = mc.get("limits", {}).get(key)
-            row.set(saved if saved is not None else lim.value, lim.min, lim.max)
-            row.setToolTip(f"Range {lim.min}-{lim.max}, default {lim.default}")
+            c.set_curve(self.ctl.mode_curve(m, fan))
+        on = bool(self.mc().get("auto_apply"))
+        self.check_curve.blockSignals(True)
+        self.check_curve.setChecked(on)
+        self.check_curve.blockSignals(False)
+        self.update_curve_colors()
+
+    def update_curve_colors(self):
+        mc = self.mc()
+        on = bool(mc.get("auto_apply")) or (bool(mc.get("auto_apply_power")) and self.ctl.model.is_fan_required)
+        for c in self.charts.values():
+            c.active = on
+            c.update()
+        self.lab_fans.setText("Fan Curves" if mc.get("auto_apply") else "BIOS Fan Curves")
+
+    def toggle_clamp(self, v):
+        for c in self.charts.values():
+            c.clamp = v
+        self.ctl.cfg["fan_clamp"] = bool(v)
+        self.ctl.save()
+
+    def toggle_axis(self):
+        for c in self.charts.values():
+            c.rpm = not c.rpm
+            c.update()
+
+    def curve_edited(self):
+        """Chart_Save: store every curve of this mode, then AutoFans (applies when 'Apply Fan Curve' is on)."""
+        m = self.mode
+        for fan, c in self.charts.items():
+            if not c.isHidden() and fan != "xgm":
+                self.ctl.set_mode_curve(m, fan, c.curve())
+        if self.mc().get("auto_apply"):
+            self._run(lambda: self.ctl.auto_fans(m), "Applying fan curve")
+
+    def toggle_curve(self, on):
+        """CheckApplyFans_Click: store the flag and re-apply the mode."""
+        self.mc()["auto_apply"] = bool(on)
+        self.ctl.save()
+        self.switch_mode_apply()
+
+    def switch_mode_apply(self):
+        try:
+            self.ctl.apply_mode(self.mode, set_profile=True)
+        except Exception as e:  # noqa: BLE001
+            self._err("Applying mode", e)
+        self.update_curve_colors()
+
+    def _run(self, fn, what):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            self._err(what, e)
+        self.after_apply()
+
+    def factory_defaults(self):
+        """ButtonReset_Click: firmware curves, no custom fans/power, default GPU and Ryzen settings."""
+        m, base = self.mode, self.ctl.mode_base()
+        mc = self.mc()
+        try:
+            self.ctl.fans.reset(base)
+        except Exception as e:  # noqa: BLE001
+            log.warning("reset curves: %s", e)
+        for fan in ("cpu", "gpu", "mid", "xgm"):
+            mc.pop(f"fan_{fan}", None)
+        mc["auto_apply"] = False
+        mc["auto_apply_power"] = False
+        mc["auto_uv"] = False
+        for k in ("cpu_temp", "cpu_uv", "igpu_uv", "gpu_core", "gpu_memory", "gpu_clock_limit"):
+            mc.pop(k, None)
+        old = dict(self.ctl.mode_limits(m))
+        mc["limits"] = {}
+        self.ctl.save()
+        for key in old:
+            attr = power.resolve(key, self.armoury)
+            if attr:
+                try:
+                    self.ctl.armoury.restore_default(attr)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("restore %s: %s", attr, e)
+        self.ctl.seed_mode(m)
+        mc["auto_apply"] = False
+        self.ctl.save()
+        try:
+            self.ctl.reset_ryzen()
+            if nvgpu.gpu_present() and (old or self.row_core.value() or self.row_mem.value() or self.row_clk.value()):
+                nvgpu.apply_offsets(0, 0)
+                nvgpu.set_clock_limit(0)
+        except Exception as e:  # noqa: BLE001
+            log.warning("reset gpu: %s", e)
+        self.switch_mode_apply()
+        self.init_all()
+
+    # ------------------------------------------------------------------ calibration (FanSensorControl)
+    def start_calibration(self):
+        self.btn_calib.setEnabled(False)
+        if not self.ctl.start_calibration():
+            self.btn_calib.setEnabled(True)
+            self.result("Calibration failed: custom fan curves could not be set")
+            return
+        self.calib = {"max": {"cpu": 0, "gpu": 0, "mid": 0}, "same": 0}
+        self._calib_timer = QTimer(self)
+        self._calib_timer.timeout.connect(self._calib_tick)
+        self._calib_timer.start(1000)
+
+    def _calib_tick(self):
+        f = sensors.fans()
+        same = True
+        for fan in ("cpu", "gpu", "mid"):
+            v = f.get(f"{fan}_fan", 0) or 0
+            if v > self.calib["max"][fan]:
+                self.calib["max"][fan] = v
+                same = False
+        self.calib["same"] = self.calib["same"] + 1 if same else 0
+        mx = self.calib["max"]
+        text = f"Measuring Max Speed - CPU: {mx['cpu']}, GPU: {mx['gpu']}"
+        if mx["mid"] > 1000:
+            text += f", Mid: {mx['mid']}"
+        self.result(text + f" ({self.calib['same']}s)", gray=True)
+        if self.calib["same"] >= 15:
+            self._calib_timer.stop()
+            self.ctl.finish_calibration(mx)
+            cfg = self.ctl.cfg
+            text = f"Measured - CPU: {cfg.get('fan_max_0', 0) * 100}"
+            if cfg.get("fan_max_1"):
+                text += f", GPU: {cfg['fan_max_1'] * 100}"
+            if cfg.get("fan_max_2"):
+                text += f", Mid: {cfg['fan_max_2'] * 100}"
+            self.calib = None
+            self.result(text, gray=True)
+            self.btn_calib.setEnabled(True)
+            for c in self.charts.values():
+                c.update()
+
+    # ================================================================== power
+    def init_power(self):
+        mc = self.mc()
+        lim = self.ctl.mode_limits(self.mode)
+        for key, row in self.cpu_rows.items():
+            if key not in self.cpu_keys:
+                continue
+            lo, hi, default = self.ctl.limit_range(key)
+            cur = lim.get(key)
+            if cur is None:
+                attr = power.resolve(key, self.armoury)
+                try:
+                    cur = self.ctl.armoury.get(attr).value if attr else default
+                except Exception:  # noqa: BLE001
+                    cur = default
+            row.set(max(lo, min(hi, int(cur))), lo, hi)
+            row.setToolTip(f"Range {lo}-{hi}, default {default}")
+        for key, row in self.gpu_rows.items():
+            attr = power.resolve(key, self.armoury)
+            if not attr:
+                continue
+            lo, hi, default = self.ctl.limit_range(key)
+            cur = lim.get(key)
+            if cur is None:
+                try:
+                    cur = self.ctl.armoury.get(attr).value
+                except Exception:  # noqa: BLE001
+                    cur = default
+            row.set(max(lo, min(hi, int(cur))), lo, hi)
+            if not row.toolTip() or row.toolTip().startswith("Range"):
+                extra = f", base {self.base_tgp} W" if key == "nv_tgp" and self.base_tgp else ""
+                row.setToolTip(f"Range {lo}-{hi}, default {default}{extra}")
         self.check_power.blockSignals(True)
         self.check_power.setChecked(bool(mc.get("auto_apply_power")))
         self.check_power.blockSignals(False)
-        self.row_clk.set(mc.get("gpu_clock_limit", 0))
-        boost = mc.get("cpu_boost", 0 if self.ctl.cpu_boost() is False else 1)
+
+    def cpu_moved(self, key, v):
+        """TrackTotal/Slow/Fast/CPU_Scroll: keep SPL <= sPPT <= fPPT and CPU <= SPL."""
+        r = self.cpu_rows
+
+        def bump(k, cond, val):
+            if k in self.cpu_keys and cond(r[k].value()):
+                r[k].set(val)
+        if key == "ppt_pl1_spl":
+            bump("ppt_pl2_sppt", lambda x: x < v, v)
+            bump("ppt_pl3_fppt", lambda x: x < v, v)
+            bump("ppt_apu_sppt", lambda x: x > v, v)
+        elif key == "ppt_pl2_sppt":
+            bump("ppt_pl1_spl", lambda x: x > v, v)
+            bump("ppt_pl3_fppt", lambda x: x < v, v)
+        elif key == "ppt_pl3_fppt":
+            bump("ppt_pl2_sppt", lambda x: x > v, v)
+            bump("ppt_pl1_spl", lambda x: x > v, v)
+        elif key == "ppt_apu_sppt":
+            bump("ppt_pl1_spl", lambda x: x < v, v)
+
+    def limit_changed(self, key, value):
+        """TrackPower_MouseUp / TrackGPU_MouseUp: save this mode's limits and apply them."""
+        m = self.mode
+        lim = self.ctl.mode_limits(m)
+        if key in self.cpu_rows:                         # SavePower: every visible CPU limit
+            for k in self.cpu_keys:
+                lim[k] = int(self.cpu_rows[k].value())
+        lim[key] = int(value)
+        mc = self.mc()
+        if key in self.cpu_rows and not mc.get("auto_apply_power"):
+            mc["auto_apply_power"] = True               # moving a power slider means "use it"
+            self.check_power.blockSignals(True)
+            self.check_power.setChecked(True)
+            self.check_power.blockSignals(False)
+        self.ctl.save()
+        if key in self.cpu_rows:
+            self._run(lambda: self.ctl.auto_power(m), f"Setting {key}")
+        else:
+            self._run(lambda: self.ctl.set_gpu_power(m), f"Setting {key}")
+            if nvgpu.gpu_present():
+                self.load_gpu_info()
+        self.update_curve_colors()
+
+    def toggle_power(self, on):
+        mc = self.mc()
+        mc["auto_apply_power"] = bool(on)
+        if on:
+            lim = self.ctl.mode_limits(self.mode)
+            for key in self.cpu_keys:
+                lim[key] = self.cpu_rows[key].value()
+        self.ctl.save()
+        self.switch_mode_apply()
+
+    def init_power_plan(self):
+        """InitPowerPlan: CPU boost and energy preference (asusd's per-profile EPP)."""
+        mc = self.mc()
+        boost_now = self.ctl.cpu_boost()
+        for w in self.boost_widgets:
+            w.setVisible(boost_now is not None)
+        boost = mc.get("cpu_boost", 0 if boost_now is False else 1)
         self.combo_boost.blockSignals(True)
         self.combo_boost.setCurrentIndex(max(0, self.combo_boost.findData(int(boost))))
         self.combo_boost.blockSignals(False)
-        try:
+        epp = None
+        if self.ctl.backend == "asusd":
+            try:
+                epp = mc.get("epp", self.ctl.platform.epp(self.ctl.mode_base()))
+            except Exception:  # noqa: BLE001
+                epp = None
+        for w in self.epp_widgets:
+            w.setVisible(epp is not None)
+        if epp is not None:
             self.combo_epp.blockSignals(True)
-            self.combo_epp.setCurrentIndex(max(0, self.combo_epp.findData(self.ctl.platform.epp(self.mode))))
+            self.combo_epp.setCurrentIndex(max(0, self.combo_epp.findData(int(epp))))
             self.combo_epp.blockSignals(False)
+
+    def set_boost(self, _i):
+        mc = self.mc()
+        mc["cpu_boost"] = int(self.combo_boost.currentData())
+        self.ctl.save()
+        try:
+            self.ctl.set_cpu_boost(bool(mc["cpu_boost"]))
+        except Exception as e:  # noqa: BLE001
+            self._err("Setting CPU boost", e)
+
+    def set_epp(self, _i):
+        val = int(self.combo_epp.currentData())
+        if power.is_custom(self.mode):
+            self.mc()["epp"] = val
+            self.ctl.save()
+        try:
+            self.ctl.platform.set_epp(self.ctl.mode_base(), val)
         except asusd.AsusdError as e:
-            unavailable(self.combo_epp, str(e))
+            self._err("Setting power mode", e)
+
+    # ================================================================== advanced (Ryzen)
+    def init_uv(self):
+        if not self.adv_ok:
+            return
+        mc = self.mc()
+        rng = ryzen.ranges(self.ctl.cfg)
+        lo, hi = rng["cpu_temp"]
+        t = mc.get("cpu_temp", hi)
+        t = hi if not lo <= int(t) <= hi else int(t)
+        self.row_temp.set(t)
+        self.row_uv.set(max(rng["cpu_uv"][0], min(rng["cpu_uv"][1], int(mc.get("cpu_uv", 0)))))
+        self.row_uv_igpu.set(max(rng["igpu_uv"][0], min(rng["igpu_uv"][1], int(mc.get("igpu_uv", 0)))))
+        self.check_uv.blockSignals(True)
+        self.check_uv.setChecked(bool(mc.get("auto_uv")))
+        self.check_uv.setEnabled(bool(mc.get("auto_uv")))
+        self.check_uv.blockSignals(False)
+
+    def advanced_scroll(self, _v=None):
+        """AdvancedScroll: moving a slider turns Auto Apply off until Apply is clicked."""
+        mc = self.mc()
+        mc["auto_uv"] = False
+        self.check_uv.blockSignals(True)
+        self.check_uv.setChecked(False)
+        self.check_uv.setEnabled(False)
+        self.check_uv.blockSignals(False)
+        mc["cpu_temp"] = self.row_temp.value()
+        mc["cpu_uv"] = self.row_uv.value()
+        mc["igpu_uv"] = self.row_uv_igpu.value()
+        self.ctl.save()
+
+    def apply_advanced(self):
+        text = self.ctl.set_ryzen(self.mode)
+        self.check_uv.setEnabled(True)
+        if text:
+            self.lab_risky.setText(text)
+            self.lab_risky.show()
+
+    def toggle_uv(self, on):
+        self.mc()["auto_uv"] = bool(on)
+        self.ctl.save()
+        self._run(lambda: self.ctl.auto_ryzen(self.mode), "Applying Ryzen settings")
+
+    # ================================================================== GPU
+    def init_gpu(self):
+        mc = self.mc()
+        self.row_clk.set(mc.get("gpu_clock_limit", 0))
         self.row_core.set(mc.get("gpu_core", 0))
         self.row_mem.set(mc.get("gpu_memory", 0))
 
@@ -444,140 +1019,60 @@ class FansWindow(QWidget):
         ok, why = nvgpu.helper_available()
         try:
             info = nvgpu.info()
-        except Exception as e:
-            for r in (self.row_core, self.row_mem):
-                unavailable(r, f"NVIDIA GPU not reachable: {e}")
+        except Exception as e:  # noqa: BLE001 - GPU asleep / in Eco: keep the saved values
+            log.info("NVIDIA GPU not reachable: %s", e)
             return
         self._gpu_info_loaded = True
+        if info.get("name"):
+            self.lab_gpu.setText(str(info["name"]))     # labelGPU.Text = nvControl.FullName
         core, mem = info.get("core", {}), info.get("memory", {})
         # G-Helper default range is +-250; the driver allows more, keep G-Helper's safe default
         if "min" in core:
             self.row_core.set(self.row_core.value(), max(core["min"], -250), min(core["max"], 250))
+        else:
+            self.row_core.hide()                        # panelGPUCore.Visible = IsClockOffsetSupported
+            self.row_mem.hide()
         if "min" in mem:
             self.row_mem.set(self.row_mem.value(), max(mem["min"], -500), min(mem["max"], 1500))
         if not ok:
             for r in (self.row_core, self.row_mem, self.row_clk):
-                unavailable(r, why)
+                theme.unavailable(r, why)
         try:
             top = nvgpu.max_core_clock()
             self.row_clk.set(self.row_clk.value(), 0, top)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         if "power_range" in info:
             lo, hi = info["power_range"]
             self.lab_vbios.setText(f"vBIOS power range {lo}-{hi} W (default {info.get('power_default')} W), "
                                    f"live limit now {info.get('power_enforced')} W. nvidia-powerd sets the live "
-                                   f"limit under load (measured ~150-168 W); keep it running.")
+                                   f"limit under load; keep it running.")
             import subprocess
-            if subprocess.run(["systemctl", "is-active", "--quiet", "nvidia-powerd"]).returncode:
+            try:
+                down = subprocess.run(["systemctl", "is-active", "--quiet", "nvidia-powerd"]).returncode
+            except OSError:
+                down = 0
+            if down:
                 self.lab_vbios.setText(f"<span style='color:{theme.COLOR_TURBO}'>nvidia-powerd is not running: the GPU "
                                        f"is held at its {info.get('power_default')} W base. Run: sudo systemctl "
                                        f"reset-failed nvidia-powerd; sudo systemctl start nvidia-powerd</span>")
 
-    # ------------------------------------------------------------------ fan curves
-    def _curve(self, chart: FanChart, fan: str, enabled: bool) -> asusd.FanCurve:
-        return asusd.FanCurve(fan, chart.temps, asusd.FanCurve.pwm_from_percent(chart.pct), enabled)
-
-    def curve_edited(self):
-        if not self.check_curve.isChecked():
-            self.check_curve.setChecked(True)  # editing implies using the custom curve
-            return
-        self.write_curves(True)
-
-    def write_curves(self, enabled: bool):
-        try:
-            self.ctl.fans.set(self.mode, self._curve(self.chart_cpu, "CPU", enabled))
-            self.ctl.fans.set(self.mode, self._curve(self.chart_gpu, "GPU", enabled))
-            self.ctl.fans.set_enabled(self.mode, enabled)
-        except Exception as e:
-            self._err("Applying fan curve", e)
-
-    def toggle_curve(self, on):
-        self.write_curves(on)
-        self.lab_fans.setText("Fan Curves" if on else "BIOS Fan Curves")
-
-    def factory_defaults(self):
-        try:
-            self.ctl.fans.reset(self.mode)
-            mc = config.mode_cfg(self.ctl.cfg, self.mode)
-            mc["limits"] = {}
-            mc["auto_apply_power"] = False
-            self.ctl.save()
-            for key in [k for k, _ in CPU_LIMITS] + list(self.gpu_rows):
-                if self.ctl.armoury.has(key):
-                    self.ctl.armoury.restore_default(key)
-        except Exception as e:
-            self._err("Factory defaults", e)
-        self.load_mode()
-
-    # ------------------------------------------------------------------ limits
-    def limit_changed(self, key, value):
-        mc = config.mode_cfg(self.ctl.cfg, self.mode)
-        mc.setdefault("limits", {})[key] = int(value)
-        if not mc.get("auto_apply_power"):
-            mc["auto_apply_power"] = True
-            self.check_power.blockSignals(True)
-            self.check_power.setChecked(True)
-            self.check_power.blockSignals(False)
-        self.ctl.save()
-        if self.mode == self.ctl.mode():
-            try:
-                self.ctl.set_limit(key, int(value))
-            except asusd.AsusdError as e:
-                self._err(f"Setting {key}", e)
-            self.check_curve.blockSignals(True)
-            self.check_curve.setChecked(True)  # asusd turned the custom curve on for tuning
-            self.check_curve.blockSignals(False)
-        self.load_gpu_info() if key.startswith("nv_") else None
-
-    def toggle_power(self, on):
-        mc = config.mode_cfg(self.ctl.cfg, self.mode)
-        mc["auto_apply_power"] = on
-        if on:
-            for key, row in {**self.cpu_rows, **self.gpu_rows}.items():
-                if row.isEnabled():
-                    mc.setdefault("limits", {})[key] = row.value()
-        self.ctl.save()
-        if on and self.mode == self.ctl.mode():
-            self.ctl.apply_mode_settings(self.mode)
-
-    # ------------------------------------------------------------------ GPU offsets
     def gpu_offsets(self):
-        mc = config.mode_cfg(self.ctl.cfg, self.mode)
+        mc = self.mc()
         mc["gpu_core"], mc["gpu_memory"] = self.row_core.value(), self.row_mem.value()
         self.ctl.save()
-        if self.mode != self.ctl.mode():
-            return
         try:
             nvgpu.apply_offsets(mc["gpu_core"], mc["gpu_memory"])
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             self._err("Setting GPU clock offsets", e)
 
     def gpu_clock_limit(self):
-        mc = config.mode_cfg(self.ctl.cfg, self.mode)
+        mc = self.mc()
         v = self.row_clk.value()
         v = 0 if v < 300 else v
         mc["gpu_clock_limit"] = v
         self.ctl.save()
-        if self.mode != self.ctl.mode():
-            return
         try:
             nvgpu.set_clock_limit(v)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             self._err("Setting GPU clock limit", e)
-
-    def set_boost(self, _i):
-        mc = config.mode_cfg(self.ctl.cfg, self.mode)
-        mc["cpu_boost"] = int(self.combo_boost.currentData())
-        self.ctl.save()
-        if self.mode == self.ctl.mode():
-            try:
-                self.ctl.set_cpu_boost(bool(mc["cpu_boost"]))
-            except Exception as e:
-                self._err("Setting CPU boost", e)
-
-    def set_epp(self, _i):
-        try:
-            self.ctl.platform.set_epp(self.mode, self.combo_epp.currentData())
-        except asusd.AsusdError as e:
-            self._err("Setting power mode", e)
