@@ -54,3 +54,36 @@ def test_fans_window_follows_mode():
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=ROOT)
     r = subprocess.run([sys.executable, "-c", FOLLOW_MODE], env=env, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr[-3000:]
+
+
+LATE_SECTION = r"""
+import sys
+from ghelper_linux.simulate import setup_env
+setup_env("gu605cw")
+from PySide6.QtWidgets import QApplication
+from ghelper_linux.controller import Controller
+from ghelper_linux.simulate import make
+app = QApplication(sys.argv)
+w = make("settings", Controller())
+screen = next(s for s in w.sections if type(s).__name__ == "ScreenSection")
+screen.refresh = screen.hide          # at boot the desktop has not reported its displays yet
+w.refresh(); w.show(); app.processEvents()
+before = w.height()
+screen.refresh = screen.show          # displays known: the panel appears on the next refresh
+w.refresh(); app.processEvents()
+need = w.layout().minimumSize().height()
+assert screen.isVisible()
+assert w.height() >= need and w.height() > before, (before, w.height(), need)
+# min == max height: a Wayland compositor (the KWin placement script) can't squash it to an older size
+assert w.minimumHeight() == w.maximumHeight() == w.height()
+grown = w.height()
+screen.refresh = screen.hide          # and the window shrinks back when a panel goes away
+w.refresh(); app.processEvents()
+assert w.height() < grown and w.height() == w.sizeHint().height(), (grown, w.height())
+"""
+
+
+def test_main_window_grows_when_a_section_appears():
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=ROOT)
+    r = subprocess.run([sys.executable, "-c", LATE_SECTION], env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-3000:]

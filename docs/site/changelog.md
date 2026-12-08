@@ -5,6 +5,12 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Fixed
+
+- The main window no longer opens squashed the first time after boot. Its height now follows the panels it shows, so a panel that appears later (the Screen panel once the desktop reports its displays) makes the window taller instead of squeezing the others.
+
 ## 0.2.1 (2026-12-08)
 
 ### Added
