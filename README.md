@@ -43,7 +43,7 @@ Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+
 5. Fn-Lock and custom hotkeys, on KDE, GNOME and other desktops
 6. Works with or without asusctl: falls back to the kernel's own interfaces
 
-<img width="2124" alt="G-Helper Linux: Extra settings, Fans and Power, and the main window" src="docs/images/windows.jpg" />
+<img width="2113" alt="G-Helper Linux: Extra settings, Fans and Power, and the main window" src="docs/images/windows.jpg" />
 
 ### :zap: Features
 
