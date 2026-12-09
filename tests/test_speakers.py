@@ -185,6 +185,25 @@ def test_daemon_speakers_headphones_and_dedupe(fake):
     assert ("pw-metadata", "-n", "filters", "77", "filter.smart.disabled", "true", "Spa:String:JSON") in fake.calls
 
 
+def test_daemon_repins_after_card_comes_back(fake):
+    fake.sinks = _sinks(fid=77)
+    last = sp.daemon_step(fake, None)
+    fake.sinks = []                                     # WirePlumber restarting
+    last = sp.daemon_step(fake, last)
+    assert last is None
+    fake.sinks = _sinks(fid=77)
+    fake.calls.clear()
+    sp.daemon_step(fake, last)
+    assert ("amixer", "-c", "1", "-q", "sset", "Speaker", "100%", "unmute") in fake.calls
+
+
+def test_flat_without_lsp_runs_no_filter(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(sp, "loudness_available", lambda _s: False)
+    spk = sp.Speakers("ROG Zephyrus G16 GU605CW", fake, tmp_path, "x")
+    spk.apply("flat", [0.0] * 9, True)
+    assert ("systemctl", "--user", "disable", "--now", sp.FILTER_UNIT) in fake.calls
+
+
 def test_set_mode_stores_config(spk):
     class Ctl:
         cfg: dict = {}

@@ -152,6 +152,17 @@ See [Keys and Extra](features/keys-and-extra.md).
 
 See [Overlay and tray](features/overlay-and-tray.md).
 
+### Speakers
+
+| Key | Meaning |
+| --- | --- |
+| `speakers.mode` | `default` (Linux default, fix off), `flat`, `tuned` or `bass`. |
+| `speakers.eq` | Nine equaliser gains in dB, -12 to 12, for 63 Hz to 16 kHz. |
+| `speakers.loudness` | The loudness leveller is on. Default true. |
+| `hide_speakers` | Hide the Speakers panel. |
+
+See [Speakers](features/speakers.md).
+
 ### Displays and peripherals
 
 | Key | Meaning |

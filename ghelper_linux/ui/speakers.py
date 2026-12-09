@@ -165,6 +165,7 @@ class SpeakersWindow(QWidget):
         self.worker = _Worker()
         self.worker.done.connect(self._done)
         self.refresh()
+        self.worker.start(self.spk.firmware, "fw")    # kernel log read, off the GUI thread
 
     # ---------------------------------------------------------------- state
     def _settings(self) -> dict:
@@ -173,7 +174,7 @@ class SpeakersWindow(QWidget):
     def refresh(self):
         s = self._settings()
         try:
-            st = self.spk.status()
+            st = self.spk.status(firmware=False)
         except Exception:  # noqa: BLE001
             st = None
         applied = bool(st and (st.applied or st.pending))
@@ -239,7 +240,8 @@ class SpeakersWindow(QWidget):
         for m, b in self.base.items():
             b.setChecked(m == mode)
         self.status.setText("Applying...")
-        self.worker.start(lambda: sp.set_mode(self.ctl, self.spk, mode))
+        st = self._settings()
+        self.worker.start(lambda: sp.apply_mode(self.spk, st, mode), mode)
 
     def reset_eq(self):
         self._store(eq=[0.0] * len(sp.EQ_BANDS))
@@ -253,9 +255,15 @@ class SpeakersWindow(QWidget):
         if ans != QMessageBox.StandardButton.Yes:
             return
         self.status.setText("Removing...")
-        self.worker.start(lambda: sp.set_mode(self.ctl, self.spk, "off"))
+        st = self._settings()
+        self.worker.start(lambda: sp.apply_mode(self.spk, st, "off"), "off")
 
-    def _done(self, e):
+    def _done(self, mode, e):
+        if mode == "fw":
+            self.refresh()
+            return
         if e is not None:
             QMessageBox.warning(self, "Speakers", str(e))
+        else:
+            sp.store_mode(self.ctl, mode)
         QTimer.singleShot(1500, self.refresh)

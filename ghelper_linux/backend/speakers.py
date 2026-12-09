@@ -485,28 +485,40 @@ class Speakers:
         self.units = base / "systemd" / "user"
         self._launcher = launcher
         self._fw: Firmware | None = None
+        self._wp: bool | None = None
         if isinstance(self.sys, FakeSys):
             self.sys.rule_path = self.rule
 
     # -------------------------------------------------------------- reading
+    def wireplumber_ok(self) -> bool:
+        if self._wp is None:
+            self._wp = wireplumber_ok(self.sys)
+        return self._wp
+
+    def firmware(self) -> Firmware:
+        """Amp firmware state from this boot's kernel log (slow the first time: call it off the GUI thread)."""
+        if self._fw is None:
+            self._fw = check_firmware(self.sys)
+        return self._fw
+
     def status(self, firmware: bool = True) -> Status:
         if not model_supported(self.model_name):
             return Status(False, "not a 2024+ Zephyrus G14/G16")
+        if not self.sys.which("pactl"):
+            return Status(False, "needs pactl (pipewire-pulse / libpulse)")
         sink = find_sink(sinks(self.sys))
         if sink is None:
             return Status(False, "no built-in speaker output found")
         st = Status(True, sink=sink)
-        if not wireplumber_ok(self.sys):
+        if not self.wireplumber_ok():
             st.supported, st.reason = False, "needs WirePlumber 0.5 or newer"
             return st
         st.applied = self.rule.exists() and sink.soft_mixer
         st.pending = self.rule.exists() and not sink.soft_mixer
         st.loudness = loudness_available(self.sys)
         st.easyeffects = self.sys.pgrep("easyeffects")
-        if firmware:
-            if self._fw is None:
-                self._fw = check_firmware(self.sys)
-            st.firmware = self._fw
+        if firmware or self._fw is not None:
+            st.firmware = self.firmware()
         if not measured_model(self.model_name):
             st.notes.append("Tuned and Bass were tuned on a G16 (GU605); adjust with the Equalizer")
         if st.easyeffects:
@@ -535,7 +547,7 @@ class Speakers:
         sink = find_sink(sinks(self.sys))
         if sink is None:
             raise SpeakersError("no built-in speaker output found")
-        if not wireplumber_ok(self.sys):
+        if not self.wireplumber_ok():
             raise SpeakersError("the speaker fix needs WirePlumber 0.5 or newer")
         rule = wp_rule(sink.device)
         rule_changed = not self.rule.exists() or self.rule.read_text() != rule
@@ -544,8 +556,8 @@ class Speakers:
         if rule_changed:
             self.rule.write_text(rule)
         (self.units / DAEMON_UNIT).write_text(unit_daemon(self._launch()))
-        filtered = mode != "flat" or any(eq) or loudness
         lv2 = loudness_available(self.sys)
+        filtered = mode != "flat" or any(eq) or (loudness and lv2)
         if filtered:
             pw = self.sys.which("pipewire") or "/usr/bin/pipewire"
             self.conf.parent.mkdir(parents=True, exist_ok=True)
@@ -615,8 +627,8 @@ def daemon_step(sys_: Sys, last: tuple | None) -> tuple | None:
     """One pass: act only when the port, software-volume state or filter node changed since `last`."""
     all_sinks = sinks(sys_)
     sink = find_sink(all_sinks)
-    if sink is None:
-        return last
+    if sink is None:                # card gone (WirePlumber restart, re-probe): re-pin when it comes back
+        return None
     fid = filter_id(all_sinks)
     key = (sink.active_port, sink.soft_mixer, fid)
     if key == last:
@@ -652,18 +664,27 @@ def run_daemon(sys_: Sys | None = None):  # pragma: no cover - long-running loop
         last = None
 
 
-def set_mode(ctl, spk: Speakers, mode: str) -> str:
-    """Apply a speaker mode ("off" = Linux default) and store it in the app config."""
-    st = settings(ctl.cfg)
+def apply_mode(spk: Speakers, st: dict, mode: str):
+    """Apply a speaker mode ("off" = Linux default) with the EQ / leveller settings `st`. Touches no config, so
+    the UI can run it on a worker thread and store the result on the GUI thread (store_mode)."""
     if mode in ("off", "default"):
         spk.remove()
-        st["mode"] = "default"
     else:
         spk.apply(mode, st["eq"], st["loudness"])
-        st["mode"] = mode
+
+
+def store_mode(ctl, mode: str) -> str:
+    st = settings(ctl.cfg)
+    st["mode"] = "default" if mode in ("off", "default") else mode
     ctl.cfg["speakers"] = st
     ctl.save()
     return "speakers: " + MODE_NAMES[st["mode"]]
+
+
+def set_mode(ctl, spk: Speakers, mode: str) -> str:
+    """Apply a speaker mode and store it in the app config (command line)."""
+    apply_mode(spk, settings(ctl.cfg), mode)
+    return store_mode(ctl, mode)
 
 
 def bind(ctl) -> Speakers:

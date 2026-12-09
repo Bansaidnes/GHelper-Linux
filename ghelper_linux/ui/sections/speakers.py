@@ -21,15 +21,16 @@ TIPS = {"flat": "Fixes volume and tweeters, no tuning",
 
 
 class _Worker(QObject):
-    done = Signal(object)                     # None or the exception
+    """Runs one blocking call off the GUI thread; `done` carries (tag, exception or None) back to it."""
+    done = Signal(object, object)
 
-    def start(self, fn):
+    def start(self, fn, tag=None):
         def run():
             try:
                 fn()
-                self.done.emit(None)
+                self.done.emit(tag, None)
             except Exception as e:  # noqa: BLE001
-                self.done.emit(e)
+                self.done.emit(tag, e)
         threading.Thread(target=run, daemon=True).start()
 
 
@@ -67,6 +68,7 @@ class SpeakersSection(Section):
         self.lay.addWidget(w)
         self.worker = _Worker()
         self.worker.done.connect(self._applied)
+        self.fw_asked = False
 
     def present(self) -> bool:
         return sp.model_supported(self.ctl.model.name) and not self.ctl.cfg.get("hide_speakers")
@@ -92,7 +94,7 @@ class SpeakersSection(Section):
         if self.busy:
             return
         try:
-            st = self.spk.status()
+            st = self.spk.status(firmware=False)
         except Exception as e:  # noqa: BLE001 - never raise out of refresh
             self.win.err("Reading speakers", e)
             return
@@ -104,6 +106,9 @@ class SpeakersSection(Section):
                 b.setEnabled(False)
             self.tip.setText("")
             return
+        if not self.fw_asked:                   # kernel log read can be slow: once, off the GUI thread
+            self.fw_asked = True
+            self.worker.start(self.spk.firmware, "fw")
         mode = sp.settings(self.ctl.cfg)["mode"] if st.applied or st.pending else "default"
         for m, b in self.buttons.items():
             b.setEnabled(True)
@@ -123,10 +128,17 @@ class SpeakersSection(Section):
             b.setChecked(m == mode)
         self.lab_title.setText(f"Speakers: {sp.MODE_NAMES[mode]}")
         self.tip.setText("Applying...")
-        self.worker.start(lambda: sp.set_mode(self.ctl, self.spk, mode))
+        st = sp.settings(self.ctl.cfg)
+        self.worker.start(lambda: sp.apply_mode(self.spk, st, mode), ("mode", mode))
 
-    def _applied(self, e):
+    def _applied(self, tag, e):
+        if tag == "fw":
+            if not self.busy:
+                self.refresh()
+            return
         self.busy = False
         if e is not None:
             self.win.err("Changing speaker mode", e)
+        else:
+            sp.store_mode(self.ctl, tag[1])
         QTimer.singleShot(1500, self.refresh)        # WirePlumber needs a moment to bring the card back
