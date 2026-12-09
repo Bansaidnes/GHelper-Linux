@@ -10,7 +10,7 @@ A Linux port of [G-Helper](https://github.com/seerge/g-helper): the same small, 
 
 <a href="https://github.com/Bansaidnes/GHelper-Linux/releases/latest"><img width="1280" alt="G-Helper Linux - Lightweight control tool for Asus laptops on Linux" src="docs/images/hero.jpg" /></a>
 
-## Install
+## :rocket: Install
 
 Run in a terminal as your normal user (not with `sudo`). It downloads the AppImage to `~/Applications`, checks its checksum, adds the app to your menu and autostart, and asks for your password once for the root helper:
 
@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.s
 
 Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch, CachyOS and more. The app updates itself from the **Download Update** label in its footer. Other ways to install are [further down](#other-install-methods).
 
-**Like the app? Help spread the word.**
+**⭐ Like the app? Help spread the word.**
 
 - [Documentation](https://bansaidn.es/ghelper-linux/docs/)
 - [Install and requirements](https://bansaidn.es/ghelper-linux/docs/getting-started/install)
@@ -45,7 +45,7 @@ Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+
 
 <img width="2124" alt="G-Helper Linux: Extra settings, Fans and Power, and the main window" src="docs/images/windows.jpg" />
 
-### Features
+### :zap: Features
 
 1. Performance modes: Silent - Balanced - Turbo, plus your own custom modes
 2. GPU modes: Eco - Standard - Optimized - Ultimate
@@ -89,7 +89,7 @@ On Linux each mode is set through asusd or the kernel's `platform_profile`, toge
 
 Switching goes through supergfxctl when it is installed, otherwise through the asus-armoury firmware attributes. See [GPU](https://bansaidn.es/ghelper-linux/docs/features/gpu).
 
-### How it works on Linux
+### :penguin: How it works on Linux
 
 Backends are tried in order: **asusd** (asusctl) over D-Bus, then the **kernel's sysfs** interfaces (asus-armoury firmware attributes, `platform_profile`, the custom fan-curve hwmon, `kbd_rgb_mode`, the battery threshold), then **hidraw** ports of G-Helper's USB protocols. Writes that need root go through a small polkit-gated helper with a path allowlist. A control is shown only when the laptop has the hardware **and** a working Linux backend for it.
 
