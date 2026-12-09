@@ -53,6 +53,16 @@ def xg_mobile_panel(ctl) -> bool:
     return bool(ctl.model.is_ally and screenpad.XG_MOBILE.available())
 
 
+def xg_mobile_button(ctl) -> bool:
+    """Settings.VisualizeXGM: on laptops buttonXGM joins the GPU modes while the dock is plugged in."""
+    from ...backend import screenpad
+    return bool(not ctl.model.is_ally and screenpad.XG_MOBILE.available() and screenpad.xg_connected())
+
+
+XGM_TIP = "XG Mobile toggle works only in Standard mode"
+XGM_SETTLE_MS = 15000            # ToggleXGM waits 15 s for the eGPU to appear or go away
+
+
 class GpuSection(Section):
     def __init__(self, win):
         super().__init__(win)
@@ -80,6 +90,8 @@ class GpuSection(Section):
         self.b_stop.clicked.connect(self.stop_apps)
         self.b_xgm = RButton("XG Mobile", "icons8-video-card-32.png", accent="turbo", checkable=True, height=px(120))
         self.b_xgm.clicked.connect(self.toggle_xgm)
+        self.b_xgm.enterEvent = lambda _e: self.tip.setText(XGM_TIP)
+        self.b_xgm.leaveEvent = lambda _e: self.tip.setText("")
         for b in (*self.buttons.values(), self.b_stop, self.b_xgm):
             b.hide()
         lay.addLayout(self.grid)
@@ -98,14 +110,15 @@ class GpuSection(Section):
         for b in (*self.buttons.values(), self.b_stop, self.b_xgm):
             self.grid.removeWidget(b)
             b.setVisible(b in shown)
-        for c in range(4):
+        for c in range(5):
             self.grid.setColumnStretch(c, 1 if c < len(shown) else 0)
         for c, b in enumerate(shown):
             self.grid.addWidget(b, 0, c)
 
     def refresh(self):
         modes, stop, xg = gpu_modes(self.ctl), show_stop_button(self.ctl), xg_mobile_panel(self.ctl)
-        if not (modes or stop or xg):
+        xg_btn = xg_mobile_button(self.ctl)
+        if not (modes or stop or xg or xg_btn):
             self.hide()                     # no dGPU, or nothing to switch (Ally without XG Mobile)
             return
         self.show()
@@ -117,9 +130,11 @@ class GpuSection(Section):
             return
         shown = ([self.b_stop] if stop else []) + [self.buttons[m] for m in
                                                     ("eco", "standard", "optimized", "ultimate") if m in modes]
-        self._flow(shown)
+        self._flow(shown + ([self.b_xgm] if xg_btn else []))
         if not modes:
             self.lab_title.setText("GPU Mode")
+            if xg_btn:
+                self._xgm_state(None)
             return
         try:
             gm = self.ctl.gpu_mode()
@@ -135,13 +150,48 @@ class GpuSection(Section):
         self.lab_title.setText(f"GPU Mode: {GPU_TITLES.get(real, GPU_TITLES.get(gm, ''))}".rstrip(": "))
         if action in ("logout", "reboot") and pend:
             self.tip.setText(f"Switching to {pend.capitalize()}: {action} required")
+        if xg_btn:
+            self._xgm_state(real)
+
+    def _xgm_state(self, gpu_mode):
+        """VisualizeXGM: the button shows the eGPU state; while it's on the mode buttons are locked, and it
+        can't be turned on in Eco (the dGPU path is off) except on AMD-iGPU models."""
+        from ...backend import screenpad
+        on = screenpad.XG_MOBILE.get() == 1
+        self.b_xgm.setChecked(on)
+        self.b_xgm.setEnabled(on or self.ctl.model.is_amd_igpu or gpu_mode != "eco")
+        for b in self.buttons.values():
+            b.setEnabled(not on)
 
     def toggle_xgm(self):
-        from ...backend import screenpad
+        """GPUModeControl.ToggleXGM. Off: ask, hand the dock its own fan curve, stop the apps on the eGPU,
+        switch off. On: switch on, handshake and light, then after the eGPU settles the mode's dock curve."""
+        from PySide6.QtCore import QTimer
+
+        from ...backend import screenpad, xgm
         try:
-            screenpad.XG_MOBILE.set(int(self.b_xgm.isChecked()), self.ctl.armoury)
+            if screenpad.XG_MOBILE.get() == 1:
+                if QMessageBox.question(self, "Disabling XG Mobile",
+                                        "Did you close all applications running on XG Mobile?") != QMessageBox.Yes:
+                    self.refresh()
+                    return
+                xgm.reset_fan()
+                gfx.stop_gpu_apps()
+                screenpad.XG_MOBILE.set(0, self.ctl.armoury)
+            else:
+                screenpad.XG_MOBILE.set(1, self.ctl.armoury)
+                xgm.init(bool(self.ctl.cfg.get("xmg_light", 1)))
+                QTimer.singleShot(XGM_SETTLE_MS, self._xgm_settled)
         except Exception as e:  # noqa: BLE001
             self.win.err("XG Mobile", e)
+        self.refresh()
+
+    def _xgm_settled(self):
+        from ...backend import xgm
+        from ...config import mode_cfg
+        mode = self.ctl.mode()
+        if mode_cfg(self.ctl.cfg, mode).get("auto_apply"):
+            xgm.set_fan(self.ctl.mode_curve(mode, "xgm"))
         self.refresh()
 
     def stop_apps(self):

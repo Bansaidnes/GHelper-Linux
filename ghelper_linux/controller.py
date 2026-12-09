@@ -393,7 +393,11 @@ class Controller:
         self.custom_fans = False
         mc = config.mode_cfg(self.cfg, mode)
         base = power.base(self.cfg, mode)
+        from .backend import xgm
+        dock = xgm.connected()
         if mc.get("auto_apply") or force:
+            if dock:                        # XGM.SetFan: the dock has its own curve per mode
+                xgm.set_fan(self.mode_curve(mode, "xgm"))
             ok = self.write_curves(mode, True)
             self.custom_fans = ok
             self.fans_result = "" if ok else "Model doesn't support custom fan curves"
@@ -405,9 +409,12 @@ class Controller:
                         self.set_limit(key, 80)
                     except Exception as e:  # noqa: BLE001
                         log.warning("power limit fix %s: %s", key, e)
-        elif any(c.enabled for c in self.backend_curves(base).values()):
-            # asusd re-applies its stored curve on every mode switch: turn it off for this mode
-            self.write_curves(mode, False)
+        else:
+            if dock:                        # XGM.Reset: the dock's own curve
+                xgm.reset_fan()
+            if any(c.enabled for c in self.backend_curves(base).values()):
+                # asusd re-applies its stored curve on every mode switch: turn it off for this mode
+                self.write_curves(mode, False)
 
     # ------------------------------------------------------------ power limits
     def armoury_keys(self) -> list[str]:

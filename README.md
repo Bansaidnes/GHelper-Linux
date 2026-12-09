@@ -57,7 +57,7 @@ Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+
 8. CPU and GPU temperature, fan speeds and battery status
 9. Battery charge limit to preserve battery health
 10. NVIDIA GPU clock offsets, power and clock limits
-11. XG Mobile control
+11. XG Mobile: on/off with the GPU modes, its own fan curve per mode and its light
 12. AMD CPU undervolting (Curve Optimizer) and temperature limits
 13. BIOS update list and driver versions
 14. Asus mice and other peripherals

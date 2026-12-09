@@ -124,7 +124,7 @@ These switches appear in the **Other** part of the window when your laptop suppo
 | Keep app window always on top | Window placement option (KWin only). |
 | Auto Toggle Clamshell Mode | Closing the lid does not sleep while an external monitor is connected. |
 | MCU power saving | Lowers power of the keyboard and peripheral controller on battery (`mcu_powersave`). |
-| XG Mobile | Enables the XG Mobile connector (`egpu_enable`). |
+| XG Mobile light | Turns the XG Mobile's light on or off; its colour and effect follow the keyboard. Shown only while the dock is connected. The eGPU itself is switched with the XG Mobile button under GPU Mode. |
 | Fn-Lock (F-keys first) | Sets Fn-Lock directly. |
 | MiniLED | Selects the MiniLED mode. |
 | Optimal display brightness | Off, On always, or On battery. |

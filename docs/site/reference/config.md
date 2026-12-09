@@ -161,6 +161,8 @@ See [Overlay and tray](features/overlay-and-tray.md).
 | `speakers.eq` | Nine equaliser gains in dB, -12 to 12, for 63 Hz to 16 kHz. |
 | `speakers.loudness` | The loudness leveller is on. Default true. |
 | `hide_speakers` | Hide the Speakers panel. |
+| `xmg_light` | The XG Mobile's light is on (upstream's key name). Default on. |
+| `xgm_fan` | An XG Mobile was connected when the Fans window last opened. |
 
 See [Speakers](features/speakers.md).
 

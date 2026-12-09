@@ -566,15 +566,18 @@ class FansWindow(QWidget):
         backend_fans = self.ctl.fan_names()
         self.has_curves = bool(backend_fans)
         self.charts: dict[str, FanChart] = {}
+        from ..backend import screenpad, xgm
+        dock = screenpad.XG_CONNECTED.get() == 1 or xgm.connected()     # IsXGConnected() || XGM.IsConnected()
+        self.ctl.cfg["xgm_fan"] = int(dock)
         for fan in ("cpu", "gpu", "mid", "xgm"):
             c = FanChart(fan, self.product, self.ctl.cfg)
             c.setMinimumSize(0, px(160))
             c.changed.connect(self.curve_edited)
             c.axis_clicked.connect(self.toggle_axis)
             c.hint.connect(self.drag_hint)
-            # CPU/GPU always (G-Helper shows both), Mid when the fan has a curve, XG Mobile: no Linux backend
-            c.setVisible(fan in ("cpu", "gpu") or (fan == "mid" and "mid" in backend_fans))
-            if not self.has_curves:                     # read-only: nothing to write the curve to
+            # CPU/GPU always (G-Helper shows both), Mid when the fan has a curve, XG Mobile while it's plugged in
+            c.setVisible(fan in ("cpu", "gpu") or (fan == "mid" and "mid" in backend_fans) or (fan == "xgm" and dock))
+            if not self.has_curves and fan != "xgm":    # read-only: nothing to write the curve to
                 c.setEnabled(False)
                 c.setToolTip("This model exposes no custom fan curves (no asus_custom_fan_curve hwmon)")
             self.charts[fan] = c
@@ -762,7 +765,7 @@ class FansWindow(QWidget):
     def init_fans(self):
         m = self.mode
         for fan, c in self.charts.items():
-            if c.isHidden() or fan == "xgm":
+            if c.isHidden():
                 continue
             c.set_curve(self.ctl.mode_curve(m, fan))
         on = bool(self.mc().get("auto_apply"))
@@ -794,7 +797,7 @@ class FansWindow(QWidget):
         """Chart_Save: store every curve of this mode, then AutoFans (applies when 'Apply Fan Curve' is on)."""
         m = self.mode
         for fan, c in self.charts.items():
-            if not c.isHidden() and fan != "xgm":
+            if not c.isHidden():
                 self.ctl.set_mode_curve(m, fan, c.curve())
         if self.mc().get("auto_apply"):
             self._run(lambda: self.ctl.auto_fans(m), "Applying fan curve")
@@ -827,6 +830,9 @@ class FansWindow(QWidget):
             self.ctl.fans.reset(base)
         except Exception as e:  # noqa: BLE001
             log.warning("reset curves: %s", e)
+        from ..backend import xgm
+        if xgm.connected():                                             # ButtonReset_Click: XGM.Reset()
+            xgm.reset_fan()
         for fan in ("cpu", "gpu", "mid", "xgm"):
             mc.pop(f"fan_{fan}", None)
         mc["auto_apply"] = False

@@ -91,9 +91,11 @@ class ExtraWindow(QWidget):
         if screenpad.MCU_POWERSAVE.available():
             check("MCU power saving", screenpad.MCU_POWERSAVE.get(), lambda v: self._hw(screenpad.MCU_POWERSAVE, int(v)),
                   "Lower the power of the keyboard / peripheral MCU on battery (asus-armoury mcu_powersave)")
-        if screenpad.XG_MOBILE.available():
-            check("XG Mobile", screenpad.XG_MOBILE.get(), lambda v: self._hw(screenpad.XG_MOBILE, int(v)),
-                  "Enable the XG Mobile eGPU connector (asus-armoury egpu_enable)")
+        from ..backend import xgm
+        if xgm.connected():                     # panelXGM / checkXGM: only while the dock is plugged in
+            check("XG Mobile light", ctl.cfg.get("xmg_light", 1), self.set_xgm_light,
+                  "The XG Mobile's light. Its colour and effect follow the keyboard's. "
+                  "Turn the eGPU itself on or off with the XG Mobile button under GPU Mode")
         if toggles.fnlock_supported():
             check("Fn-Lock (F-keys first)", ctl.cfg.get("fn_lock"), self.set_fnlock)
         if screenpad.MINI_LED.available():
@@ -299,6 +301,13 @@ class ExtraWindow(QWidget):
     def set_cfg(self, key, v):
         self.ctl.cfg[key] = bool(v)
         self.ctl.save()
+
+    def set_xgm_light(self, v):
+        """CheckXGM_CheckedChanged."""
+        from ..backend import xgm
+        self.ctl.cfg["xmg_light"] = int(bool(v))
+        self.ctl.save()
+        self._run("XG Mobile light", lambda: xgm.set_light(bool(v)))
 
     def set_fnlock(self, v):
         def go():

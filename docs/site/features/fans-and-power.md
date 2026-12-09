@@ -31,8 +31,9 @@ Each chart shows one fan. Temperature is on the horizontal axis (20 to 110 °C) 
 | CPU Fan Profile | Always. |
 | GPU Fan Profile | Always. |
 | Mid Fan Profile | Only when the firmware exposes a mid fan curve. |
+| XG Mobile | While an XG Mobile dock is connected. Its curve goes to the dock over USB, not through the kernel. |
 
-The XG Mobile chart exists in the code but is hidden, because the kernel has no XG Mobile fan curve interface.
+Each mode keeps its own XG Mobile curve. With **Apply Fan Curve** off for a mode, the dock gets its own curve back, and **Factory Defaults** does the same. Untested on hardware.
 
 The section title reads **BIOS Fan Curves** while the mode uses the firmware curves, and **Fan Curves** when **Apply Fan Curve** is on for the mode.
 
@@ -139,4 +140,4 @@ Power Mode replaces the Windows power mode overlays. asusd stores one preference
 
 ## Not available on Linux
 
-Fan hysteresis, the XG Mobile fan curve, the per-fan floor series, CPU core enable and disable, and the Intel CPU temperature limit are not available. See [Not ported](reference/not-ported.md).
+Fan hysteresis, the per-fan floor series, CPU core enable and disable, and the Intel CPU temperature limit are not available. See [Not ported](reference/not-ported.md).

@@ -66,6 +66,15 @@ class Attr:
 BOOT_SOUND = Attr("boot_sound", "boot_sound")
 MCU_POWERSAVE = Attr("mcu_powersave")
 XG_MOBILE = Attr("egpu_enable", "egpu_enable")
+XG_CONNECTED = Attr("egpu_connected", "egpu_connected")
+
+
+def xg_connected() -> bool:
+    """AsusACPI.IsXGConnected (GPUXGConnected): the dock is plugged in. Firmware without the attribute: the
+    enable switch alone is taken as 'there is a connector' so the toggle stays reachable."""
+    if XG_CONNECTED.available():
+        return XG_CONNECTED.get() == 1
+    return XG_MOBILE.available()
 APU_MEM = Attr("apu_mem")
 MINI_LED = Attr("mini_led_mode", "mini_led_mode")
 

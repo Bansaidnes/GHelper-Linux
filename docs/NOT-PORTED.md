@@ -32,8 +32,9 @@ Each area also lists what is ported but **untested on real hardware** (developme
   firmware thermal policy 3, offered when WMI `VivoBookMode` has bit 0x40000. In mainline `asus-wmi.c` the
   throttle policy stops at 2 (`PLATFORM_PROFILE_MAX 2`), platform_profile offers only quiet, balanced and
   performance, and VivoBookMode is not read. The kernel has no way to request policy 3, so the mode is not offered.
-- **XG Mobile fan curve** (`app/Fans.cs`, `AsusFan.XGM`): the chart exists as a hidden stub. The kernel has
-  no XGM fan-curve attribute (the XGM is driven over its own USB HID).
+- **XG Mobile 6850M activation value** (`GPUModeControl.ToggleXGM`, `xgm_special`): upstream enables docks with
+  a Radeon 6850M with the ACPI value 0x101. The kernel's `egpu_enable` only takes 0 or 1, so those docks get 1.
+  (The XG Mobile fan curve, light and handshake are ported over USB HID: backend/xgm.py.)
 - **Fan hysteresis** (`app/Fans.cs`, ACPI `0x00110034`): there is no kernel attribute for it.
 - **Fan floor series / SetFanRange fallback** (`app/Fan/FanSensorControl.cs` GetFanFloor, `AsusACPI.SetFanRange`):
   these are WMI calls that the kernel does not expose. Curves are written through `asus_custom_fan_curve` only.
@@ -100,9 +101,8 @@ then hidraw (only while asusd isn't running).
   (HID `5A D0 7C`) are ported: the service follows the default source's mute state through `pactl`.
 - **Camera LED** (`AsusACPI.CameraLed`): only read (`leds.camera_led()`), as upstream only reads it for the
   camera toast. The camera toggle itself belongs to the hotkeys stream.
-- **Peripheral sync** (`PeripheralsProvider.SyncMiceWithKeyboardAura`, `StreamMouseColor`, ...) and the
-  **XG Mobile light** (`XGM.LightMode`, Extra's panelXGM): these belong to the peripherals and XG Mobile
-  streams. Aura doesn't call them.
+- **Peripheral sync** (`PeripheralsProvider.SyncMiceWithKeyboardAura`, `StreamMouseColor`, ...): this belongs to
+  the peripherals stream. (The XG Mobile light, `XGM.LightMode`, is called from Aura.apply like upstream.)
 - **Session lock pause** (`Aura.sessionLock`): upstream stops Ambient/Audio updates while Windows is locked.
   Updates continue on Linux, but stop while the backlight is off (idle timeout or lid closed).
 - **AsusLampArray while asusd runs**: asusd owns the keyboard's hidraw node and has no LampArray API, so

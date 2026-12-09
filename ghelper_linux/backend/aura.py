@@ -614,6 +614,9 @@ class Lighting:
             return
         self.backend.apply_mode(mode, c1, c2, speed, fam)
         self.apply_rear()
+        from . import xgm                       # ApplyAura: XGM.LightMode, the dock follows the keyboard
+        if xgm.connected():
+            xgm.set_light_mode(mode, c1, c2, speed)
 
     def apply_software_once(self, mode: int, init: bool = True):
         """The one-shot part of the software modes (the service repeats the timed ones with init=False)."""

@@ -61,6 +61,16 @@ ghelper-linux --gpu ultimate
 
 The command prints the next step (`nothing`, `logout` or `reboot`). The tray menu lists the GPU modes too.
 
+### XG Mobile
+
+While an XG Mobile dock is plugged in (firmware attribute `egpu_connected`), an **XG Mobile** button joins the GPU modes, as in G-Helper on Windows. On the ROG Ally it is the only button in the GPU panel.
+
+- **Turning it on** sets `egpu_enable`, sends the dock its start-up handshake and light state, and 15 seconds later, once the eGPU is up, the current mode's XG Mobile fan curve (if **Apply Fan Curve** is on for the mode).
+- **Turning it off** first asks whether you closed every app running on the XG Mobile. It then gives the dock back its own fan curve, stops apps still using the GPU and clears `egpu_enable`.
+- While it is on, the GPU mode buttons are locked. It can't be turned on in Eco, except on models with an AMD iGPU.
+
+The dock's own controls go over USB HID (vendor 0x0B05, feature report 0x5E), ported from G-Helper: its fan curve in [Fans + Power](features/fans-and-power.md), and its light under **XG Mobile light** in Extra, which follows the keyboard's colour and effect. The app sends the handshake again after sleep and a shutdown notice when it quits.
+
 ## GPU settings
 
 The **GPU** tab of the Fans and Power window is shown when an NVIDIA GPU is on the PCI bus, or when the firmware exposes the ASUS GPU power attributes. All values are stored per [performance mode](features/performance-modes.md) and applied when the mode is applied.
@@ -130,6 +140,7 @@ Only the GU605CW (Intel and NVIDIA) was available for development. These paths a
 
 - AMD dGPU controls.
 - How `nv_tgp` maps to watts on models other than the GU605CW (see the note above).
+- Everything XG Mobile: nobody on the project owns one, so it has only been checked against simulated hardware. Reports are welcome.
 
 ## Not available on Linux
 

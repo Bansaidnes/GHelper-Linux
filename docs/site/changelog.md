@@ -5,6 +5,16 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Added
+
+- Fuller XG Mobile support, ported from G-Helper. While the dock is plugged in, an **XG Mobile** button joins the GPU modes (before, only the Ally had it), and turning it off asks first and stops the apps on it. The dock gets its start-up handshake, its own fan curve per performance mode in Fans + Power, and its light (on/off in Extra, colour and effect following the keyboard). Untested on hardware: nobody on the project owns an XG Mobile. See [GPU](features/gpu.md#xg-mobile).
+
+### Changed
+
+- The XG Mobile switch in Extra is replaced by **XG Mobile light**. The eGPU is now switched from the GPU Mode panel, which closes the apps on it first.
+
 ## 0.2.7 (2026-12-09)
 
 ### Added
