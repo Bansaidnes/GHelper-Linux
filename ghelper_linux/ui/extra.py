@@ -100,7 +100,47 @@ class ExtraWindow(QWidget):
             self.miniled_combo()
         self.optimal_combo()
         root.addLayout(lay)
+        self.asusctl_panel(root)
         root.addStretch(1)
+
+    # ------------------------------------------------------------ asusctl (Linux: install or start asusd)
+    def asusctl_panel(self, root):
+        """Shown while asusd isn't running (the first-start question was closed, or asusd stopped since)."""
+        from ..services import asusctl
+        from . import asusctl_prompt
+        try:
+            if asusctl.running():
+                return
+        except Exception:  # noqa: BLE001
+            return
+        act = asusctl.action()
+        btn = RButton(asusctl_prompt.BUTTON[act], secondary=True, height=px(41))
+        btn.setFixedWidth(px(300))
+        btn.setToolTip({"install": "Installs the asusctl package with your package manager (asks for your password)"
+                                   ", then starts asusd",
+                        "start": "Starts the asusd service (asks for your password)",
+                        "guide": asusctl.guide_url()}[act])
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, px(10), 0, 0)
+        v.setSpacing(0)
+        v.addWidget(HeaderBar(None, "ASUS Linux service (asusctl)", btn))
+        text = QLabel(asusctl_prompt.explain(act))
+        text.setObjectName("tip")
+        text.setWordWrap(True)
+        text.setContentsMargins(px(21), px(8), px(11), px(8))
+        v.addWidget(text)
+        root.addWidget(box)
+
+        def done(ok):
+            btn.setEnabled(True)
+            if ok:
+                box.hide()
+
+        def go():
+            btn.setEnabled(asusctl.action() == "guide")
+            asusctl_prompt.installer().run(self, on_done=done)
+        btn.clicked.connect(go)
 
     # ------------------------------------------------------------ Bindings (tableBindings, 20/40/40 %)
     def build_bindings(self, root):

@@ -11,19 +11,21 @@
 //  overlay: the hardware overlay: always on top, no taskbar entry, at the position its title carries
 //           ("G-Helper Overlay @x,y")
 //  toast:   bottom centre of the screen, 300 px above the edge (ToastForm)
+//  centre:  first-start questions ("Set up asusctl"): the middle of the screen
 const MAIN = "G-Helper Linux";
 const KINDS = [["Fans and Power", "fans"], ["Extra Settings", "extra"], ["Slash Lighting", "slash"],
                ["BIOS and Driver Updates", "updates"], ["Anime Matrix", "extra"], ["Controller", "extra"],
                ["Laptop Keyboard", "extra"], ["Overlay", "extra"]];
-const OVERLAY = "G-Helper Overlay", TOAST = "G-Helper Toast";
+const OVERLAY = "G-Helper Overlay", TOAST = "G-Helper Toast", CENTRE = "Set up asusctl";
 
 function isOurs(w) {
-    return w && (w.normalWindow || w.utility) && (w.resourceClass == "ghelper-linux" || w.resourceClass == "python3");
+    return w && (w.normalWindow || w.utility || w.dialog) && (w.resourceClass == "ghelper-linux" || w.resourceClass == "python3");
 }
 function kind(w) {
     if (!isOurs(w)) return null;
     if (w.caption.indexOf(OVERLAY) == 0) return "overlay";
     if (w.caption.indexOf(TOAST) == 0) return "toast";
+    if (w.caption.indexOf(CENTRE) == 0) return "centre";
     if (!w.normalWindow) return null;
     if (w.caption.indexOf(MAIN) == 0) return "main";
     for (const [prefix, k] of KINDS) if (w.caption.indexOf(prefix) == 0) return k;
@@ -43,6 +45,11 @@ function placeToast(w) {
     const a = workspace.clientArea(KWin.FullScreenArea, w), g = w.frameGeometry;
     w.frameGeometry = {x: a.x + (a.width - g.width) / 2, y: a.y + a.height - 300 - g.height, width: g.width,
                        height: g.height};
+}
+function placeCentre(w) {
+    const a = workspace.clientArea(KWin.MaximizeArea, w), g = w.frameGeometry;
+    const x = Math.round(a.x + (a.width - g.width) / 2), y = Math.round(a.y + (a.height - g.height) / 2);
+    if (g.x != x || g.y != y) w.frameGeometry = {x: x, y: y, width: g.width, height: g.height};
 }
 function findMain() {
     for (const w of workspace.windowList()) if (kind(w) == "main") return w;
@@ -80,13 +87,18 @@ function place(w) {
     if (k == "main") placeMain(w);
     else if (k == "overlay") placeOverlay(w);
     else if (k == "toast") placeToast(w);
+    else if (k == "centre") placeCentre(w);
     else if (k) placeChild(w, k);
 }
 function watch(w) {
     if (!isOurs(w)) return;
     place(w);
     // captions are set before mapping, but re-check once the window settles its size
-    w.frameGeometryChanged.connect(function () { if (kind(w) == "main") placeMain(w); });
+    w.frameGeometryChanged.connect(function () {
+        const k = kind(w);
+        if (k == "main") placeMain(w);
+        else if (k == "centre") placeCentre(w);
+    });
     w.captionChanged.connect(function () { if (kind(w) == "overlay") placeOverlay(w); });
 }
 workspace.windowAdded.connect(watch);

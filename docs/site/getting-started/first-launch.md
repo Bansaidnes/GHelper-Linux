@@ -45,11 +45,26 @@ Most settings need no password.
 
 - Settings that `asusd` handles go through the daemon, which does the privileged write.
 - Settings that need root otherwise go through a small helper, started with `pkexec`. The polkit policy allows it without a password in an active local session. Remote and inactive sessions must authenticate as an administrator.
-- The **Start nvidia-powerd** button on the GPU tab of the Fans + Power window asks for your password. It runs `systemctl enable --now nvidia-powerd.service` through `pkexec`, and the button shows "Waiting for password..." until you answer. This is the only place the app starts a system service on your request.
+- The **Start nvidia-powerd** button on the GPU tab of the Fans + Power window asks for your password. It runs `systemctl enable --now nvidia-powerd.service` through `pkexec`, and the button shows "Waiting for password..." until you answer.
+- Installing or starting asusctl asks for your password. See below.
 
 `install.sh` asks for `sudo` once while installing. See [Install](getting-started/install.md).
 
 If a setting fails with "Root helper not installed", run `install.sh`. See [Root helper](reference/helper.md).
+
+## asusctl
+
+At the very first start, when `asusd` (from `asusctl`) is not running, the app asks once, in the middle of the screen, whether to set it up. The app works without it through the kernel (see [Backends](hardware/backends.md)), but asusd is the preferred backend and Slash lighting needs it.
+
+| Your system | The button | What it does |
+|---|---|---|
+| Arch, CachyOS, Manjaro and other Arch-based | **Install asusctl** | `pacman -S --needed asusctl` (from the official repositories), then starts asusd. |
+| Fedora | **Install asusctl** | `dnf install asusctl`. If Fedora's repositories don't have it, it enables the asus-linux COPR (`lukenukem/asus-linux`) first. Then starts asusd. |
+| openSUSE | **Install asusctl** | `zypper install asusctl`, then starts asusd. |
+| asusctl installed but asusd stopped | **Start asusd** | `systemctl start asusd.service`. |
+| Debian, Ubuntu, image-based systems (Silverblue, Bazzite) and others | **Open install guide** | Opens the [asus-linux.org guides](https://asus-linux.org/guides/), which cover building or layering it. |
+
+The commands run through `pkexec`, so you are asked for your password. When it works, the app offers to restart so it switches to asusd. If you choose **Not now**, the same button stays in the **Extra** window, under **ASUS Linux service (asusctl)**, for as long as asusd isn't running.
 
 ## Run on Startup
 

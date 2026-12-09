@@ -50,6 +50,8 @@ def is_dark() -> bool:
 class App:
     def __init__(self, qapp: QApplication):
         self.qapp = qapp
+        from . import config
+        self.first_start = not config.PATH.exists()          # before anything saves: never run on this account
         self.ctl = Controller()
         self.autostart = Autostart()
         from .ui.settings import SettingsWindow
@@ -61,6 +63,10 @@ class App:
         from .ui.setup_prompt import AppImageSetup
         self.setup = AppImageSetup(self.ctl, self.main)      # AppImage: user files now, root files when shown
         self.setup.start()
+        from .ui import asusctl_prompt
+        asusctl_prompt.set_quit(self.quit)
+        if self.first_start:
+            QTimer.singleShot(1500, self.setup.offer_asusctl)   # first start ever: offer asusctl, centred
 
         self.server = QLocalServer()
         QLocalServer.removeServer(SOCKET)

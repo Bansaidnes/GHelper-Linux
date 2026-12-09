@@ -10,7 +10,7 @@ import subprocess
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, Signal
+from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 from PySide6.QtWidgets import QMessageBox
 
 from .. import __version__
@@ -26,6 +26,7 @@ class AppImageSetup(QObject):
         super().__init__()
         self.ctl, self.win = ctl, parent_window
         self.asked = False
+        self.hold = False                            # a first-run dialog is open: the other one waits
         self.user_done.connect(self._user_finished)
 
     def start(self):
@@ -54,6 +55,9 @@ class AppImageSetup(QObject):
         """Called when the main window is shown: offer the root files once per version."""
         if self.asked:
             return
+        if self.hold:                                # the asusctl question is open: ask after it
+            QTimer.singleShot(1000, self.offer_system)
+            return
         self.asked = True
         if self_update.status().kind not in ("appimage", "git"):
             return                                   # a distro package owns the root files
@@ -62,16 +66,32 @@ class AppImageSetup(QObject):
             return
         fresh = not Path(appimage.SYSTEM_FILES["helper/ghelper-linux-helper"]).exists()
         what = "Finish setting up G-Helper Linux?" if fresh else "Update G-Helper Linux's system files?"
+        self.hold = True
         ans = QMessageBox.question(
             self.win, "G-Helper Linux", f"{what}\n\nFan curves, power limits, the battery charge limit, the ASUS "
             "keys and other settings that write to the hardware need a small helper that runs as root, plus polkit "
             "and udev rules. You are asked for your password once.\n\nWithout them the app still shows everything, "
             "but those settings can't be changed.")
+        self.hold = False
         if ans != QMessageBox.Yes:
             self.ctl.cfg["setup_declined"] = __version__
             self.ctl.save()
             return
         self.run_system()
+
+    def offer_asusctl(self):
+        """First start ever: offer asusctl (ui/asusctl_prompt), unless another first-run dialog is open."""
+        if self.hold:
+            QTimer.singleShot(1000, self.offer_asusctl)
+            return
+        from . import asusctl_prompt
+        self.hold = True
+        try:
+            asusctl_prompt.first_run(self.ctl)
+        except Exception:  # noqa: BLE001 - never break the start
+            log.exception("asusctl prompt")
+        finally:
+            self.hold = False
 
     def run_system(self):
         try:
