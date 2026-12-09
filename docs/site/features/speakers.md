@@ -3,7 +3,7 @@ title: Speakers
 description: Speaker fix for the 2024+ Zephyrus G14 and G16, with Flat, Tuned and Bass tunings and a 9-band equaliser.
 ---
 
-The Speakers panel sits under Screen in the main window. It is shown on the 2024 and later Zephyrus G14 (GA403) and G16 (GU605, GA605). It is a Linux-only extra: Windows G-Helper has no such panel, because on Windows the Realtek and Cirrus drivers handle this themselves.
+The Speakers panel sits under Visual Mode in the main window, laid out like Slash Lighting and Laptop Keyboard: a tuning box, an **Equalizer** button, and a **Loudness** switch in the title. It is shown on the 2024 and later Zephyrus G14 (GA403) and G16 (GU605, GA605). It is a Linux-only extra: Windows G-Helper has no such panel, because on Windows the Realtek and Cirrus drivers handle this themselves.
 
 ![Speakers window](shots/gu605cw-speakers.png)
 
@@ -18,7 +18,7 @@ PipeWire maps the volume slider to `Master`. So on a stock install the volume ke
 
 ## The fix
 
-Any of **Flat**, **Tuned** or **Bass** installs the fix first:
+Picking **Flat**, **Tuned** or **Bass** in the tuning box installs the fix first (**Linux default** removes it):
 
 | Part | What it does |
 |---|---|
@@ -30,7 +30,7 @@ Nothing needs root. Everything is a user file or a user unit.
 
 ## Tunings
 
-| Button | Tuning |
+| Tuning | What it does |
 |---|---|
 | Flat | The fix only. No filter runs unless you set the equaliser or turn on the leveller. |
 | Tuned | 75 Hz high-pass, +3 dB at 180 Hz, +4 dB presence at 4.5 kHz. Balanced, closest to Windows. |
@@ -46,8 +46,8 @@ The tunings run as a PipeWire filter chain in its own process (`ghelper-linux-sp
 **Equalizer** opens a window with:
 
 - The three tunings, as a base.
-- A 9-band equaliser (63 Hz to 16 kHz, ±12 dB, one octave per band) on top of the base tuning. Double-click a slider to reset it. Changes apply live, without restarting audio.
-- **Loudness leveller**: a compressor and limiter from [LSP plugins](https://lsp-plug.in) that bring quiet material up and stop loud peaks from clipping, for a Windows-like loudness. It needs the LV2 build of LSP plugins (`lsp-plugins-lv2` on Arch). Without it the filter still runs, with the leveller greyed out and a little headroom kept for the equaliser.
+- A 9-band equaliser (63 Hz to 16 kHz, one octave per band) that shows the whole curve: each slider sits at the tuning's gain for its band (a red mark), plus your own change. Drag to change a band; double-click goes back to the tuning, and **Reset** clears all your changes. Changes apply live, without restarting audio.
+- **Loudness leveller** (also the **Loudness** switch in the main window): a compressor and limiter from [LSP plugins](https://lsp-plug.in) that bring quiet material up and stop loud peaks from clipping, for a Windows-like loudness. It needs the LV2 build of LSP plugins (`lsp-plugins-lv2` on Arch). Without it the filter still runs, with the leveller greyed out and a little headroom kept for the equaliser.
 - **Remove speaker fix**: removes the rule, both units and the filter config, and restarts WirePlumber. You are back to the Linux default.
 
 ## Command line

@@ -65,6 +65,16 @@ def test_wireplumber_version(fake):
     assert not sp.wireplumber_ok(fake)
 
 
+def test_preset_response_matches_measurement():
+    # measured through the live filter on a GU605CW (tones at -30 dBFS, relative to 1 kHz)
+    measured = {63: -3.8, 105: 2.0, 170: 3.7, 500: 0.3, 2000: 0.5, 4500: 3.7, 10000: 0.3}
+    for f, db in measured.items():
+        assert sp.preset_response("bass", f) - sp.preset_response("bass", 1000) == pytest.approx(db, abs=0.2)
+    assert sp.preset_bands("flat") == [0.0] * 9
+    assert sp.preset_bands("tuned")[6] == pytest.approx(3.7, abs=0.1)        # the 4.5 kHz presence lift at 4k
+    assert len(sp.preset_bands("bass")) == len(sp.EQ_BANDS)
+
+
 def test_graph_presets():
     g = sp.graph("bass", [0.0] * 9, True, True)
     assert '"Freq" = 105.0 "Q" = 1.000 "Gain" = 1.50' in g and '"Freq" = 170.0' in g
@@ -73,7 +83,8 @@ def test_graph_presets():
     t = sp.graph("tuned", [0.0] * 9, False, True)
     assert '"Freq" = 180.0' in t and '"enabled" = 0' in t and '"g_in" = 1.0' in t
     f = sp.graph("flat", [0.0] * 9, True, True)
-    assert "bq_highpass" not in f and "c0L" not in f
+    assert '"Freq" = 5.0' in f and '"Gain" = 0.00' in f            # same nodes, parked high-pass and 0 dB peaks
+    assert sp._topology(f) == sp._topology(g) == sp._topology(t)   # so presets switch live
     # every node of the chain is linked in order, per channel: 1 hp + 3 peaks + 9 EQ = 13 nodes -> 12 links each
     assert g.count('{ output = "') == 2 * 12 + 4
 
@@ -83,6 +94,7 @@ def test_graph_without_lv2_has_headroom_and_no_plugins():
     assert "lv2" not in g and "preL" in g
     assert sp.pre_gain("tuned", [3.0] + [0.0] * 8) == pytest.approx(10 ** (-7 / 20), abs=1e-4)
     assert '"preL:In 1" "preR:In 1"' in g and '"e8L:Out" "e8R:Out"' in g
+    assert sp._topology(g) != sp._topology(sp.graph("tuned", [0.0] * 9, True, True))
 
 
 def test_live_params():
@@ -90,6 +102,7 @@ def test_live_params():
     pairs = dict(zip(p[::2], p[1::2]))
     assert pairs["e0L:Gain"] == 1.0 and pairs["e8R:Gain"] == -2.0
     assert pairs["comp:enabled"] == 0 and pairs["lim:g_in"] == 1.0
+    assert pairs["hpL:Freq"] == sp.HIGHPASS_HZ and pairs["c0R:Freq"] == 180.0 and pairs["c2L:Gain"] == 0.0
     q = dict(zip(*[iter(sp.live_params("bass", [0.0] * 9, True, False))] * 2))
     assert "comp:enabled" not in q and q["preL:Gain 1"] == sp.pre_gain("bass", [0.0] * 9)
 
@@ -121,10 +134,19 @@ def test_apply_tuned_then_remove(spk, fake, tmp_path):
     assert ("enable", sp.DAEMON_UNIT) in calls
     st = spk.status()
     assert st.applied and not st.pending
-    # re-applying another preset doesn't restart WirePlumber again (the rule is unchanged)
+    # another preset retunes the running filter live: nothing restarts, not even WirePlumber
     fake.calls.clear()
     spk.apply("bass", [0.0] * 9, True)
-    assert ("systemctl", "--user", "restart", "wireplumber.service") not in fake.calls
+    assert not any(c[:3] == ("systemctl", "--user", "restart") for c in fake.calls)
+    assert any(c[0] == "pw-cli" and '"c0L:Freq" 105.0000' in c[4] for c in fake.calls)
+    assert '"Freq" = 105.0' in (tmp_path / "ghelper-linux/speakers-filter.conf").read_text()
+    # a stopped filter is restarted, with its start limit cleared first
+    fake.calls.clear()
+    fake.inactive.add(sp.FILTER_UNIT)
+    spk.apply("bass", [0.0] * 9, True)
+    calls = [c[2:] for c in fake.calls if c[:2] == ("systemctl", "--user")]
+    assert calls.index(("reset-failed", sp.FILTER_UNIT)) < calls.index(("restart", sp.FILTER_UNIT))
+    fake.inactive.clear()
     spk.remove()
     assert not any((tmp_path / p).exists() for p in ("wireplumber/wireplumber.conf.d/51-ghelper-linux-speakers.conf",
                                                        "ghelper-linux/speakers-filter.conf"))

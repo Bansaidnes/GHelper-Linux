@@ -1,23 +1,22 @@
-"""Speakers panel (a Linux-only extra, under Screen): the 2024+ Zephyrus G14/G16 speaker fix and tuning.
+"""Speakers panel (a Linux-only extra, under Visual Mode, laid out like Slash Lighting / Laptop Keyboard): the
+2024+ Zephyrus G14/G16 speaker fix and tuning.
 
-Flat / Tuned / Bass each install the fix (software volume, hardware levels at 0 dB, so volume scales every speaker
-instead of only the tweeters) and pick the tuning; Equalizer opens the band editor. Until one is picked the card
-runs the Linux default and the panel says what is wrong. Hidden on other models (backend/speakers.py)."""
+The tuning box picks Linux default (fix off) or Flat / Tuned / Bass, each of which installs the fix (software
+volume, hardware levels at 0 dB, so volume scales every speaker instead of only the tweeters). Loudness in the title
+toggles the leveller; Equalizer opens the band editor. Hidden on other models (backend/speakers.py)."""
 from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
 from ...backend import speakers as sp
-from ..theme import RButton, px, tip, title_row
-from .base import Section, panel, table
+from ..theme import COLOR_ECO, RButton, combo, px, tip, title_row
+from .base import Section, cell, panel, table
+from .keyboard import TitleToggle
 
 ACCENTS = {"flat": "gray", "tuned": "standard", "bass": "turbo"}
-TIPS = {"flat": "Fixes volume and tweeters, no tuning",
-        "tuned": "Fix plus a balanced tuning with a loudness leveller",
-        "bass": "Fix plus a warmer, bassier tuning",
-        "eq": "Equalizer, loudness and the speaker amps' status"}
+CHOICES = ("default", *sp.MODES)
 
 
 class _Worker(QObject):
@@ -40,30 +39,31 @@ class SpeakersSection(Section):
         self.spk = sp.bind(self.ctl)
         self.st: sp.Status | None = None
         self.busy = False
-        w, lay = panel(px(20), px(11), px(20), 0)
+        w, lay = panel(px(20), px(20), px(20), 0)                  # same padding as Laptop Keyboard
         hdr, self.lab_right = title_row("speaker-32.png", "Speakers")
         self.lab_title = hdr.label
+        self.btn_loud = TitleToggle("Loudness", COLOR_ECO)
+        self.btn_loud.setFixedWidth(px(124))
+        self.btn_loud.setToolTip("Loudness leveller: louder, steadier volume, like Windows")
+        self.btn_loud.clicked.connect(self.toggle_loudness)
+        hdr.layout().setSpacing(px(8))
+        hdr.layout().addWidget(self.btn_loud, 0, Qt.AlignTop)
         lay.addWidget(hdr)
-        g = table(4)
-        g.setContentsMargins(px(4), px(4), px(4), px(4))
-        self.buttons = {}
-        for i, mode in enumerate(sp.MODES):
-            b = RButton(sp.MODE_NAMES[mode], accent=ACCENTS[mode], checkable=True, height=px(72))
-            b.clicked.connect(lambda _=False, m=mode: self.set_mode(m))
-            b.enterEvent = lambda _e, m=mode: self.tip.setText(TIPS[m])
-            b.leaveEvent = lambda _e: self._tip()
-            g.addWidget(b, 0, i)
-            self.buttons[mode] = b
-        self.btn_eq = RButton("Equalizer", accent="gray", height=px(72))
+        g = table(3, spacing=0)
+        self.combo = combo()
+        for m in CHOICES:
+            self.combo.addItem(sp.MODE_NAMES[m], m)
+        self.combo.setToolTip("Flat: the fix only. Tuned: balanced, closest to Windows. Bass: warmer.")
+        self.combo.activated.connect(lambda i: self.set_mode(CHOICES[i]))
+        self.btn_eq = RButton("Equalizer", "equalizer-32.png", secondary=True, radius=2, layout="before",
+                              height=px(48))
         self.btn_eq.clicked.connect(lambda: self.win.open_window("speakers"))
-        self.btn_eq.enterEvent = lambda _e: self.tip.setText(TIPS["eq"])
-        self.btn_eq.leaveEvent = lambda _e: self._tip()
-        g.addWidget(self.btn_eq, 0, 3)
+        g.addWidget(cell(self.combo, px(7), px(7), px(7), px(4)), 0, 0, 1, 2)
+        g.addWidget(cell(self.btn_eq, px(4), px(4), px(4), px(4)), 0, 2)
         lay.addLayout(g)
-        self.tip = tip()
-        self.tip.setWordWrap(True)
-        self.tip.setMinimumHeight(px(36))
-        self.tip.setContentsMargins(px(4), 0, 0, px(6))
+        self.tip = tip()                                           # like labelBacklight: one line, 34 px
+        self.tip.setFixedHeight(px(34))
+        self.tip.setContentsMargins(px(4), 0, px(4), 0)
         lay.addWidget(self.tip)
         self.lay.addWidget(w)
         self.worker = _Worker()
@@ -76,19 +76,19 @@ class SpeakersSection(Section):
     # ---------------------------------------------------------------- state
     def _tip(self):
         st = self.st
-        if st is None:
-            self.tip.setText("")
-            return
         lines = []
-        if st.firmware and st.firmware.status == "missing":
-            lines.append(st.firmware.text)
-        if not st.applied and not st.pending:
-            lines.append("Volume only moves the tweeters on Linux. Pick a mode to fix it.")
-        elif st.pending:
-            lines.append("Restarting audio to finish the fix...")
-        if st.easyeffects:
-            lines.append("EasyEffects is running: it stacks on top of this tuning.")
-        self.tip.setText("\n".join(lines))
+        if st is not None:
+            if st.firmware and st.firmware.status == "missing":
+                lines.append(st.firmware.text)
+            if not st.applied and not st.pending:
+                lines.append("Volume only moves the tweeters. Pick a tuning to fix it.")
+            elif st.pending:
+                lines.append("Restarting audio to finish the fix...")
+            if st.easyeffects:
+                lines.append("EasyEffects is running: it stacks on top of this tuning.")
+        self.tip.setText(lines[0] if lines else "")              # one line; the rest in the tooltip
+        self.tip.setToolTip("\n".join(lines))
+        self.tip.setVisible(bool(lines))
 
     def refresh(self):
         if self.busy:
@@ -102,34 +102,54 @@ class SpeakersSection(Section):
         if not st.supported:
             # a supported model whose desktop can't take the fix: say why instead of hiding the panel
             self.lab_title.setText("Speakers: " + st.reason)
-            for b in (*self.buttons.values(), self.btn_eq):
-                b.setEnabled(False)
-            self.tip.setText("")
+            for wd in (self.combo, self.btn_eq, self.btn_loud):
+                wd.setEnabled(False)
+            self.tip.setVisible(False)
             return
         if not self.fw_asked:                   # kernel log read can be slow: once, off the GUI thread
             self.fw_asked = True
             self.worker.start(self.spk.firmware, "fw")
-        mode = sp.settings(self.ctl.cfg)["mode"] if st.applied or st.pending else "default"
-        for m, b in self.buttons.items():
-            b.setEnabled(True)
-            b.setChecked(m == mode)
+        s = sp.settings(self.ctl.cfg)
+        mode = s["mode"] if st.applied or st.pending else "default"
+        self.combo.setEnabled(True)
         self.btn_eq.setEnabled(True)
-        eq = any(sp.settings(self.ctl.cfg)["eq"])
-        self.lab_title.setText(f"Speakers: {sp.MODE_NAMES[mode]}" + (" + EQ" if eq and mode != "default" else ""))
+        self.combo.blockSignals(True)
+        self.combo.setCurrentIndex(CHOICES.index(mode))
+        self.combo.blockSignals(False)
+        self.btn_loud.setEnabled(st.loudness and mode != "default")
+        self.btn_loud.set_on(st.loudness and s["loudness"] and mode != "default")
+        self.lab_title.setText("Speakers" + (" + EQ" if any(s["eq"]) and mode != "default" else ""))
         self.lab_right.setText("Headphones" if st.sink and st.sink.on_headphones else "")
         self._tip()
 
     # ---------------------------------------------------------------- actions
     def set_mode(self, mode):
-        if self.busy:
+        st = self.st
+        current = sp.settings(self.ctl.cfg)["mode"] if st and (st.applied or st.pending) else "default"
+        if self.busy or mode == current:
             return
         self.busy = True
-        for m, b in self.buttons.items():
-            b.setChecked(m == mode)
-        self.lab_title.setText(f"Speakers: {sp.MODE_NAMES[mode]}")
         self.tip.setText("Applying...")
+        self.tip.setVisible(True)
         st = sp.settings(self.ctl.cfg)
         self.worker.start(lambda: sp.apply_mode(self.spk, st, mode), ("mode", mode))
+
+    def toggle_loudness(self):
+        if self.busy:
+            return
+        s = sp.settings(self.ctl.cfg)
+        s["loudness"] = not s["loudness"]
+        self.ctl.cfg["speakers"] = s
+        self.ctl.save()
+        self.btn_loud.set_on(s["loudness"])
+        if s["mode"] not in sp.MODES:
+            return
+
+        def go():
+            if not self.spk.update_live(s["mode"], s["eq"], s["loudness"]):
+                sp.apply_mode(self.spk, s, s["mode"])           # filter not running (Flat): start it
+        self.busy = True
+        self.worker.start(go, ("loud", None))
 
     def _applied(self, tag, e):
         if tag == "fw":
@@ -138,7 +158,7 @@ class SpeakersSection(Section):
             return
         self.busy = False
         if e is not None:
-            self.win.err("Changing speaker mode", e)
-        else:
+            self.win.err("Changing speakers", e)
+        elif tag[0] == "mode":
             sp.store_mode(self.ctl, tag[1])
-        QTimer.singleShot(1500, self.refresh)        # WirePlumber needs a moment to bring the card back
+        QTimer.singleShot(1500 if tag[0] == "mode" else 0, self.refresh)  # WirePlumber needs a moment

@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -54,6 +55,9 @@ PRESETS: dict[str, list[tuple[float, float, float]]] = {
     "tuned": [(180.0, 1.0, 3.0), (4500.0, 1.1, 4.0)],
     "bass": [(105.0, 1.0, 1.5), (170.0, 1.0, 3.5), (4500.0, 1.1, 4.0)],
 }
+PEAKS = 3                   # correction peaks in the graph, whatever the preset: unused ones run at 0 dB, so a
+                            # preset change is a live parameter change, never a restart
+HIGHPASS_OFF_HZ = 5.0       # Flat: the high-pass parked far below anything a speaker or file holds
 EQ_BANDS = (63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
 EQ_Q = 1.41                 # one octave per band
 EQ_RANGE = 12               # +- dB
@@ -66,6 +70,9 @@ LSP_URI = "http://lsp-plug.in/plugins/lv2/"
 
 class SpeakersError(Exception):
     pass
+
+
+_LOCK = threading.RLock()       # one change at a time, whichever window or thread asks
 
 
 def default_settings() -> dict:
@@ -137,6 +144,7 @@ class FakeSys(Sys):
         self.klog: str | None = None
         self.versions = {"wireplumber": "Compiled with libwireplumber 0.5.19"}
         self.present: set[str] = set()
+        self.inactive: set[str] = set()         # units `systemctl is-active` reports as stopped
         self.rule_path: Path | None = None      # set by Speakers, so a fake WirePlumber restart can read the rule
         if self.root:
             p = self.root / "audio" / "sinks.json"
@@ -152,6 +160,8 @@ class FakeSys(Sys):
         self.calls.append(tuple(cmd))
         if cmd[:4] == ("pactl", "-f", "json", "list") and cmd[4] == "sinks":
             return 0, json.dumps(self.sinks)
+        if cmd[:4] == ("systemctl", "--user", "is-active", "--quiet"):
+            return (3 if cmd[4] in self.inactive else 0), ""
         # mimic what the real system would do, so simulated UIs show the applied state
         if cmd[:3] == ("systemctl", "--user", "restart") and cmd[3] == "wireplumber.service":
             on = bool(self.rule_path and self.rule_path.exists())
@@ -311,10 +321,47 @@ def _lv2(name: str, plugin: str, ctl: dict) -> str:
     return f'{{ type = lv2 name = {name} plugin = "{LSP_URI}{plugin}" control = {{ {c} }} }}'
 
 
+def _biquad_db(kind: str, f0: float, q: float, gain: float, f: float, sr: float = 48000.0) -> float:
+    """Magnitude in dB at f of an RBJ cookbook biquad (what PipeWire's builtin bq_* filters are)."""
+    import cmath
+    import math
+    w0 = 2 * math.pi * f0 / sr
+    cw, alpha = math.cos(w0), math.sin(w0) / (2 * q)
+    if kind == "highpass":
+        b = ((1 + cw) / 2, -(1 + cw), (1 + cw) / 2)
+        a = (1 + alpha, -2 * cw, 1 - alpha)
+    else:
+        amp = 10 ** (gain / 40)
+        b = (1 + alpha * amp, -2 * cw, 1 - alpha * amp)
+        a = (1 + alpha / amp, -2 * cw, 1 - alpha / amp)
+    z = cmath.exp(-1j * 2 * math.pi * f / sr)
+    h = (b[0] + b[1] * z + b[2] * z * z) / (a[0] + a[1] * z + a[2] * z * z)
+    return 20 * math.log10(max(abs(h), 1e-9))
+
+
+def preset_response(mode: str, f: float) -> float:
+    """The speaker tuning's gain in dB at f (high-pass and peaks, not the leveller), for drawing it."""
+    if mode not in PRESETS or mode == "flat":
+        return 0.0
+    db = _biquad_db("highpass", HIGHPASS_HZ, 0.707, 0.0, f)
+    return db + sum(_biquad_db("peaking", f0, q, g, f) for f0, q, g in PRESETS[mode])
+
+
+def preset_bands(mode: str) -> list[float]:
+    """The tuning at each equaliser band, so the EQ window can show it under the user's own changes."""
+    return [round(preset_response(mode, b), 1) for b in EQ_BANDS]
+
+
 def pre_gain(mode: str, eq: list[float]) -> float:
     """Linear headroom gain for chains without the limiter: cut by the largest boost so nothing clips."""
     boost = max([0.0] + [g for _f, _q, g in PRESETS[mode]]) + max([0.0] + list(eq))
     return round(10 ** (-boost / 20), 4)
+
+
+def _correction(mode: str) -> tuple[float, list[tuple[float, float, float]]]:
+    """High-pass frequency and exactly PEAKS peaking filters for a preset (padded with 0 dB peaks)."""
+    peaks = list(PRESETS[mode]) + [(1000.0, 1.0, 0.0)] * (PEAKS - len(PRESETS[mode]))
+    return (HIGHPASS_OFF_HZ if mode == "flat" else HIGHPASS_HZ), peaks
 
 
 def graph(mode: str, eq: list[float], loudness: bool, lv2: bool) -> str:
@@ -326,10 +373,10 @@ def graph(mode: str, eq: list[float], loudness: bool, lv2: bool) -> str:
         if not lv2:
             nodes.append(f'{{ type = builtin label = mixer name = pre{ch} control = {{ "Gain 1" = {pre_gain(mode, eq)} }} }}')
             names.append((f"pre{ch}", "In 1", "Out"))
-        if mode != "flat":
-            nodes.append(_bq(f"hp{ch}", "bq_highpass", HIGHPASS_HZ, 0.707))
-            names.append((f"hp{ch}", "In", "Out"))
-        for i, (f, q, g) in enumerate(PRESETS[mode]):
+        hp, peaks = _correction(mode)
+        nodes.append(_bq(f"hp{ch}", "bq_highpass", hp, 0.707))
+        names.append((f"hp{ch}", "In", "Out"))
+        for i, (f, q, g) in enumerate(peaks):
             nodes.append(_bq(f"c{i}{ch}", "bq_peaking", f, q, g))
             names.append((f"c{i}{ch}", "In", "Out"))
         for i, f in enumerate(EQ_BANDS):
@@ -395,9 +442,19 @@ context.modules = [
 """
 
 
+def _topology(conf: str) -> list[str]:
+    """The filter graph's node names: when they match, the running filter can be retuned live."""
+    return sorted(re.findall(r"\btype = \w+ (?:label = \w+ )?name = (\w+)", conf))
+
+
 def live_params(mode: str, eq: list[float], loudness: bool, lv2: bool) -> list:
     """`pw-cli set-param <filter> Props { params = [...] }` values for the controls that change without a restart."""
     p: list = []
+    hp, peaks = _correction(mode)
+    for ch in "LR":
+        p += [f"hp{ch}:Freq", hp]
+        for i, (f, q, g) in enumerate(peaks):
+            p += [f"c{i}{ch}:Freq", f, f"c{i}{ch}:Q", q, f"c{i}{ch}:Gain", g]
     for i, g in enumerate(eq):
         for ch in "LR":
             p += [f"e{i}{ch}:Gain", float(g)]
@@ -540,43 +597,69 @@ class Speakers:
         from ..autostart import launcher
         return launcher()
 
+    def _active(self, unit: str) -> bool:
+        return self.sys.run("systemctl", "--user", "is-active", "--quiet", unit)[0] == 0
+
+    def _restart(self, unit: str):
+        self._systemctl("reset-failed", unit)       # clicks in quick succession must never leave it start-limited
+        self._systemctl("restart", unit)
+
+    @staticmethod
+    def _write(path: Path, text: str) -> bool:
+        """Write when different; True when it changed."""
+        if path.exists() and path.read_text() == text:
+            return False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return True
+
     def apply(self, mode: str, eq: list[float], loudness: bool):
-        """Install the fix (rule + daemon) and the tuning for `mode` ("flat" runs no filter when the EQ is flat)."""
+        """Install the fix (rule + daemon) and the tuning for `mode` ("flat" runs no filter when the EQ is flat).
+        A running filter takes the new tuning live; units restart only when their files changed or they stopped."""
         if mode not in MODES:
             raise SpeakersError(f"unknown speaker mode {mode}")
-        sink = find_sink(sinks(self.sys))
-        if sink is None:
-            raise SpeakersError("no built-in speaker output found")
-        if not self.wireplumber_ok():
-            raise SpeakersError("the speaker fix needs WirePlumber 0.5 or newer")
-        rule = wp_rule(sink.device)
-        rule_changed = not self.rule.exists() or self.rule.read_text() != rule
-        self.rule.parent.mkdir(parents=True, exist_ok=True)
-        self.units.mkdir(parents=True, exist_ok=True)
-        if rule_changed:
-            self.rule.write_text(rule)
-        (self.units / DAEMON_UNIT).write_text(unit_daemon(self._launch()))
-        lv2 = loudness_available(self.sys)
-        filtered = mode != "flat" or any(eq) or (loudness and lv2)
-        if filtered:
-            pw = self.sys.which("pipewire") or "/usr/bin/pipewire"
-            self.conf.parent.mkdir(parents=True, exist_ok=True)
-            self.conf.write_text(filter_conf(sink.name, mode, eq, loudness, lv2))
-            (self.units / FILTER_UNIT).write_text(unit_filter(pw, self.conf))
-        self._systemctl("daemon-reload")
-        if rule_changed:                # software volume takes effect when WirePlumber re-reads its rules
-            self._systemctl("restart", "wireplumber.service")
-        if filtered:
-            self._systemctl("enable", FILTER_UNIT)
-            self._systemctl("restart", FILTER_UNIT)
-        else:
-            self._systemctl("disable", "--now", FILTER_UNIT)
-        self._systemctl("enable", DAEMON_UNIT)
-        self._systemctl("restart", DAEMON_UNIT)
+        with _LOCK:
+            sink = find_sink(sinks(self.sys))
+            if sink is None:
+                raise SpeakersError("no built-in speaker output found")
+            if not self.wireplumber_ok():
+                raise SpeakersError("the speaker fix needs WirePlumber 0.5 or newer")
+            rule_changed = self._write(self.rule, wp_rule(sink.device))
+            daemon_changed = self._write(self.units / DAEMON_UNIT, unit_daemon(self._launch()))
+            lv2 = loudness_available(self.sys)
+            filtered = mode != "flat" or any(eq) or (loudness and lv2)
+            filter_changed = False
+            if filtered:
+                pw = self.sys.which("pipewire") or "/usr/bin/pipewire"
+                filter_changed = self._write(self.units / FILTER_UNIT, unit_filter(pw, self.conf))
+            if rule_changed or daemon_changed or filter_changed:
+                self._systemctl("daemon-reload")
+            if rule_changed:                # software volume takes effect when WirePlumber re-reads its rules
+                self._systemctl("restart", "wireplumber.service")
+            if filtered:
+                self._systemctl("enable", FILTER_UNIT)
+                new_conf = filter_conf(sink.name, mode, eq, loudness, lv2)
+                same_graph = self.conf.exists() and _topology(self.conf.read_text()) == _topology(new_conf)
+                live = (same_graph and not filter_changed and self._active(FILTER_UNIT)
+                        and self.update_live(mode, eq, loudness))
+                if not live:
+                    self.conf.parent.mkdir(parents=True, exist_ok=True)
+                    self.conf.write_text(new_conf)
+                    self._restart(FILTER_UNIT)
+            else:
+                self._systemctl("disable", "--now", FILTER_UNIT)
+                self._systemctl("reset-failed", FILTER_UNIT)
+            self._systemctl("enable", DAEMON_UNIT)
+            if daemon_changed or not self._active(DAEMON_UNIT):
+                self._restart(DAEMON_UNIT)
 
     def update_live(self, mode: str, eq: list[float], loudness: bool) -> bool:
         """EQ / leveller change without restarting anything; rewrites the config for the next start. False when
         the filter isn't running (the caller then applies the mode)."""
+        with _LOCK:
+            return self._update_live(mode, eq, loudness)
+
+    def _update_live(self, mode, eq, loudness) -> bool:
         all_sinks = sinks(self.sys)
         fid, sink = filter_id(all_sinks), find_sink(all_sinks)
         if fid is None or sink is None:
@@ -593,8 +676,13 @@ class Speakers:
 
     def remove(self):
         """Back to the Linux default: no rule, no units, no filter; WirePlumber restarted to drop software volume."""
+        with _LOCK:
+            self._remove()
+
+    def _remove(self):
         for unit in (FILTER_UNIT, DAEMON_UNIT):
             self._systemctl("disable", "--now", unit)
+            self._systemctl("reset-failed", unit)
         for p in (self.rule, self.conf, self.units / FILTER_UNIT, self.units / DAEMON_UNIT):
             if p.exists():
                 p.unlink()

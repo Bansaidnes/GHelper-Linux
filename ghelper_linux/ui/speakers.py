@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QMes
 
 from ..backend import speakers as sp
 from .sections.speakers import ACCENTS, _Worker
-from .theme import BUTTON_MAIN, CHART_GRID, COLOR_STANDARD, HeaderBar, RButton, px, tip
+from .theme import BUTTON_MAIN, CHART_GRID, COLOR_STANDARD, COLOR_TURBO, HeaderBar, RButton, px, tip
 
 
 class VSlider(QSlider):
@@ -23,6 +23,7 @@ class VSlider(QSlider):
         self.setRange(lo, hi)
         self.setFixedWidth(px(44))
         self.setMinimumHeight(px(260))
+        self.baseline = 0.0               # the tuning's gain at this band: a tick, and where double-click goes
         self.setAttribute(Qt.WA_Hover)
         self.setMouseTracking(True)
 
@@ -51,6 +52,9 @@ class VSlider(QSlider):
         acc = QColor(COLOR_STANDARD if self.isEnabled() else "#5a5a5a")
         p.fillRect(QRectF(bar.left(), min(y, y0), bar.width(), abs(y0 - y)), acc)
         p.fillRect(QRectF(bar.left() - 4, y0 - 0.5, bar.width() + 8, 1), QColor("#8c8c8c"))
+        if self.baseline:
+            yb = self._y(self.baseline)
+            p.fillRect(QRectF(bar.left() - 7, yb - 1, bar.width() + 14, 2), QColor(COLOR_TURBO))
         cx = self.width() / 2
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(BUTTON_MAIN))
@@ -78,7 +82,7 @@ class VSlider(QSlider):
         self.update()
 
     def mouseDoubleClickEvent(self, _e):
-        self.setValue(0)
+        self.setValue(int(round(self.baseline)))
 
 
 def _hz(f: int) -> str:
@@ -124,7 +128,7 @@ class SpeakersWindow(QWidget):
             v.setAlignment(Qt.AlignCenter)
             v.setObjectName("sensor")
             s = VSlider(-sp.EQ_RANGE, sp.EQ_RANGE)
-            s.setToolTip(f"{_hz(f)}Hz, -{sp.EQ_RANGE} to +{sp.EQ_RANGE} dB (double-click: 0)")
+            s.setToolTip(f"{_hz(f)}Hz. Red tick: the tuning. Double-click goes back to it.")
             s.valueChanged.connect(lambda val, i=i: self._moved(i, val))
             lab = QLabel(_hz(f))
             lab.setAlignment(Qt.AlignCenter)
@@ -134,6 +138,9 @@ class SpeakersWindow(QWidget):
             self.sliders.append(s)
             self.values.append(v)
         root.addLayout(grid)
+        hint = tip("Red marks: the tuning. Drag to change a band; double-click goes back to the tuning.")
+        hint.setContentsMargins(px(21), 0, px(11), 0)
+        root.addWidget(hint)
 
         # loudness
         root.addSpacing(px(10))
@@ -181,11 +188,7 @@ class SpeakersWindow(QWidget):
         for m, b in self.base.items():
             b.setChecked(applied and s["mode"] == m)
             b.setEnabled(bool(st and st.supported))
-        for i, sl in enumerate(self.sliders):
-            sl.blockSignals(True)
-            sl.setValue(int(round(s["eq"][i])))
-            sl.blockSignals(False)
-            self.values[i].setText(f"{int(round(s['eq'][i])):+d}" if s["eq"][i] else "0")
+        self._show(s["mode"] if applied else "default", s["eq"])
         self.check_loud.blockSignals(True)
         self.check_loud.setChecked(bool(s["loudness"]) and bool(st and st.loudness))
         self.check_loud.setEnabled(bool(st and st.loudness))
@@ -213,10 +216,28 @@ class SpeakersWindow(QWidget):
         self.ctl.save()
         return s
 
+    def _show(self, mode, eq):
+        """Sliders show the whole curve: the tuning at each band plus your own change on top of it."""
+        self.shown = mode
+        base = sp.preset_bands(mode) if mode in sp.MODES else [0.0] * len(sp.EQ_BANDS)
+        for i, sl in enumerate(self.sliders):
+            sl.baseline = base[i]
+            sl.blockSignals(True)
+            sl.setValue(int(round(base[i] + eq[i])))
+            sl.blockSignals(False)
+            sl.update()
+            self._label(i, base[i] + eq[i])
+
+    def _label(self, i, total):
+        v = int(round(total))
+        self.values[i].setText(f"{v:+d}" if v else "0")
+
     def _moved(self, i, val):
         s = self._settings()
-        s["eq"][i] = float(val)
-        self.values[i].setText(f"{val:+d}" if val else "0")
+        base = self.sliders[i].baseline
+        # store only your change on top of the tuning; landing on the tuning's own spot clears it exactly
+        s["eq"][i] = 0.0 if val == int(round(base)) else round(val - base, 1)
+        self._label(i, base + s["eq"][i])
         self._store(eq=s["eq"])
         self.timer.start()
 
@@ -234,11 +255,15 @@ class SpeakersWindow(QWidget):
                 return
         except Exception:  # noqa: BLE001 - fall through to a full apply
             pass
-        self.set_base(s["mode"])
+        self.set_base(s["mode"], force=True)
 
-    def set_base(self, mode):
+    def set_base(self, mode, force=False):
+        if not force and mode == getattr(self, "shown", None) and self.btn_remove.isEnabled():
+            self.base[mode].setChecked(True)            # already on: a second click is not a change
+            return
         for m, b in self.base.items():
             b.setChecked(m == mode)
+        self._show(mode, self._settings()["eq"])
         self.status.setText("Applying...")
         st = self._settings()
         self.worker.start(lambda: sp.apply_mode(self.spk, st, mode), mode)
