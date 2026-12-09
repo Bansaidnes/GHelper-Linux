@@ -179,7 +179,27 @@ def test_kde_icc_set_and_restore(monkeypatch):
     assert f.calls[-1] == ["kscreen-doctor", "output.eDP-1.iccprofile./x/y.icc", "output.eDP-1.colorProfileSource.ICC"]
     d.icc_set(None)
     assert f.calls[-1] == ["kscreen-doctor", "output.eDP-1.colorProfileSource.sRGB"]
-    assert d.icc_get() == {"source": "sRGB", "path": ""}
+    assert d.icc_get() == {"source": "sRGB", "path": "", "wcg": False}
+
+
+def test_kde_icc_turns_wide_color_gamut_off_and_back(monkeypatch):
+    """KWin ignores the ICC profile while Wide Color Gamut is on (it falls back to the EDID colours)."""
+    state = json.loads(data("kscreen-doctor-j.json"))
+    for o in state["outputs"]:
+        o["wcg"] = True
+    f = kde_colour(monkeypatch, {("kscreen-doctor", "-j"): json.dumps(state), ("kscreen-doctor",): ""})
+    d = KDE()
+    prev = d.icc_get()
+    assert prev["wcg"] is True
+    d.icc_set("/p/a.icc")
+    assert f.calls[-1][-1] == "output.eDP-1.wcg.disable"
+    for o in state["outputs"]:
+        o["wcg"] = False
+    f.table[("kscreen-doctor", "-j")] = json.dumps(state)
+    d.icc_set(None, prev)
+    assert f.calls[-1][-1] == "output.eDP-1.wcg.enable"
+    d.icc_set(None, {"source": "EDID", "path": ""})                      # WCG was off before: leave it
+    assert "output.eDP-1.wcg.enable" not in f.calls[-1]
 
 
 def test_kde_night_light_roundtrip(monkeypatch):

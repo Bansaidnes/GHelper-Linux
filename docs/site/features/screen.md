@@ -109,7 +109,9 @@ Neutral applies no change.
 
 Native is always listed. sRGB is listed only when the panel is clearly wider than sRGB, and DCIP3 only when it also covers most of DCI-P3. If the panel has no usable colour data in its EDID, or the desktop cannot load a profile, only Native is offered and the list is hidden.
 
-A gamut profile only changes colours for colour-managed applications and, on KDE, for the whole desktop. KWin on Plasma 6.4 or later applies the profile to the desktop. GNOME applies the colour temperature and exposes the profile to colour-managed applications, but does not convert untagged sRGB content.
+A gamut profile only changes colours for colour-managed applications and, on KDE, for the whole desktop. KWin on Plasma 6.4 or later applies the profile to the desktop.
+
+KWin ignores an ICC profile while **Wide Color Gamut** is on for the display: it uses the panel's EDID colours instead. So on KDE the app turns Wide Color Gamut off while one of its profiles is active, and turns it back on when you choose Disabled (or go back to the defaults), if it was on before. The profile describes the panel's real gamut, so colours stay accurate with Wide Color Gamut off. GNOME applies the colour temperature and exposes the profile to colour-managed applications, but does not convert untagged sRGB content.
 
 ### Eyecare and Night Light
 
@@ -124,7 +126,7 @@ You can step through the visual modes with the Visual Mode key binding (Fn+V on 
 The panel is hidden when the config key `hide_visual` is set, or when the desktop cannot load a profile or use a Night Light.
 
 > [!NOTE]
-> Colour profiles on KDE were tested read-only: the profile was validated, but never loaded into KWin on the development machine. The colord path for GNOME and X11 was tested against a mocked bus only. Treat all colour features as untested on hardware.
+> On KDE the profiles load into KWin 6.8 on the development machine (GU605CW). The colord path for GNOME and X11 was tested against a mocked bus only, so treat colour on GNOME and X11 as untested on hardware.
 
 ## Optimal display brightness
 

@@ -5,6 +5,12 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Fixed
+
+- Visual modes, colour temperature and gamut had no effect on KDE when Wide Color Gamut was on, because KWin then ignores ICC profiles. The app now turns Wide Color Gamut off while one of its profiles is active, and back on when you choose Disabled.
+
 ## 0.2.3 (2026-12-08)
 
 Install with one command, on any distribution:

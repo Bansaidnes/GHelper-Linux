@@ -121,15 +121,24 @@ class KDE(Desktop):
         src = re.search(r"Color profile source:\s*(\w+)", block)
         path = re.search(r"^\s*ICC profile:\s*(.+?)\s*$", block, re.M)
         p = path.group(1) if path else ""
-        return {"source": src.group(1) if src else "sRGB", "path": "" if p.lower() == "none" else p}
+        out = {"source": src.group(1) if src else "sRGB", "path": "" if p.lower() == "none" else p}
+        try:
+            out["wcg"] = bool((self._panel_output() or {}).get("wcg", False))
+        except DisplayError:
+            pass
+        return out
 
     def icc_set(self, path: str | None, restore: dict | None = None):
         """One kscreen-doctor call sets path and source together. File names carry the parameters, so a
-        changed profile always has a new path (KWin does not necessarily re-read a rewritten file)."""
-        d = self._need()
-        n = d["name"]
+        changed profile always has a new path (KWin does not necessarily re-read a rewritten file).
+        KWin ignores the ICC profile while Wide Color Gamut is on (it uses the EDID colours instead), so setting a
+        profile turns WCG off; restoring turns it back on when it was on before (`restore['wcg']`)."""
+        n = self._need()["name"]
+        wcg = bool((self._panel_output() or {}).get("wcg", False))
         if path:
             args = [f"output.{n}.iccprofile.{path}", f"output.{n}.colorProfileSource.ICC"]
+            if wcg:
+                args.append(f"output.{n}.wcg.disable")
         else:
             r = restore or {}
             src = r.get("source") if r.get("source") in ("sRGB", "EDID", "ICC") else "sRGB"
@@ -137,6 +146,8 @@ class KDE(Desktop):
                 src = "sRGB"
             args = ([f"output.{n}.iccprofile.{r['path']}"] if src == "ICC" else []) + \
                    [f"output.{n}.colorProfileSource.{src}"]
+            if r.get("wcg") and not wcg:
+                args.append(f"output.{n}.wcg.enable")
         self._doctor(*args)
 
     def _kwin(self, group: str, key: str, value: str | None = None) -> str:
