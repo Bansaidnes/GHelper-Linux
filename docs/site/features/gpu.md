@@ -68,6 +68,7 @@ While an XG Mobile dock is plugged in (firmware attribute `egpu_connected`), an 
 - **Turning it on** sets `egpu_enable`, sends the dock its start-up handshake and light state, and 15 seconds later, once the eGPU is up, the current mode's XG Mobile fan curve (if **Apply Fan Curve** is on for the mode).
 - **Turning it off** first asks whether you closed every app running on the XG Mobile. It then gives the dock back its own fan curve, stops apps still using the GPU and clears `egpu_enable`.
 - While it is on, the GPU mode buttons are locked. It can't be turned on in Eco, except on models with an AMD iGPU.
+- The 2022 dock with a Radeon RX 6850M XT needs a different activation value (0x101), as on Windows. The app learns it the first time it sees that GPU and sends it from then on (on kernels with asus-armoury). If the firmware still switches only partly, the app says a reboot is needed.
 
 The dock's own controls go over USB HID (vendor 0x0B05, feature report 0x5E), ported from G-Helper: its fan curve in [Fans + Power](features/fans-and-power.md), and its light under **XG Mobile light** in Extra, which follows the keyboard's colour and effect. The app sends the handshake again after sleep and a shutdown notice when it quits.
 

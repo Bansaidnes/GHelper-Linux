@@ -163,6 +163,7 @@ See [Overlay and tray](features/overlay-and-tray.md).
 | `hide_speakers` | Hide the Speakers panel. |
 | `xmg_light` | The XG Mobile's light is on (upstream's key name). Default on. |
 | `xgm_fan` | An XG Mobile was connected when the Fans window last opened. |
+| `xgm_special` | Activate the XG Mobile with 0x101 (the RX 6850M XT dock). Set automatically once that GPU has been seen. |
 
 See [Speakers](features/speakers.md).
 

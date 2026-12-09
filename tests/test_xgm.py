@@ -96,3 +96,41 @@ def test_no_dock_no_writes(ctl, monkeypatch):  # noqa: F811
     monkeypatch.setattr(xgm, "send", lambda p: pytest.fail("wrote to a missing dock"))
     config.mode_cfg(c.cfg, "turbo")["auto_apply"] = True
     c.set_mode("turbo")
+
+
+def armoury_egpu(tmp_path, monkeypatch, value="0"):
+    a = tmp_path / "sys/class/firmware-attributes/asus-armoury/attributes"
+    (a / "egpu_enable").mkdir(parents=True)
+    (a / "egpu_enable/current_value").write_text(value + "\n")
+    (a / "egpu_enable/possible_values").write_text("0;1;2;3\n")
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    return a
+
+
+def test_6850m_dock_gets_0x101_on_new_kernels(tmp_path, monkeypatch):
+    a = armoury_egpu(tmp_path, monkeypatch)
+    assert screenpad.xg_enable_value({}) == 1
+    assert screenpad.xg_enable_value({"xgm_special": 1}) == 2       # enum 2 = ACPI 0x101
+    (a / "egpu_enable/possible_values").write_text("0;1\n")
+    assert screenpad.xg_enable_value({"xgm_special": 1}) == 1       # kernel without the special value
+
+
+def test_6850m_detected_by_pci_id(tmp_path, monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    assert not screenpad.xg_special_gpu()
+    d = tmp_path / "sys/bus/pci/devices/0000:04:00.0"
+    d.mkdir(parents=True)
+    for k, v in (("vendor", "0x1002"), ("device", "0x73df"), ("subsystem_vendor", "0x1043")):
+        (d / k).write_text(v + "\n")
+    assert screenpad.xg_special_gpu()
+    (d / "subsystem_vendor").write_text("0x1458\n")                  # a desktop RX 6750 XT is not the dock
+    assert not screenpad.xg_special_gpu()
+
+
+def test_special_value_counts_as_on_and_reboot_flag(tmp_path, monkeypatch):
+    a = armoury_egpu(tmp_path, monkeypatch, "2")
+    assert screenpad.xg_active()
+    (a / "egpu_enable/current_value").write_text("0\n")
+    assert not screenpad.xg_active() and not screenpad.pending_reboot()
+    (a / "pending_reboot").write_text("1\n")
+    assert screenpad.pending_reboot()

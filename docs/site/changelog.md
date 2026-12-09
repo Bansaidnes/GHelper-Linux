@@ -5,6 +5,12 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Fixed
+
+- The XG Mobile with a Radeon RX 6850M XT only switched after a reboot. It now gets the activation value Windows G-Helper uses for it (0x101), learned the first time its GPU is seen, so it can switch live on kernels with asus-armoury. If the firmware still switches only partly, the app tells you to reboot. Thanks to the first XG Mobile tester.
+
 ## 0.2.8 (2026-12-09)
 
 ### Added

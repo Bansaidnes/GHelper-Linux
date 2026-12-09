@@ -69,6 +69,38 @@ XG_MOBILE = Attr("egpu_enable", "egpu_enable")
 XG_CONNECTED = Attr("egpu_connected", "egpu_connected")
 
 
+XG_ON, XG_ON_SPECIAL = 1, 2     # asus-armoury egpu_enable enum: 1 = ACPI 0x1, 2 = ACPI 0x101 (6850M dock)
+PENDING_REBOOT = f"{ARMOURY}/pending_reboot"
+
+
+def xg_active() -> bool:
+    """The eGPU is switched on (any non-zero activation value)."""
+    return bool(XG_MOBILE.get())
+
+
+def xg_special_gpu() -> bool:
+    """HardwareControl: a Radeon 6850M XT on the bus means the 2022 XG Mobile, which upstream activates with
+    0x101 ('xgm_special'). The dock's GPU: AMD Navi 22 (73DF) with ASUS's subsystem vendor."""
+    for d in sysfs.glob("/sys/bus/pci/devices/*"):
+        if (sysfs.read_int(f"{d}/vendor") == 0x1002 and sysfs.read_int(f"{d}/device") == 0x73DF
+                and sysfs.read_int(f"{d}/subsystem_vendor") == 0x1043):
+            return True
+    return False
+
+
+def xg_enable_value(cfg: dict) -> int:
+    """ToggleXGM: 0x101 for the 6850M dock where the kernel can send it (asus-armoury lists 4 values), else 1."""
+    if cfg.get("xgm_special") and XG_MOBILE.path() == f"{ARMOURY}/{XG_MOBILE.key}/current_value" \
+            and XG_ON_SPECIAL in XG_MOBILE.options():
+        return XG_ON_SPECIAL
+    return XG_ON
+
+
+def pending_reboot() -> bool:
+    """asus-armoury sets this after a partial eGPU activation (ACPI result 0x02)."""
+    return sysfs.read_int(PENDING_REBOOT) == 1
+
+
 def xg_connected() -> bool:
     """AsusACPI.IsXGConnected (GPUXGConnected): the dock is plugged in. Firmware without the attribute: the
     enable switch alone is taken as 'there is a connector' so the toggle stays reachable."""

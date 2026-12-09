@@ -1,6 +1,6 @@
 """Release check for the footer's version label (app/AutoUpdate/AutoUpdateControl.cs), against this project's GitHub
-releases. Never downloads or installs anything: it only tells the user a newer release exists and opens the releases
-page. Opt out with the config key `skip_updates` (upstream's key); checks run at most every 12 hours, the answer is
+releases. This module only finds out whether a newer release exists; the footer then offers the in-app update
+(services/appimage.py, services/self_update.py) or the releases page. Opt out with the config key `skip_updates` (upstream's key); checks run at most every 12 hours, the answer is
 cached in the config (`update_checked`, `update_latest`, `update_url`)."""
 from __future__ import annotations
 

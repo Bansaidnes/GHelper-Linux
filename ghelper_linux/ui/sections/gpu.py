@@ -126,7 +126,7 @@ class GpuSection(Section):
             self.lab_title.setText("GPU")
             self._flow([self.b_xgm])
             from ...backend import screenpad
-            self.b_xgm.setChecked(bool(screenpad.XG_MOBILE.get()))
+            self.b_xgm.setChecked(screenpad.xg_active())
             return
         shown = ([self.b_stop] if stop else []) + [self.buttons[m] for m in
                                                     ("eco", "standard", "optimized", "ultimate") if m in modes]
@@ -157,7 +157,9 @@ class GpuSection(Section):
         """VisualizeXGM: the button shows the eGPU state; while it's on the mode buttons are locked, and it
         can't be turned on in Eco (the dGPU path is off) except on AMD-iGPU models."""
         from ...backend import screenpad
-        on = screenpad.XG_MOBILE.get() == 1
+        on = screenpad.xg_active()
+        if on:
+            self._learn_special()
         self.b_xgm.setChecked(on)
         self.b_xgm.setEnabled(on or self.ctl.model.is_amd_igpu or gpu_mode != "eco")
         for b in self.buttons.values():
@@ -170,7 +172,7 @@ class GpuSection(Section):
 
         from ...backend import screenpad, xgm
         try:
-            if screenpad.XG_MOBILE.get() == 1:
+            if screenpad.xg_active():
                 if QMessageBox.question(self, "Disabling XG Mobile",
                                         "Did you close all applications running on XG Mobile?") != QMessageBox.Yes:
                     self.refresh()
@@ -179,14 +181,25 @@ class GpuSection(Section):
                 gfx.stop_gpu_apps()
                 screenpad.XG_MOBILE.set(0, self.ctl.armoury)
             else:
-                screenpad.XG_MOBILE.set(1, self.ctl.armoury)
+                screenpad.XG_MOBILE.set(screenpad.xg_enable_value(self.ctl.cfg), self.ctl.armoury)
                 xgm.init(bool(self.ctl.cfg.get("xmg_light", 1)))
                 QTimer.singleShot(XGM_SETTLE_MS, self._xgm_settled)
         except Exception as e:  # noqa: BLE001
             self.win.err("XG Mobile", e)
         self.refresh()
+        if screenpad.pending_reboot():
+            QMessageBox.information(self, "XG Mobile", "The firmware switched the XG Mobile only partly. "
+                                    "Reboot to finish the switch.")
+
+    def _learn_special(self):
+        """HardwareControl: once the 6850M dock's GPU has been seen, activate it with 0x101 from then on."""
+        from ...backend import screenpad
+        if not self.ctl.cfg.get("xgm_special") and screenpad.xg_special_gpu():
+            self.ctl.cfg["xgm_special"] = 1
+            self.ctl.save()
 
     def _xgm_settled(self):
+        self._learn_special()
         from ...backend import xgm
         from ...config import mode_cfg
         mode = self.ctl.mode()
