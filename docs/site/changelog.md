@@ -5,6 +5,13 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## 0.2.7 (2026-12-09)
+
+### Added
+
+- At the very first start, when asusd isn't running, the app asks once, in the middle of the screen, whether to set up asusctl. On Arch-based systems (including CachyOS), Fedora and openSUSE, **Install asusctl** installs it with the package manager and starts asusd. Fedora falls back to the asus-linux COPR. Installing asks for your password, and the app then offers to restart onto asusd. If asusctl is installed but stopped, the button starts asusd. Elsewhere it opens the asus-linux.org guide. See [asusctl](getting-started/first-launch.md#asusctl).
+- If you choose **Not now**, the same button stays in the Extra window under **ASUS Linux service (asusctl)** for as long as asusd isn't running.
+
 ## 0.2.6 (2026-12-09)
 
 ### Changed
