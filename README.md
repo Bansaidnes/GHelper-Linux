@@ -10,7 +10,7 @@ A Linux port of [G-Helper](https://github.com/seerge/g-helper): the same small, 
 
 <a href="https://github.com/Bansaidnes/GHelper-Linux/releases/latest"><img width="1280" alt="G-Helper Linux - Lightweight control tool for Asus laptops on Linux" src="docs/images/hero.jpg" /></a>
 
-## :rocket: Install
+## Install
 
 Run in a terminal as your normal user (not with `sudo`). It downloads the AppImage to `~/Applications`, checks its checksum, adds the app to your menu and autostart, and asks for your password once for the root helper:
 
