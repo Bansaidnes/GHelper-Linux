@@ -10,7 +10,7 @@ A Linux port of [G-Helper](https://github.com/seerge/g-helper): the same small, 
 
 <a href="https://github.com/Bansaidnes/GHelper-Linux/releases/latest"><img width="1280" alt="G-Helper Linux - Lightweight control tool for Asus laptops on Linux" src="docs/images/hero.jpg" /></a>
 
-## :rocket: Install
+## Install
 
 Run in a terminal as your normal user (not with `sudo`). It downloads the AppImage to `~/Applications`, checks its checksum, adds the app to your menu and autostart, and asks for your password once for the root helper:
 
@@ -24,9 +24,9 @@ curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.s
 curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.sh | bash -s -- --uninstall
 ```
 
-Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch, CachyOS and more. The app updates itself from the **Download Update** label in its footer. Other ways to install are [further down](#package-other-install-methods).
+Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch, CachyOS and more. The app updates itself from the **Download Update** label in its footer. Other ways to install are [further down](#other-install-methods).
 
-**⭐ Like the app? Help spread the word.**
+**Like the app? Help spread the word.**
 
 - [Documentation](https://bansaidn.es/ghelper-linux/docs/)
 - [Install and requirements](https://bansaidn.es/ghelper-linux/docs/getting-started/install)
@@ -34,7 +34,7 @@ Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+
 - [Troubleshooting](https://bansaidn.es/ghelper-linux/docs/troubleshooting/common-issues)
 - [What is not ported, and why](docs/NOT-PORTED.md)
 
-## :gift: Advantages
+## Advantages
 
 1. Seamless GPU switching: Eco, Standard, Optimized and Ultimate
 2. All performance modes can be fully customized with power limits and fan curves
@@ -45,7 +45,7 @@ Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+
 
 <img width="2124" alt="G-Helper Linux: Extra settings, Fans and Power, and the main window" src="docs/images/windows.jpg" />
 
-### :zap: Features
+### Features
 
 1. Performance modes: Silent - Balanced - Turbo, plus your own custom modes
 2. GPU modes: Eco - Standard - Optimized - Ultimate
@@ -65,7 +65,7 @@ Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+
 16. Hardware overlay with temperatures, fans and power
 17. ROG Ally: controller mode, bindings, deadzones, vibration and Auto TDP
 
-### :gear: Automation
+### Automation
 
 - Performance mode switching on battery or when plugged in
 - Optimized GPU mode: disables the dGPU on battery and enables it when plugged in
@@ -73,14 +73,14 @@ Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+
 - Keyboard backlight timeout on battery or when plugged in
 - Settings re-applied after sleep and at start-up
 
-### :fire: Performance modes
+### Performance modes
 
 > [!NOTE]
 > All modes are **built into the BIOS** together with default fan curves and power limits. They are the **same modes** as in Armoury Crate and in G-Helper on Windows.
 
 On Linux each mode is set through asusd or the kernel's `platform_profile`, together with a matching CPU energy preference. If power-profiles-daemon or tuned-ppd owns the profile, the app follows it instead of fighting it. See [Performance modes](https://bansaidn.es/ghelper-linux/docs/features/performance-modes).
 
-### :computer: GPU modes
+### GPU modes
 
 1. **Eco**: only the low-power integrated GPU is on; it drives the built-in display
 2. **Standard** (hybrid): iGPU and dGPU are both on; the iGPU drives the built-in display
@@ -89,7 +89,7 @@ On Linux each mode is set through asusd or the kernel's `platform_profile`, toge
 
 Switching goes through supergfxctl when it is installed, otherwise through the asus-armoury firmware attributes. See [GPU](https://bansaidn.es/ghelper-linux/docs/features/gpu).
 
-### :penguin: How it works on Linux
+### How it works on Linux
 
 Backends are tried in order: **asusd** (asusctl) over D-Bus, then the **kernel's sysfs** interfaces (asus-armoury firmware attributes, `platform_profile`, the custom fan-curve hwmon, `kbd_rgb_mode`, the battery threshold), then **hidraw** ports of G-Helper's USB protocols. Writes that need root go through a small polkit-gated helper with a path allowlist. A control is shown only when the laptop has the hardware **and** a working Linux backend for it.
 
@@ -123,7 +123,7 @@ Backends are tried in order: **asusd** (asusctl) over D-Bus, then the **kernel's
 > [!IMPORTANT]
 > **Hardware coverage:** developed and tested on a ROG Zephyrus G16 (GU605CW, Intel + RTX 5080, Slash, KDE Plasma 6). Every other model family is checked against G-Helper's byte layouts and simulated hardware (`--simulate`), not on real hardware. Reports from other models are very welcome: please [open an issue](https://github.com/Bansaidnes/GHelper-Linux/issues).
 
-### :package: Other install methods
+### Other install methods
 
 **AppImage by hand:** download `GHelper-Linux-x86_64.AppImage` from the [latest release](https://github.com/Bansaidnes/GHelper-Linux/releases/latest), then:
 
@@ -144,7 +144,7 @@ Needs Python 3 with PySide6 and dbus-python (Arch, Fedora, Debian 13 and Ubuntu 
 
 **Recommended for every install:** `asusctl` and `supergfxctl` from [asus-linux.org](https://asus-linux.org). Optional: ryzenadj (AMD), MangoHud (Ally FPS limit).
 
-### :keyboard: Command line
+### Command line
 
     ghelper-linux [--tray | --show]
     ghelper-linux --mode next|prev|silent|balanced|turbo|<custom>
@@ -160,7 +160,7 @@ Commands go to the running tray app when there is one. Default shortcuts on KDE:
 window, Ctrl+Shift+F5 / Fn+F5 cycles modes, M4 (ROG key) opens the window. Change bindings in Extra.
 Full list: [CLI reference](https://bansaidn.es/ghelper-linux/docs/reference/cli).
 
-### :hammer_and_wrench: Development
+### Development
 
 ```bash
 python3 -m pytest -q
