@@ -1,7 +1,7 @@
 # Maintainer: Bansaidnes
 # Not published to the AUR yet: build locally with `makepkg -si` from this directory.
 pkgname=ghelper-linux
-pkgver=0.2.9
+pkgver=0.2.10
 pkgrel=1
 pkgdesc="Linux port of G-Helper: control center for ASUS ROG, TUF, Zephyrus, Strix, Flow, Zenbook, Vivobook and ROG Ally"
 arch=('x86_64')
