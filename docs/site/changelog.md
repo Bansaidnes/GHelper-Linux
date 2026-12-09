@@ -5,6 +5,17 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## 0.2.6 (2026-12-09)
+
+### Changed
+
+- The Speakers panel moved under Visual Mode and now looks like Slash Lighting and Laptop Keyboard: a tuning box (Linux default, Flat, Tuned, Bass), an **Equalizer** button, and a **Loudness** switch in the title.
+- The equaliser shows the whole curve. Each slider sits at the tuning's gain for its band, marked in red, plus your own change. Double-click a slider to go back to the tuning.
+
+### Fixed
+
+- Switching tunings quickly (or from the panel and the Equalizer window at once) restarted the speaker services each time. Systemd then stopped them, leaving the tuning and the level fix off until the next login. Tunings now switch live without restarting anything or interrupting audio. Changes run one at a time, and a tripped restart limit is cleared.
+
 ## 0.2.5 (2026-12-09)
 
 ### Added
