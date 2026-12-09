@@ -68,6 +68,21 @@ jobs:
     needs: [build, distros]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: packaging/release-install.md
+          sparse-checkout-cone-mode: false
+          path: src
+      - name: Put the install and uninstall commands at the top of the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          body=$(gh release view "$tag" --repo "${{ github.repository }}" --json body -q .body)
+          if ! grep -q "^## Uninstall" <<<"$body"; then
+            { cat src/packaging/release-install.md; printf '%s\n' "$body"; } > notes.md
+            gh release edit "$tag" --repo "${{ github.repository }}" --notes-file notes.md
+          fi
       - uses: actions/download-artifact@v4
         with:
           name: appimage

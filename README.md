@@ -1,26 +1,100 @@
-# G-Helper Linux
+# G-Helper Linux - Lightweight control tool for Asus laptops on Linux
 
-A Linux port of [G-Helper](https://github.com/seerge/g-helper) by seerge: the same compact control
-center for ASUS ROG, TUF, Zephyrus, Strix, Flow, Zenbook, Vivobook, ProArt and ROG Ally devices, with the
-same windows (main, Fans + Power, Extra, Slash, AniMe Matrix, Handheld, Mouse, Updates, overlay, tray)
-driven by Linux backends.
+A Linux port of [G-Helper](https://github.com/seerge/g-helper): the same small, fast control center for ROG Zephyrus, Flow, TUF, Strix, Scar, ProArt, Vivobook, Zenbook, ROG Ally and many more. Same windows, same layout, rebuilt on Linux backends (asusd, the kernel's own interfaces and USB HID). One AppImage, runs on any x86_64 distribution.
 
-**Documentation:** [bansaidn.es/ghelper-linux/docs](https://bansaidn.es/ghelper-linux/docs/)
+[![Latest release](https://img.shields.io/github/v/release/Bansaidnes/GHelper-Linux?label=release&color=4cc2ff)](https://github.com/Bansaidnes/GHelper-Linux/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Bansaidnes/GHelper-Linux/total?color=d6249f)](https://github.com/Bansaidnes/GHelper-Linux/releases)
+[![AppImage CI](https://img.shields.io/github/actions/workflow/status/Bansaidnes/GHelper-Linux/appimage.yml?label=AppImage)](https://github.com/Bansaidnes/GHelper-Linux/actions/workflows/appimage.yml)
+[![License: GPL-3.0](https://img.shields.io/github/license/Bansaidnes/GHelper-Linux?color=8a1fd1)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-bansaidn.es-ff5a7a)](https://bansaidn.es/ghelper-linux/docs/)
 
-Controls appear only when the laptop has the hardware **and** a working Linux backend for it; model
-quirks follow upstream's `AppConfig` model checks. Everything that is not ported, and why, is in
-[docs/NOT-PORTED.md](docs/NOT-PORTED.md).
+<a href="https://github.com/Bansaidnes/GHelper-Linux/releases/latest"><img width="1280" alt="G-Helper Linux - Lightweight control tool for Asus laptops on Linux" src="docs/images/hero.jpg" /></a>
 
-> **Hardware coverage:** developed and tested on a ROG Zephyrus G16 (GU605CW, Intel + RTX 5080, Slash,
-> KDE Plasma 6). Every other model family is checked against upstream's byte layouts and simulated
-> sysfs trees (`--simulate`), not on real hardware. Reports from other models are very welcome.
+## :rocket: Install
 
-## Features and backends
+Run in a terminal as your normal user (not with `sudo`). It downloads the AppImage to `~/Applications`, checks its checksum, adds the app to your menu and autostart, and asks for your password once for the root helper:
 
-Backends are tried in order: **asusd** (asusctl) over D-Bus, then the **kernel's sysfs** interfaces
-(asus-armoury firmware attributes, `platform_profile`, the custom fan-curve hwmon, `kbd_rgb_mode`, the
-battery threshold), then **hidraw** ports of upstream's USB protocols. Writes that need root go through a
-small polkit-gated helper with a path allowlist.
+```bash
+curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.sh | bash
+```
+
+**Uninstall:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.sh | bash -s -- --uninstall
+```
+
+Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch, CachyOS and more. The app updates itself from the **Download Update** label in its footer. Other ways to install are [further down](#package-other-install-methods).
+
+**⭐ Like the app? Help spread the word.**
+
+- [Documentation](https://bansaidn.es/ghelper-linux/docs/)
+- [Install and requirements](https://bansaidn.es/ghelper-linux/docs/getting-started/install)
+- [Compatibility](https://bansaidn.es/ghelper-linux/docs/hardware/compatibility)
+- [Troubleshooting](https://bansaidn.es/ghelper-linux/docs/troubleshooting/common-issues)
+- [What is not ported, and why](docs/NOT-PORTED.md)
+
+## :gift: Advantages
+
+1. Seamless GPU switching: Eco, Standard, Optimized and Ultimate
+2. All performance modes can be fully customized with power limits and fan curves
+3. Lightweight. One AppImage with its own Python and Qt, nothing else to install
+4. Simple and clean UI with easy access to all settings, the same as on Windows
+5. Fn-Lock and custom hotkeys, on KDE, GNOME and other desktops
+6. Works with or without asusctl: falls back to the kernel's own interfaces
+
+<img width="2124" alt="G-Helper Linux: Extra settings, Fans and Power, and the main window" src="docs/images/windows.jpg" />
+
+### :zap: Features
+
+1. Performance modes: Silent - Balanced - Turbo, plus your own custom modes
+2. GPU modes: Eco - Standard - Optimized - Ultimate
+3. Screen refresh rate control with display overdrive, MiniLED and HDR
+4. Custom fan curve editor, power limits and boost settings for every performance mode
+5. AniMe Matrix and Slash lighting, including GIFs, clock, battery level and an audio visualizer
+6. RGB keyboard backlight modes and colors, per-key on models that have it
+7. Hotkey handling: M1-M5, ROG key, Fn+F4/F5/C/V
+8. CPU and GPU temperature, fan speeds and battery status
+9. Battery charge limit to preserve battery health
+10. NVIDIA GPU clock offsets, power and clock limits
+11. XG Mobile control
+12. AMD CPU undervolting (Curve Optimizer) and temperature limits
+13. BIOS update list and driver versions
+14. Asus mice and other peripherals
+15. Visual modes, gamut and color temperature
+16. Hardware overlay with temperatures, fans and power
+17. ROG Ally: controller mode, bindings, deadzones, vibration and Auto TDP
+
+### :gear: Automation
+
+- Performance mode switching on battery or when plugged in
+- Optimized GPU mode: disables the dGPU on battery and enables it when plugged in
+- Auto screen refresh rate: 60 Hz on battery, max Hz when plugged in
+- Keyboard backlight timeout on battery or when plugged in
+- Settings re-applied after sleep and at start-up
+
+### :fire: Performance modes
+
+> [!NOTE]
+> All modes are **built into the BIOS** together with default fan curves and power limits. They are the **same modes** as in Armoury Crate and in G-Helper on Windows.
+
+On Linux each mode is set through asusd or the kernel's `platform_profile`, together with a matching CPU energy preference. If power-profiles-daemon or tuned-ppd owns the profile, the app follows it instead of fighting it. See [Performance modes](https://bansaidn.es/ghelper-linux/docs/features/performance-modes).
+
+### :computer: GPU modes
+
+1. **Eco**: only the low-power integrated GPU is on; it drives the built-in display
+2. **Standard** (hybrid): iGPU and dGPU are both on; the iGPU drives the built-in display
+3. **Optimized**: Eco on battery, Standard when plugged in
+4. **Ultimate**: the dGPU drives the built-in display (MUX models, 2022 and newer)
+
+Switching goes through supergfxctl when it is installed, otherwise through the asus-armoury firmware attributes. See [GPU](https://bansaidn.es/ghelper-linux/docs/features/gpu).
+
+### :penguin: How it works on Linux
+
+Backends are tried in order: **asusd** (asusctl) over D-Bus, then the **kernel's sysfs** interfaces (asus-armoury firmware attributes, `platform_profile`, the custom fan-curve hwmon, `kbd_rgb_mode`, the battery threshold), then **hidraw** ports of G-Helper's USB protocols. Writes that need root go through a small polkit-gated helper with a path allowlist. A control is shown only when the laptop has the hardware **and** a working Linux backend for it.
+
+<details>
+<summary>Every feature and its Linux backend (click to expand)</summary>
 
 | G-Helper feature | Linux backend |
 |---|---|
@@ -44,34 +118,33 @@ small polkit-gated helper with a path allowlist.
 | Hardware overlay (temps, fans, power) | Qt overlay window |
 | BIOS updates list, driver versions, app update check | ROG support API (as upstream), local versions, GitHub releases |
 
-## Install
+</details>
 
-**Quick install** (as your normal user; it asks for sudo once):
+> [!IMPORTANT]
+> **Hardware coverage:** developed and tested on a ROG Zephyrus G16 (GU605CW, Intel + RTX 5080, Slash, KDE Plasma 6). Every other model family is checked against G-Helper's byte layouts and simulated hardware (`--simulate`), not on real hardware. Reports from other models are very welcome: please [open an issue](https://github.com/Bansaidnes/GHelper-Linux/issues).
 
-    curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.sh | bash
+### :package: Other install methods
 
-**AppImage by hand:** download `GHelper-Linux-x86_64.AppImage` from the
-[latest release](https://github.com/Bansaidnes/GHelper-Linux/releases/latest), make it executable and run it.
-It brings its own Python and Qt, so it needs nothing installed, and runs on any x86_64 distribution with glibc
-2.35+ (Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch...). On the first start it adds itself to the app menu and
-autostart, and asks once for your password to install the root helper and udev rules. It updates itself from
-the footer's **Download Update** label. See [Install](https://bansaidn.es/ghelper-linux/docs/getting-started/install).
+**AppImage by hand:** download `GHelper-Linux-x86_64.AppImage` from the [latest release](https://github.com/Bansaidnes/GHelper-Linux/releases/latest), then:
 
-    chmod +x GHelper-Linux-x86_64.AppImage && ./GHelper-Linux-x86_64.AppImage
-    ./GHelper-Linux-x86_64.AppImage --uninstall
+```bash
+chmod +x GHelper-Linux-x86_64.AppImage && ./GHelper-Linux-x86_64.AppImage
+```
 
-**From source:**
+On first start it adds itself to the app menu and autostart and asks once for your password. Remove it with `./GHelper-Linux-x86_64.AppImage --uninstall`.
 
-    bash install.sh              # asks for sudo once: helper, polkit policy, udev rules, units
-    bash install.sh --uninstall
+**From source** (follows `main`, uses your distribution's Python packages):
 
-Needs Python 3 with PySide6 and dbus-python (Debian 13 and Ubuntu 26.04 package them; Ubuntu 24.04 does not, so
-use the AppImage there). Recommended: `asusctl` (asusd) and `supergfxctl` from
-[asus-linux.org](https://asus-linux.org). Optional: numpy, python-evdev, ryzenadj (AMD), MangoHud (Ally FPS
-limit), gcc + wayland headers for the keyboard-backlight idle helper. `install.sh` prints the package
-names for pacman, apt, dnf and zypper. An Arch `PKGBUILD` is in [packaging/aur](packaging/aur).
+```bash
+git clone https://github.com/Bansaidnes/GHelper-Linux.git && cd GHelper-Linux
+bash install.sh
+```
 
-## CLI
+Needs Python 3 with PySide6 and dbus-python (Arch, Fedora, Debian 13 and Ubuntu 26.04 package them; Ubuntu 24.04 and Debian 12 don't, so use the AppImage there). Remove with `bash install.sh --uninstall`. An Arch `PKGBUILD` is in [packaging/aur](packaging/aur).
+
+**Recommended for every install:** `asusctl` and `supergfxctl` from [asus-linux.org](https://asus-linux.org). Optional: ryzenadj (AMD), MangoHud (Ally FPS limit).
+
+### :keyboard: Command line
 
     ghelper-linux [--tray | --show]
     ghelper-linux --mode next|prev|silent|balanced|turbo|<custom>
@@ -85,18 +158,20 @@ names for pacman, apt, dnf and zypper. An Arch `PKGBUILD` is in [packaging/aur](
 
 Commands go to the running tray app when there is one. Default shortcuts on KDE: Ctrl+Shift+F12 opens the
 window, Ctrl+Shift+F5 / Fn+F5 cycles modes, M4 (ROG key) opens the window. Change bindings in Extra.
+Full list: [CLI reference](https://bansaidn.es/ghelper-linux/docs/reference/cli).
 
-## Development
+### :hammer_and_wrench: Development
 
-    python3 -m pytest -q
-    ruff check ghelper_linux tests
-    QT_QPA_PLATFORM=offscreen python3 -m ghelper_linux --simulate amd_ga403 --shots /tmp/shots
+```bash
+python3 -m pytest -q
+ruff check ghelper_linux tests
+QT_QPA_PLATFORM=offscreen python3 -m ghelper_linux --simulate amd_ga403 --shots /tmp/shots
+```
 
-Fixture models live in `tests/fixtures/sysfs/` (GU605CW, GA403, GA402 AniMe, G634 Strix, G513QY, FA507
-TUF, GX650 Duo, RC71L/RC73 Ally).
+Fixture models live in `tests/fixtures/sysfs/` (GU605CW, GA403, GA402 AniMe, G634 Strix, G513QY, FA507 TUF, GX650 Duo, RC71L/RC73 Ally). See [Development](https://bansaidn.es/ghelper-linux/docs/reference/development).
 
 ## License and credits
 
-GPL-3.0, same as G-Helper. Layout, colours, icons and protocol details come from
-[seerge/g-helper](https://github.com/seerge/g-helper) (GPL-3.0). Icons by [Icons8](https://icons8.com).
-Not affiliated with ASUS or the G-Helper project.
+GPL-3.0, same as G-Helper. Layout, colors, icons and protocol details come from [seerge/g-helper](https://github.com/seerge/g-helper) (GPL-3.0); if you like this app, consider [supporting the original](https://g-helper.com/support). Icons by [Icons8](https://icons8.com). Tux by Larry Ewing (lewing@isc.tamu.edu), made with The GIMP.
+
+Not affiliated with ASUS or the G-Helper project. ROG, TUF, Zephyrus and the other product names are trademarks of ASUSTeK Computer Inc.
