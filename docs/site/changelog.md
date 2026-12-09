@@ -5,6 +5,15 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## 0.2.5 (2026-12-09)
+
+### Added
+
+- A Speakers panel under Screen for the 2024 and later Zephyrus G14 (GA403) and G16 (GU605, GA605). On these laptops Linux maps the volume to the tweeters only, because the woofers' Cirrus amps ignore the codec's Master control. Volume therefore barely changed, and low volumes sounded thin. Any of the panel's modes fixes this: software volume for the card, plus a user service that keeps the hardware levels at 0 dB, switches the internal mic on and bypasses the tuning on the headphone jack. The panel also reports whether the amps' firmware and calibration loaded. Nothing needs root. See [Speakers](features/speakers.md).
+- Three tunings: **Flat** (the fix only), **Tuned** (balanced, closest to Windows) and **Bass** (warmer). They come with an optional loudness leveller (LSP compressor and limiter) for Windows-like loudness. The tunings were measured on a GU605CW; on the G14 and AMD G16 they are untested on hardware.
+- An Equalizer window: 9 bands from 63 Hz to 16 kHz on top of the tuning, applied live, a loudness switch and **Remove speaker fix**.
+- `--speakers flat|tuned|bass|off` on the command line.
+
 ## 0.2.4 (2026-12-09)
 
 ### Fixed
