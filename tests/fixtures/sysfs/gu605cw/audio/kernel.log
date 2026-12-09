@@ -1,0 +1,20 @@
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.0: Cirrus Logic CS35L56 Rev B0 OTP3 fw:3.4.4 (patched=0)
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.0: DSP system name: '10431034-spkid0', amp name: 'AMP1'
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.1: Reset GPIO busy, assume shared reset
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.1: Cirrus Logic CS35L56 Rev B0 OTP3 fw:3.4.4 (patched=0)
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.1: DSP system name: '10431034-spkid0', amp name: 'AMP2'
+snd_hda_codec_alc269 hdaudioC1D0: Found 2 CSC3556 on spi (-%s:00-cs35l56-hda.%d)
+snd_hda_codec_alc269 hdaudioC1D0: bound spi1-CSC3556:00-cs35l56-hda.0 (ops cs35l56_hda_comp_ops [snd_hda_scodec_cs35l56])
+snd_hda_codec_alc269 hdaudioC1D0: bound spi1-CSC3556:00-cs35l56-hda.1 (ops cs35l56_hda_comp_ops [snd_hda_scodec_cs35l56])
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.1: DSP1: cirrus/cs35l56-b0-dsp1-misc-10431034-spkid0.wmfw: format 3 timestamp 0x65e6703c
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.1: DSP1: cirrus/cs35l56-b0-dsp1-misc-10431034-spkid0.wmfw: Tue 05 Mar 2024 01:07:08 GMT Standard Time
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.0: DSP1: cirrus/cs35l56-b0-dsp1-misc-10431034-spkid0.wmfw: format 3 timestamp 0x65e6703c
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.0: DSP1: cirrus/cs35l56-b0-dsp1-misc-10431034-spkid0.wmfw: Tue 05 Mar 2024 01:07:08 GMT Standard Time
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.0: DSP1: Firmware: 1a00d6 vendor: 0x2 v3.11.16, 41 algorithms
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.0: DSP1: cirrus/cs35l56-b0-dsp1-misc-10431034-spkid0-amp1.bin (v1): v3.11.16
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.1: DSP1: Firmware: 1a00d6 vendor: 0x2 v3.11.16, 41 algorithms
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.1: DSP1: cirrus/cs35l56-b0-dsp1-misc-10431034-spkid0-amp2.bin (v1): v3.11.16
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.0: Calibration applied
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.0: Tuning PID: 0x531116, SID: 0x300002, TID: 0x3c0a18
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.1: Calibration applied
+cs35l56-hda spi1-CSC3556:00-cs35l56-hda.1: Tuning PID: 0x531116, SID: 0x300102, TID: 0x3c0a18

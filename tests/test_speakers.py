@@ -1,0 +1,206 @@
+"""Speaker fix and tuning for the 2024+ Zephyrus G14/G16 (backend/speakers.py), against the GU605CW fixture."""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from ghelper_linux.backend import speakers as sp
+
+FIX = Path(__file__).parent / "fixtures" / "sysfs" / "gu605cw"
+SINK = "alsa_output.pci-0000_00_1f.3.analog-stereo"
+
+
+@pytest.fixture
+def fake():
+    return sp.FakeSys(FIX)
+
+
+@pytest.fixture
+def spk(fake, tmp_path):
+    return sp.Speakers("ROG Zephyrus G16 GU605CW_GU605CW", fake, tmp_path, "/home/u/.local/bin/ghelper-linux")
+
+
+def test_models():
+    for name in ("ROG Zephyrus G14 GA403UV_GA403UV", "ROG Zephyrus G16 GU605CW_GU605CW",
+                 "ROG Zephyrus G16 GA605WV_GA605WV"):
+        assert sp.model_supported(name)
+    for name in ("ROG Zephyrus G16 GU604VY_GU604VY", "ROG Zephyrus G14 GA402XV_GA402XV", "ROG Strix G834JY"):
+        assert not sp.model_supported(name)
+    assert sp.measured_model("ROG Zephyrus G16 GU605CW_GU605CW")
+    assert not sp.measured_model("ROG Zephyrus G14 GA403UV_GA403UV")
+
+
+def test_presets_match_what_was_tuned_by_ear():
+    assert sp.PRESETS["tuned"] == [(180.0, 1.0, 3.0), (4500.0, 1.1, 4.0)]
+    assert sp.PRESETS["bass"] == [(105.0, 1.0, 1.5), (170.0, 1.0, 3.5), (4500.0, 1.1, 4.0)]
+    assert sp.PRESETS["flat"] == []
+    assert sp.HIGHPASS_HZ == 75.0
+
+
+def test_settings_normalise():
+    assert sp.settings({}) == sp.default_settings()
+    s = sp.settings({"speakers": {"mode": "bogus", "eq": [1, 2], "loudness": False, "junk": 1}})
+    assert s["mode"] == "default" and s["eq"] == [1.0, 2.0] + [0.0] * 7 and s["loudness"] is False
+    assert "junk" not in s
+
+
+def test_find_sink_and_filter(fake):
+    s = sp.find_sink(fake.sinks)
+    assert s.name == SINK and s.device == "alsa_card.pci-0000_00_1f.3" and s.card == "1"
+    assert not s.soft_mixer and not s.on_headphones
+    assert sp.filter_id(fake.sinks) is None
+    with_filter = fake.sinks + [{"name": sp.FILTER_NAME, "properties": {"object.id": "77"}}]
+    assert sp.filter_id(with_filter) == 77
+    hdmi = [{"name": "alsa_output.pci-0000_01_00.1.hdmi-stereo", "properties": {"alsa.card": "0",
+             "device.name": "alsa_card.pci-0000_01_00.1"}, "ports": [{"name": "hdmi-output-0"}]}]
+    assert sp.find_sink(hdmi) is None
+
+
+def test_wireplumber_version(fake):
+    assert sp.wireplumber_ok(fake)
+    fake.versions["wireplumber"] = "Compiled with libwireplumber 0.4.17"
+    assert not sp.wireplumber_ok(fake)
+
+
+def test_graph_presets():
+    g = sp.graph("bass", [0.0] * 9, True, True)
+    assert '"Freq" = 105.0 "Q" = 1.000 "Gain" = 1.50' in g and '"Freq" = 170.0' in g
+    assert "bq_highpass name = hpL" in g and "compressor_stereo" in g and "limiter_stereo" in g
+    assert '"enabled" = 1' in g and '"g_in" = 1.413' in g
+    t = sp.graph("tuned", [0.0] * 9, False, True)
+    assert '"Freq" = 180.0' in t and '"enabled" = 0' in t and '"g_in" = 1.0' in t
+    f = sp.graph("flat", [0.0] * 9, True, True)
+    assert "bq_highpass" not in f and "c0L" not in f
+    # every node of the chain is linked in order, per channel: 1 hp + 3 peaks + 9 EQ = 13 nodes -> 12 links each
+    assert g.count('{ output = "') == 2 * 12 + 4
+
+
+def test_graph_without_lv2_has_headroom_and_no_plugins():
+    g = sp.graph("tuned", [3.0] + [0.0] * 8, True, False)
+    assert "lv2" not in g and "preL" in g
+    assert sp.pre_gain("tuned", [3.0] + [0.0] * 8) == pytest.approx(10 ** (-7 / 20), abs=1e-4)
+    assert '"preL:In 1" "preR:In 1"' in g and '"e8L:Out" "e8R:Out"' in g
+
+
+def test_live_params():
+    p = sp.live_params("tuned", [1.0, 0, 0, 0, 0, 0, 0, 0, -2.0], False, True)
+    pairs = dict(zip(p[::2], p[1::2]))
+    assert pairs["e0L:Gain"] == 1.0 and pairs["e8R:Gain"] == -2.0
+    assert pairs["comp:enabled"] == 0 and pairs["lim:g_in"] == 1.0
+    q = dict(zip(*[iter(sp.live_params("bass", [0.0] * 9, True, False))] * 2))
+    assert "comp:enabled" not in q and q["preL:Gain 1"] == sp.pre_gain("bass", [0.0] * 9)
+
+
+def test_firmware_check(fake):
+    fw = sp.check_firmware(fake)
+    assert fw.status == "ok" and fw.amps == 2 and "loaded" in fw.text
+    fake.klog = "cs35l56-hda spi1-CSC3556:00-cs35l56-hda.0: Failed to load firmware cirrus/x.wmfw\n" \
+                "cs35l56-hda spi1-CSC3556:00-cs35l56-hda.1: Failed to load firmware cirrus/x.wmfw\n"
+    fw = sp.check_firmware(fake)
+    assert fw.status == "missing" and "linux-firmware" in fw.text
+    fake.klog = None
+    assert sp.check_firmware(fake).status == "unknown"       # unreadable log is never reported as missing
+    fake.klog = "nothing about amps here\n"
+    assert sp.check_firmware(fake).status == "unknown"
+
+
+def test_apply_tuned_then_remove(spk, fake, tmp_path):
+    assert not spk.status().applied
+    spk.apply("tuned", [0.0] * 9, True)
+    rule = (tmp_path / "wireplumber/wireplumber.conf.d/51-ghelper-linux-speakers.conf").read_text()
+    assert 'device.name = "alsa_card.pci-0000_00_1f.3"' in rule and "api.alsa.soft-mixer = true" in rule
+    conf = (tmp_path / "ghelper-linux/speakers-filter.conf").read_text()
+    assert f'filter.smart.target = {{ node.name = "{SINK}" }}' in conf and '"Freq" = 180.0' in conf
+    assert "ExecStart=/home/u/.local/bin/ghelper-linux --speakers-daemon" in (tmp_path / "systemd/user" / sp.DAEMON_UNIT).read_text()
+    assert f"-c {tmp_path}/ghelper-linux/speakers-filter.conf" in (tmp_path / "systemd/user" / sp.FILTER_UNIT).read_text()
+    calls = [c[2:] for c in fake.calls if c[:2] == ("systemctl", "--user")]
+    assert ("restart", "wireplumber.service") in calls and ("restart", sp.FILTER_UNIT) in calls
+    assert ("enable", sp.DAEMON_UNIT) in calls
+    st = spk.status()
+    assert st.applied and not st.pending
+    # re-applying another preset doesn't restart WirePlumber again (the rule is unchanged)
+    fake.calls.clear()
+    spk.apply("bass", [0.0] * 9, True)
+    assert ("systemctl", "--user", "restart", "wireplumber.service") not in fake.calls
+    spk.remove()
+    assert not any((tmp_path / p).exists() for p in ("wireplumber/wireplumber.conf.d/51-ghelper-linux-speakers.conf",
+                                                       "ghelper-linux/speakers-filter.conf"))
+    assert ("systemctl", "--user", "disable", "--now", sp.DAEMON_UNIT) in fake.calls
+    assert not spk.status().applied
+
+
+def test_flat_with_flat_eq_runs_no_filter(spk, fake, tmp_path):
+    spk.apply("flat", [0.0] * 9, False)
+    assert ("systemctl", "--user", "disable", "--now", sp.FILTER_UNIT) in fake.calls
+    assert not (tmp_path / "ghelper-linux/speakers-filter.conf").exists()
+
+
+def test_update_live(spk, fake):
+    assert not spk.update_live("tuned", [0.0] * 9, True)       # no filter running yet
+    spk.apply("tuned", [0.0] * 9, True)
+    fake.calls.clear()
+    assert spk.update_live("tuned", [2.0] + [0.0] * 8, False)
+    cmd = next(c for c in fake.calls if c[0] == "pw-cli")
+    assert cmd[1:4] == ("set-param", "900", "Props") and '"e0L:Gain" 2.0000' in cmd[4] and '"comp:enabled" 0' in cmd[4]
+    assert not any(c[:2] == ("systemctl", "--user") for c in fake.calls)     # nothing restarted
+
+
+def test_unsupported(fake, tmp_path):
+    assert not sp.Speakers("ROG Strix G834JY", fake, tmp_path).status().supported
+    fake.sinks = []
+    st = sp.Speakers("ROG Zephyrus G16 GU605CW", fake, tmp_path).status()
+    assert not st.supported and "speaker output" in st.reason
+    with pytest.raises(sp.SpeakersError):
+        sp.Speakers("ROG Zephyrus G16 GU605CW", fake, tmp_path).apply("tuned", [0.0] * 9, True)
+
+
+def _sinks(port="analog-output-speaker", soft=True, fid=None):
+    s = json.loads((FIX / "audio/sinks.json").read_text())
+    s[0]["properties"]["api.alsa.soft-mixer"] = "true" if soft else "false"
+    s[0]["active_port"] = port
+    if fid:
+        s.append({"name": sp.FILTER_NAME, "properties": {"object.id": str(fid)}})
+    return s
+
+
+def test_daemon_pins_levels_only_under_software_volume(fake):
+    fake.sinks = _sinks(soft=False)
+    sp.daemon_step(fake, None)
+    assert not any(c[0] == "amixer" for c in fake.calls)       # hardware volume: never pin it to 100%
+
+
+def test_daemon_speakers_headphones_and_dedupe(fake):
+    fake.sinks = _sinks(fid=77)
+    last = sp.daemon_step(fake, None)
+    assert ("amixer", "-c", "1", "-q", "sset", "Speaker", "100%", "unmute") in fake.calls
+    assert ("pw-metadata", "-n", "filters", "77", "filter.smart.disabled", "false", "Spa:String:JSON") in fake.calls
+    fake.calls.clear()
+    assert sp.daemon_step(fake, last) == last and not any(c[0] in ("amixer", "pw-metadata") for c in fake.calls)
+    fake.sinks = _sinks(port="analog-output-headphones", fid=77)
+    sp.daemon_step(fake, last)
+    assert ("amixer", "-c", "1", "-q", "sset", "Headphone", "100%", "unmute") in fake.calls
+    assert ("pw-metadata", "-n", "filters", "77", "filter.smart.disabled", "true", "Spa:String:JSON") in fake.calls
+
+
+def test_set_mode_stores_config(spk):
+    class Ctl:
+        cfg: dict = {}
+        saved = 0
+
+        def save(self):
+            self.saved += 1
+    ctl = Ctl()
+    ctl.cfg = {"speakers": {"eq": [1.0] * 9}}
+    assert sp.set_mode(ctl, spk, "bass") == "speakers: Bass"
+    assert ctl.cfg["speakers"]["mode"] == "bass" and ctl.cfg["speakers"]["eq"] == [1.0] * 9 and ctl.saved == 1
+    assert sp.set_mode(ctl, spk, "off") == "speakers: Linux default"
+    assert ctl.cfg["speakers"]["mode"] == "default"
+
+
+def test_fixture_untouched():
+    # the shared fixture must stay as recorded (FakeSys mutates its own copy only)
+    s = json.loads((FIX / "audio/sinks.json").read_text())
+    assert s[0]["properties"]["api.alsa.soft-mixer"] == "false" and copy.deepcopy(s) == s

@@ -64,6 +64,7 @@ Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+
 15. Visual modes, gamut and color temperature
 16. Hardware overlay with temperatures, fans and power
 17. ROG Ally: controller mode, bindings, deadzones, vibration and Auto TDP
+18. Speaker fix for the 2024+ Zephyrus G14/G16 (volume keys move every speaker, not just the tweeters), with Flat, Tuned and Bass tunings and a 9-band equalizer. Linux-only
 
 ### Automation
 
@@ -152,6 +153,7 @@ Needs Python 3 with PySide6 and dbus-python (Arch, Fedora, Debian 13 and Ubuntu 
     ghelper-linux --charge [N]
     ghelper-linux --refresh toggle|auto|low|high
     ghelper-linux --kbd up|down      --aura next|prev      --overlay on|off|toggle
+    ghelper-linux --speakers flat|tuned|bass|off       # 2024+ Zephyrus G14/G16 speaker fix
     ghelper-linux --open fans|extra|slash|matrix|updates [--tab cpu|gpu|uv]
     ghelper-linux --import-windows config.json        # custom modes from Windows G-Helper (%APPDATA%\GHelper)
     ghelper-linux --simulate <fixture> [--shots DIR]   # render the UI as another model would see it

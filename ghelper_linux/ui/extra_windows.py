@@ -23,3 +23,8 @@ _register_peripherals("mouse2", lambda ctl: _peripherals_ui.window_for(ctl, 1))
 from ..overlay.window import register as _register_overlay  # noqa: E402
 
 _register_overlay()
+
+# speakers (Speakers > Equalizer, 2024+ Zephyrus G14/G16)
+from .windows import register as _register_speakers  # noqa: E402
+
+_register_speakers("speakers", lambda ctl: __import__("ghelper_linux.ui.speakers", fromlist=["SpeakersWindow"]).SpeakersWindow(ctl))

@@ -1,0 +1,63 @@
+---
+title: Speakers
+description: Speaker fix for the 2024+ Zephyrus G14 and G16, with Flat, Tuned and Bass tunings and a 9-band equaliser.
+---
+
+The Speakers panel sits under Screen in the main window. It is shown on the 2024 and later Zephyrus G14 (GA403) and G16 (GU605, GA605). It is a Linux-only extra: Windows G-Helper has no such panel, because on Windows the Realtek and Cirrus drivers handle this themselves.
+
+![Speakers window](shots/gu605cw-speakers.png)
+
+## What is wrong out of the box
+
+These laptops split the speakers across two chips:
+
+- The **tweeters** hang off the Realtek codec's analog `Master` and `Speaker` controls.
+- The **woofers** are driven digitally by two Cirrus CS35L56 (or CS35L41) smart amps, which ignore `Master`.
+
+PipeWire maps the volume slider to `Master`. So on a stock install the volume keys only move the treble: the bar moves, the loudness barely changes, and low volumes sound thin and distorted. Compared with Windows the speakers also sound quiet and dull.
+
+## The fix
+
+Any of **Flat**, **Tuned** or **Bass** installs the fix first:
+
+| Part | What it does |
+|---|---|
+| WirePlumber rule | `~/.config/wireplumber/wireplumber.conf.d/51-ghelper-linux-speakers.conf` turns on software volume (`api.alsa.soft-mixer`) for the laptop's sound card, so volume scales every speaker evenly. WirePlumber restarts once, which drops audio for a second. |
+| Speaker daemon | `ghelper-linux-speakers.service`, a user unit running `ghelper-linux --speakers-daemon`. It keeps the hardware `Master`, `Speaker` and `Headphone` controls at 0 dB (the card's port switch turns them off otherwise) and switches the internal mic's capture on. It does nothing while software volume is off. |
+| Amp firmware check | Reads this boot's kernel log for the Cirrus amps. If their firmware or calibration failed to load, the panel says so. Installing firmware is up to your distro's `linux-firmware` package and kernel. |
+
+Nothing needs root. Everything is a user file or a user unit.
+
+## Tunings
+
+| Button | Tuning |
+|---|---|
+| Flat | The fix only. No filter runs unless you set the equaliser or turn on the leveller. |
+| Tuned | 75 Hz high-pass, +3 dB at 180 Hz, +4 dB presence at 4.5 kHz. Balanced, closest to Windows. |
+| Bass | 75 Hz high-pass, +1.5 dB at 105 Hz, +3.5 dB at 170 Hz, +4 dB at 4.5 kHz. Warmer and fuller. |
+
+The tunings run as a PipeWire filter chain in its own process (`ghelper-linux-speakers-filter.service`, config in `~/.config/ghelper-linux/speakers-filter.conf`). It is a WirePlumber *smart filter*: the speakers stay your default output and the volume keys keep working. On the headphone jack the daemon bypasses the filter, so headphones get the plain signal.
+
+> [!NOTE]
+> Tuned and Bass were tuned by ear and measured on a GU605CW. On the G14 (GA403) and the AMD G16 (GA605) the fix is the same, but the tunings are untested on hardware: adjust them with the equaliser.
+
+## Equalizer window
+
+**Equalizer** opens a window with:
+
+- The three tunings, as a base.
+- A 9-band equaliser (63 Hz to 16 kHz, ±12 dB, one octave per band) on top of the base tuning. Double-click a slider to reset it. Changes apply live, without restarting audio.
+- **Loudness leveller**: a compressor and limiter from [LSP plugins](https://lsp-plug.in) that bring quiet material up and stop loud peaks from clipping, for a Windows-like loudness. It needs the LV2 build of LSP plugins (`lsp-plugins-lv2` on Arch). Without it the filter still runs, with the leveller greyed out and a little headroom kept for the equaliser.
+- **Remove speaker fix**: removes the rule, both units and the filter config, and restarts WirePlumber. You are back to the Linux default.
+
+## Command line
+
+```bash
+ghelper-linux --speakers tuned      # flat, tuned, bass, or off (= Linux default)
+```
+
+## Requirements and conflicts
+
+- PipeWire with WirePlumber 0.5 or newer. Older WirePlumber has no smart filters; the panel says so.
+- EasyEffects stacks its own effects on top. The panel warns when it is running; turn its speaker preset off or close it.
+- `--uninstall` removes the speaker units and files too.

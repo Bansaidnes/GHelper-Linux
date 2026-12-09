@@ -2,12 +2,12 @@
 app is running) and the tray app's IPC (it runs them so its config stays current). Upstream's CLI is the `charge`
 argument of Program.Main (apply the saved charge limit at boot); the rest are the actions of the hotkeys and tray.
 
-Kinds: mode, gpu, refresh, kbd (actions.run_ops), plus charge, aura, overlay."""
+Kinds: mode, gpu, refresh, kbd (actions.run_ops), plus charge, aura, overlay, speakers."""
 from __future__ import annotations
 
 from . import actions, osd
 
-OWN = ("charge", "aura", "overlay", "import_windows")
+OWN = ("charge", "aura", "overlay", "import_windows", "speakers")
 
 
 def charge_limit(ctl, value) -> str:
@@ -43,6 +43,13 @@ def run_ops(ctl, ops: list, overlay=None) -> list[str]:
             if val not in ("next", "prev"):
                 raise ValueError("--aura takes next or prev")
             out.append(actions.cycle_aura(ctl, 1 if val == "next" else -1))
+        elif kind == "speakers":
+            from .backend import speakers
+            spk = speakers.bind(ctl)
+            st = spk.status(firmware=False)
+            if not st.supported:
+                raise ValueError(f"speaker fix: {st.reason}")
+            out.append(speakers.set_mode(ctl, spk, val))
         elif kind == "overlay":
             if overlay is None:
                 from .overlay import controller

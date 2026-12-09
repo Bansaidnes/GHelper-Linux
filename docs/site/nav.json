@@ -4,7 +4,7 @@
   {"title": "Window gallery", "pages": ["gallery"]},
   {"title": "Features", "pages": [
     "features/performance-modes", "features/fans-and-power", "features/gpu", "features/amd-tuning",
-    "features/screen", "features/keyboard-lighting", "features/anime-and-slash", "features/battery",
+    "features/screen", "features/speakers", "features/keyboard-lighting", "features/anime-and-slash", "features/battery",
     "features/keys-and-extra", "features/ally", "features/peripherals", "features/overlay-and-tray"]},
   {"title": "Troubleshooting", "pages": ["troubleshooting/common-issues", "troubleshooting/logs"]},
   {"title": "Reference", "pages": ["reference/cli", "reference/config", "reference/helper", "reference/not-ported",

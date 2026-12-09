@@ -53,6 +53,13 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$HOME/.config/autostart/ghelper-linux.desktop"
   systemctl --user disable ghelper-linux-charge.service 2>/dev/null || true
   rm -f "$CHARGE_UNIT"
+  systemctl --user disable --now ghelper-linux-speakers.service ghelper-linux-speakers-filter.service 2>/dev/null || true
+  SPK_RULE="${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber/wireplumber.conf.d/51-ghelper-linux-speakers.conf"
+  had_spk=0; [[ -f $SPK_RULE ]] && had_spk=1
+  rm -f "$SPK_RULE" "${XDG_CONFIG_HOME:-$HOME/.config}/ghelper-linux/speakers-filter.conf" \
+        "${XDG_CONFIG_HOME:-$HOME/.config}"/systemd/user/ghelper-linux-speakers{,-filter}.service
+  systemctl --user daemon-reload 2>/dev/null || true
+  (( had_spk )) && { systemctl --user restart wireplumber.service 2>/dev/null || true; }
   $SUDO systemctl disable ghelper-linux-gpu.service 2>/dev/null || true
   $SUDO rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT"
   $SUDO systemctl daemon-reload; $SUDO udevadm control --reload

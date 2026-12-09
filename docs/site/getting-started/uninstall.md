@@ -37,6 +37,7 @@ Both ask for `sudo` to remove the system files.
 | Icon | `~/.local/share/icons/hicolor/256x256/apps/ghelper-linux.png` |
 | Autostart entry | `~/.config/autostart/ghelper-linux.desktop` |
 | Charge limit unit | `~/.config/systemd/user/ghelper-linux-charge.service` (disabled first) |
+| Speaker fix | `ghelper-linux-speakers.service`, `ghelper-linux-speakers-filter.service` (disabled first), `~/.config/wireplumber/wireplumber.conf.d/51-ghelper-linux-speakers.conf` and `~/.config/ghelper-linux/speakers-filter.conf`. WirePlumber restarts if the fix was on. |
 | Root helper | `/usr/local/libexec/ghelper-linux-helper` |
 | Polkit policy | `/usr/share/polkit-1/actions/org.ghelperlinux.helper.policy` |
 | udev rules | `/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules` and `70-ghelper-linux-hid.rules` |

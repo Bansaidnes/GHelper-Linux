@@ -13,10 +13,6 @@ CHARGE_UNIT = "ghelper-linux-charge.service"
 UNIT_FILE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user" / CHARGE_UNIT
 
 
-def _exec() -> str:
-    return f"{sys.executable} -m ghelper_linux --tray"
-
-
 def entry(exe: str) -> str:
     return ("[Desktop Entry]\nType=Application\nName=G-Helper Linux\nComment=ASUS laptop control (tray)\n"
             f"Exec={exe}\nIcon=ghelper-linux\nTerminal=false\nStartupNotify=false\n"
@@ -34,6 +30,21 @@ def _charge_unit(on: bool):
         pass
 
 
+def launcher() -> str:
+    """A command line that starts this copy of the app, stable across restarts and updates: the installed
+    ~/.local/bin/ghelper-linux wrapper, else the AppImage file (never its mount path: that changes every
+    start), else this checkout through the current Python. Append the arguments to it."""
+    root = Path(__file__).resolve().parent.parent
+    bin_ = Path.home() / ".local/bin/ghelper-linux"
+    from .services import appimage
+    img = appimage.path()
+    if bin_.exists():
+        return str(bin_)
+    if img:
+        return f'"{img}"'
+    return f"env PYTHONPATH={root} {sys.executable} -m ghelper_linux"
+
+
 class Autostart:
     def enabled(self) -> bool:
         return FILE.exists()
@@ -41,17 +52,7 @@ class Autostart:
     def set_enabled(self, on: bool):
         if on:
             FILE.parent.mkdir(parents=True, exist_ok=True)
-            root = Path(__file__).resolve().parent.parent
-            bin_ = Path.home() / ".local/bin/ghelper-linux"
-            from .services import appimage
-            img = appimage.path()             # never record the AppImage's mount path: it changes every start
-            if bin_.exists():
-                exe = f"{bin_} --tray"
-            elif img:
-                exe = f'"{img}" --tray'
-            else:
-                exe = f"env PYTHONPATH={root} {_exec()}"
-            FILE.write_text(entry(exe))
+            FILE.write_text(entry(f"{launcher()} --tray"))
         elif FILE.exists():
             FILE.unlink()
         _charge_unit(on)

@@ -17,7 +17,7 @@ The running app listens on a local socket named `ghelper-linux`. The command con
 
 When the app handles the command, its settings stay current. When it does not, the command runs the operation itself, with a fresh load of the [config file](reference/config.md).
 
-Operations that change the machine can be combined in one call. They run in a fixed order, whatever the order on the command line. `--import-windows`, `--charge`, `--aura` and `--overlay` run first, in the order they are given. Then `--mode`, `--gpu`, `--refresh` and `--kbd` run, also in the order they are given.
+Operations that change the machine can be combined in one call. They run in a fixed order, whatever the order on the command line. `--import-windows`, `--charge`, `--aura`, `--overlay` and `--speakers` run first, in the order they are given. Then `--mode`, `--gpu`, `--refresh` and `--kbd` run, also in the order they are given.
 
 ```bash
 ghelper-linux --mode turbo --refresh high --overlay on
@@ -44,6 +44,7 @@ If the desktop has no system tray, the main window opens even with `--tray`.
 | `--kbd DIRECTION` | `up`, `down` | Changes the keyboard backlight brightness by one step. |
 | `--aura DIRECTION` | `next`, `prev` | Cycles the keyboard lighting mode. |
 | `--overlay VALUE` | `on`, `off`, `toggle` | Controls the [hardware overlay](features/overlay-and-tray.md). |
+| `--speakers VALUE` | `flat`, `tuned`, `bass`, `off` | 2024+ Zephyrus G14/G16: installs the [speaker fix](features/speakers.md) with that tuning; `off` goes back to the Linux default. |
 | `--import-windows FILE` | path to a `config.json` | Adds the custom modes from Windows G-Helper. |
 
 Custom mode ids are `custom3` to `custom19`. They are shown in the error message when you give an unknown mode.

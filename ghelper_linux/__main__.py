@@ -19,6 +19,7 @@ Operations run in the tray app when it is running (so its settings stay current)
   --kbd up|down                                   keyboard backlight brightness
   --aura next|prev                                keyboard lighting mode
   --overlay on|off|toggle                         hardware overlay
+  --speakers flat|tuned|bass|off                  2024+ Zephyrus G14/G16: speaker fix and tuning (off = Linux default)
   --open fans|extra|slash|updates|matrix|...      open a window; with fans, --tab cpu|gpu|uv picks the tab
   --action mode|aura|screen|gpu|...               run a hotkey action in the running app
   --key m1..m5|fn_f4|fn_f5|fnc|fnv|fne|cc|paddle  act as if that ASUS key was pressed (uses its binding)
@@ -42,6 +43,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kbd", choices=["up", "down"])
     p.add_argument("--aura", choices=["next", "prev"], help="cycle the keyboard lighting mode")
     p.add_argument("--overlay", choices=["on", "off", "toggle"], help="hardware overlay")
+    p.add_argument("--speakers", choices=["flat", "tuned", "bass", "off"],
+                   help="2024+ Zephyrus G14/G16: speaker fix and tuning (off = Linux default)")
+    p.add_argument("--speakers-daemon", action="store_true", dest="speakers_daemon", help=argparse.SUPPRESS)
     p.add_argument("--import-windows", metavar="CONFIG_JSON", dest="import_windows",
                    help="add the custom modes from Windows G-Helper's config.json (%%APPDATA%%\\GHelper)")
     p.add_argument("--open", metavar="WINDOW", help="open a window in the running app (fans, extra, slash, updates...)")
@@ -62,7 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def ops_of(a) -> list:
     """The machine-changing operations in the order upstream's hotkeys would apply them."""
-    return [(k, getattr(a, k)) for k in ("import_windows", "mode", "gpu", "charge", "refresh", "kbd", "aura", "overlay")
+    return [(k, getattr(a, k)) for k in ("import_windows", "mode", "gpu", "charge", "refresh", "kbd", "aura", "overlay",
+                                    "speakers")
             if getattr(a, k) is not None]
 
 
@@ -98,6 +103,11 @@ def main(argv=None) -> int:
         from .simulate import run
         return 1 if run(a.simulate, a.shots) else 0
     logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING, format="%(name)s: %(message)s")
+    if a.speakers_daemon:
+        logging.getLogger().setLevel(logging.INFO)
+        from .backend import speakers
+        speakers.run_daemon()
+        return 0
 
     if a.import_windows:
         import os
