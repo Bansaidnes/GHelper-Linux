@@ -74,6 +74,16 @@ def connected() -> bool:
     return device() is not None
 
 
+SPECIAL_MODELS = ("GC32",)        # 2022 XG Mobile, Radeon RX 6850M XT: activated with ACPI 0x101
+
+
+def special_model() -> bool:
+    """The dock names its model in its USB product string ("ASUS XG Mobile(GC34)"), so the 6850M dock is known
+    before its GPU is switched on."""
+    d = device()
+    return bool(d and any(m in d.name.upper() for m in SPECIAL_MODELS))
+
+
 def send(packets: list[bytes]) -> bool:
     dev = device()
     if dev is None:

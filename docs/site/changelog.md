@@ -5,6 +5,12 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Changed
+
+- The RX 6850M XT XG Mobile (GC32) is now recognised from its USB name, so it gets the right activation value on the very first switch, with no config setting.
+
 ## 0.2.9 (2026-12-09)
 
 ### Fixed

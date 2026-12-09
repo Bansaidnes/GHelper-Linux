@@ -90,10 +90,10 @@ def xg_special_gpu() -> bool:
 
 def xg_enable_value(cfg: dict) -> int:
     """ToggleXGM: 0x101 for the 6850M dock where the kernel can send it (asus-armoury lists 4 values), else 1."""
-    if cfg.get("xgm_special") and XG_MOBILE.path() == f"{ARMOURY}/{XG_MOBILE.key}/current_value" \
-            and XG_ON_SPECIAL in XG_MOBILE.options():
-        return XG_ON_SPECIAL
-    return XG_ON
+    if XG_MOBILE.path() != f"{ARMOURY}/{XG_MOBILE.key}/current_value" or XG_ON_SPECIAL not in XG_MOBILE.options():
+        return XG_ON
+    from . import xgm
+    return XG_ON_SPECIAL if cfg.get("xgm_special") or xgm.special_model() else XG_ON
 
 
 def pending_reboot() -> bool:

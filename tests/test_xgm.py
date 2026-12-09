@@ -134,3 +134,15 @@ def test_special_value_counts_as_on_and_reboot_flag(tmp_path, monkeypatch):
     assert not screenpad.xg_active() and not screenpad.pending_reboot()
     (a / "pending_reboot").write_text("1\n")
     assert screenpad.pending_reboot()
+
+
+def test_6850m_dock_known_from_its_usb_name(tmp_path, monkeypatch):
+    dock(tmp_path, monkeypatch)                     # named "ASUS XG Mobile": model unknown
+    a = tmp_path / "sys/class/firmware-attributes/asus-armoury/attributes/egpu_enable"
+    a.mkdir(parents=True)
+    (a / "current_value").write_text("0\n")
+    (a / "possible_values").write_text("0;1;2;3\n")
+    assert not xgm.special_model() and screenpad.xg_enable_value({}) == 1
+    (tmp_path / "sys/class/hidraw/hidraw4/device/uevent").write_text(
+        "HID_ID=0003:00000B05:00001A9A\nHID_NAME=ASUSTek Computer Inc. ASUS XG Mobile(GC32)\n")
+    assert xgm.special_model() and screenpad.xg_enable_value({}) == 2
