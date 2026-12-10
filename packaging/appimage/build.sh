@@ -74,6 +74,7 @@ echo "== app"
 cp -r "$SRC/ghelper_linux" "$SRC/helper" "$SRC/install.sh" "$SRC/LICENSE" "$APP/"
 mkdir -p "$APP/packaging" "$APP/idle-helper"
 cp "$SRC"/packaging/*.rules "$SRC"/packaging/*.service "$SRC"/packaging/*.desktop "$APP/packaging/"
+cp -r "$SRC/packaging/kde" "$APP/packaging/"           # ghelper-linux --xgm-kde
 find "$APP" -name __pycache__ -prune -exec rm -rf {} +
 cp -r "$SRC/idle-helper" "$WORK/idle"
 make -s -C "$WORK/idle" clean

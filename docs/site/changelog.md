@@ -13,6 +13,7 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - **GPU modes use cardwire**, switching Eco and Standard instantly. supergfxd (archived upstream) is no longer used.
 - Eco stops the apps holding the dGPU without asking by default (the toggle stays in Extra).
 - **Copy XG Mobile report** in Extra (and `ghelper-linux --xgm-report`): the firmware switches, PCI GPUs with their drivers, the services involved, the live switch's steps and the related kernel and asusd lines, ready to paste into an issue. Read-only.
+- `ghelper-linux --xgm-kde`: the KDE opt-in for the live XG Mobile switch, now also from the AppImage.
 - **Switch to cardwire** button in the GPU panel while supergfxd runs: installs cardwire, turns supergfxd off and starts cardwire.
 
 ### Fixed

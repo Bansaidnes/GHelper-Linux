@@ -102,4 +102,4 @@ def test_compositor_holder_points_to_the_kde_setup(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch)
     fake_run(monkeypatch, 4, "Aborted, the NVIDIA card is still in use by: kwin_wayland (1600)\n")
     ok, msg = xgm_live.switch(True)
-    assert not ok and "install.sh --xgm-kde" in msg
+    assert not ok and "ghelper-linux --xgm-kde" in msg

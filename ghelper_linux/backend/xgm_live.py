@@ -7,7 +7,7 @@ ported from Asus GPU Tray and tested on that laptop: stop the services holding t
 else holds it, unbind, secondary bus reset, remove, link down/up around egpu_enable, rescan. It runs as the
 ghelper-linux-xgm@<mode>.service unit, so it finishes even if the app goes away.
 
-KWin must not hold the NVIDIA card either: `install.sh --xgm-kde` keeps it on the integrated GPU in KDE Plasma
+KWin must not hold the NVIDIA card either: `ghelper-linux --xgm-kde` keeps it on the integrated GPU in KDE Plasma
 (packaging/kde, opt-in). Otherwise the helper reports the compositor as the holder and changes nothing.
 """
 from __future__ import annotations
@@ -64,6 +64,6 @@ def switch(on: bool, value: int = 1) -> tuple[bool, str]:
     msg = (p.stdout.strip() or p.stderr.strip()).splitlines()
     text = msg[-1] if msg else f"XG Mobile switch failed (exit {p.returncode})"
     if p.returncode == 4 and any(c in text for c in COMPOSITORS):
-        text += ("\n\nThe desktop itself uses the NVIDIA GPU. On KDE Plasma, `bash install.sh --xgm-kde` keeps it on "
+        text += ("\n\nThe desktop itself uses the NVIDIA GPU. On KDE Plasma, `ghelper-linux --xgm-kde` keeps it on "
                  "the integrated GPU (log in again after it).")
     return p.returncode == 0, text

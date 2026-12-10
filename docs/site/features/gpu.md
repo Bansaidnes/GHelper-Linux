@@ -89,7 +89,7 @@ Writing `egpu_enable` while the NVIDIA driver is bound to the card, the way G-He
 
 The sequence is ported from [Asus GPU Tray](https://github.com/jkocon/Asus_GPU_Tray), where it is tested on the GV601RE with an XG Mobile GC31 (RTX 3070), in both directions. It needs `setpci` (pciutils). If Asus GPU Tray is installed too, the two never switch at the same time: both take its lock.
 
-The desktop must not use the NVIDIA card either. On KDE Plasma, `bash install.sh --xgm-kde` keeps KWin on the integrated GPU (log in again after it). Don't use it on a laptop whose external ports are wired to the dGPU: displays on those ports stay dark. Without the helper the app falls back to G-Helper's plain firmware write.
+The desktop must not use the NVIDIA card either. On KDE Plasma, `ghelper-linux --xgm-kde` (or `bash install.sh --xgm-kde` from a git checkout) keeps KWin on the integrated GPU (log in again after it). Don't use it on a laptop whose external ports are wired to the dGPU: displays on those ports stay dark. Without the helper the app falls back to G-Helper's plain firmware write.
 
 While the XG Mobile is on, a udev rule keeps its GPU out of D3cold. Waking it from D3cold lost the GPU on the GV601RE ("Unable to change power state from D3cold to D0") until a reboot.
 

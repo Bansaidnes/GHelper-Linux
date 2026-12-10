@@ -59,6 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--uninstall", action="store_true", help="AppImage: remove what it installed (asks for sudo)")
     p.add_argument("--install", action="store_true",
                    help="AppImage: set up the menu entry, autostart and shortcuts, then the root files (asks for sudo)")
+    p.add_argument("--xgm-kde", action="store_true", dest="xgm_kde",
+                   help="KDE Plasma: keep KWin on the integrated GPU so the XG Mobile can switch live (opt-in)")
     p.add_argument("--xgm-report", action="store_true", dest="xgm_report",
                    help="print an XG Mobile diagnostics report to paste into a GitHub issue (read-only)")
     p.add_argument("--version", action="version", version=f"G-Helper Linux {__version__}")
@@ -99,6 +101,11 @@ def appimage_install(arg: str) -> int:
 
 def main(argv=None) -> int:
     a = build_parser().parse_args(argv)
+    if a.xgm_kde:
+        # user files only (~/.config): install.sh runs straight from the AppImage's mount or the git checkout
+        import subprocess
+        from .services import appimage
+        return subprocess.run(["/bin/bash", str(appimage.ROOT / "install.sh"), "--xgm-kde"]).returncode
     if a.xgm_report:
         from .backend import xgm_report
         sys.stdout.write(xgm_report.build())

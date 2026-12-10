@@ -40,6 +40,9 @@ SYSTEM_FILES = {
     "packaging/70-ghelper-linux-hotkeys.rules": "/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules",
     "packaging/70-ghelper-linux-hid.rules": "/etc/udev/rules.d/70-ghelper-linux-hid.rules",
     "packaging/ghelper-linux-gpu.service": "/etc/systemd/system/ghelper-linux-gpu.service",
+    "packaging/ghelper-linux-xgm@.service": "/etc/systemd/system/ghelper-linux-xgm@.service",
+    "packaging/70-ghelper-linux-igpu.rules": "/etc/udev/rules.d/70-ghelper-linux-igpu.rules",
+    "packaging/72-ghelper-linux-egpu.rules": "/etc/udev/rules.d/72-ghelper-linux-egpu.rules",
 }
 
 
