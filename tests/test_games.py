@@ -153,3 +153,14 @@ def test_restart_mid_game_still_returns_to_the_old_mode():
     assert ctl.sets == ["turbo"]
     g.step([], on_ac=True)
     assert ctl.sets == ["turbo", "balanced"] and "game_mode_prev" not in ctl.cfg
+
+
+def test_game_mode_waits_while_fans_are_calibrated():
+    from types import SimpleNamespace as NS
+
+    from ghelper_linux.services import games
+    g = games.GameMode.__new__(games.GameMode)
+    g.ctl = NS(cfg={"game_mode": 1}, calibrating=True)
+    g.active, g.last = False, 0.0
+    g.scanner = NS(scan=lambda extra: (_ for _ in ()).throw(AssertionError("scanned while calibrating")))
+    g.on_tick(NS(on_battery=False))

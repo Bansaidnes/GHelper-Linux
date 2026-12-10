@@ -30,3 +30,19 @@ def _no_real_gpu_commands(monkeypatch):
             raise RuntimeError(f"test tried to run {cmd!r} for real")
         return real(cmd, *a, **kw)
     monkeypatch.setattr(subprocess, "run", guard)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """The sysfs fixtures are shared: a test that writes to one (instead of a fixture_copy) changes what later
+    tests and runs see. Fail the run when any of them changed."""
+    import os
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        out = subprocess.run(["git", "status", "--porcelain", "tests/fixtures"], cwd=root, capture_output=True,
+                             text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if out:
+        print("\nA test changed the shared fixtures (use fixture_copy):\n" + out[:2000])
+        session.exitstatus = 1

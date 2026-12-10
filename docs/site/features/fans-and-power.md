@@ -35,7 +35,7 @@ Each chart shows one fan. Temperature is on the horizontal axis (20 to 110 °C) 
 
 Each mode keeps its own XG Mobile curve. With **Apply Fan Curve** off for a mode, the dock gets its own curve back, and **Factory Defaults** does the same. Untested on hardware.
 
-The section title reads **BIOS Fan Curves** while the mode uses the firmware curves, and **Fan Curves** when **Apply Fan Curve** is on for the mode.
+The section title reads **BIOS Fan Curves** while the mode uses the firmware curves, and **Fan Curves** when **Apply Fan Curve** is on for the mode. Some models (the GU605 and others, as in G-Helper) take power limits only together with a custom fan curve: there, **Apply Power Limits** applies the curve too, and the title reads **Fan Curves (with power limits)**.
 
 ### Editing a curve
 
@@ -55,7 +55,7 @@ The RPM labels use the minimum and maximum fan speed known for your model. Use [
 
 ### Apply Fan Curve
 
-The **Apply Fan Curve** checkbox at the bottom right turns the custom curves on for the current mode. When it is off, the firmware's own curves run and the charts are drawn in gray. Changing the checkbox re-applies the mode.
+The **Apply Fan Curve** checkbox at the bottom right turns the custom curves on for the current mode. When it is off, the firmware's own curves run and the charts are drawn in gray (unless the power limits apply the curve, above). Changing the checkbox re-applies the mode.
 
 Curves are written to every fan the backend has. If the firmware refuses them, the window shows "Model doesn't support custom fan curves".
 
@@ -72,13 +72,13 @@ On models without the `asus_custom_fan_curve` interface, the charts are read-onl
 
 ### Calibrate
 
-**Calibrate** measures the real maximum RPM of each fan so the RPM labels are right.
+**Calibrate** measures how fast this laptop's fans really spin at 100 %, so the RPM labels match it. It doesn't change your curves, and it works whether or not **Apply Fan Curve** is on.
 
-1. The app switches to Turbo and sets every fan to 100 %.
-2. The window shows the highest speed seen so far for each fan.
-3. When the maximum has not risen for 15 seconds, the values are stored and your previous mode is restored.
+1. The app switches to Turbo and sets every fan to 100 % (loud). While it measures, the mode list, the curves, Factory Defaults and Apply Fan Curve are locked, and other mode changes (game mode, plugging in the charger, mode hotkeys) wait: one of them would slow the fans down and spoil the result.
+2. The window shows how long it has been measuring and the highest speed seen so far.
+3. After at least 20 seconds, once the speeds have stopped rising for 15 seconds (90 seconds at most), the values are stored and your mode, with its fan curve, comes back.
 
-The result is stored in the config (`fan_max_0`, `fan_max_1`, `fan_max_2`) and used on the next start. The fans run at full speed for the duration. Calibration is untested on hardware.
+The result is stored in the config (`fan_max_0`, `fan_max_1`, `fan_max_2`). A result well below the maximum known for the model means the fans never got to full speed: it is not used, and the known maximum stays. On a GU605CW, calibration measured 6300 RPM for both fans.
 
 ## Power limits
 

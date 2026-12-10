@@ -114,6 +114,8 @@ class GameMode(Service):
     def on_tick(self, snap):
         if not self.ctl.cfg.get("game_mode") and not self.active:   # active: a game switch still to undo
             return
+        if getattr(self.ctl, "calibrating", False):     # fans at full speed for a measurement: no mode changes
+            return
         now = time.monotonic()
         if now - self.last < CHECK_S:
             return

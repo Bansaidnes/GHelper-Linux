@@ -220,6 +220,12 @@ class Controller:
         self.apply_mode(mode, set_profile=False)
 
     def apply_mode(self, mode: str, old: str | None = None, set_profile: bool = True):
+        if self.calibrating:
+            log.info("mode %s skipped: fan calibration running", mode)
+            return
+        return self._apply_mode(mode, old, set_profile)
+
+    def _apply_mode(self, mode: str, old: str | None = None, set_profile: bool = True):
         """ModeControl.SetPerformanceMode: firmware mode, GPU clocks, then after 100 ms the fan curves
         (a platform_profile write makes asus-wmi drop the custom curve: throttle_thermal_policy_write
         clears every fan's 'enabled'), then after 1 s the power limits and Ryzen settings. Each new
@@ -561,14 +567,19 @@ class Controller:
             log.warning("ryzenadj reset: %s", e)
 
     # ------------------------------------------------------------ fan calibration (FanSensorControl)
+    calibrating = False         # mode changes wait while the fans run at full speed for a calibration
+
     def start_calibration(self) -> bool:
-        """Turbo with every fan at 100 % so the real maximum speed can be measured."""
+        """Turbo with every fan at 100 % so the real maximum speed can be measured. Until finish_calibration, other
+        mode changes (game mode, charger, hotkeys) are skipped: one of them would replace the full-speed curve and
+        the fans would slow down mid-measurement (how a 5300/3500 RPM result came about)."""
         try:
             self.set_base("turbo")
             full = [20, 30, 40, 50, 60, 70, 80, 90]
             for fan in self.backend_curves("turbo"):
                 self.fans.set("turbo", asusd.FanCurve(fan.upper(), full, [255] * 8, True))
             self.fans.set_enabled("turbo", True)
+            self.calibrating = True
             return True
         except Exception as e:  # noqa: BLE001
             log.warning("calibration: %s", e)
@@ -578,6 +589,7 @@ class Controller:
         """Store measured maxima (100 RPM units like upstream), then restore the current mode. A result far below
         the maximum known for this model means the fans never reached full speed (the firmware held them back, or the
         curve didn't apply): it is dropped, with any earlier stored value, so the scale isn't squeezed (issue #3)."""
+        self.calibrating = False
         for i, fan in enumerate(("cpu", "gpu", "mid")):
             v = round(measured_rpm.get(fan, 0) / 100)
             if not 30 < v < sensors.FAN_INADEQUATE_MAX:

@@ -9,6 +9,9 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ### Fixed
 
+- Fan calibration: a mode change while the fans ran at full speed (game mode, the charger, a mode hotkey) replaced the full-speed curve, so the fans slowed down and a far too low maximum was measured. Mode changes now wait until the calibration ends, and the fan window locks its mode list, curves and checkboxes meanwhile. The window says what it is measuring and shows the result in RPM.
+- Clicking **Calibrate** moved the keyboard focus to **Apply Fan Curve**, which KDE draws with a focus ring.
+- The fan window said **BIOS Fan Curves** on models that apply the curve together with the power limits (GU605 and others) while the curve was in fact applied. It now says **Fan Curves (with power limits)**.
 - Game mode: when the app restarted while a game was running, the start-up mode restore (new in 0.5.0) put the laptop back in the saved mode until the game ended. The game's mode now stays until the game exits.
 
 ## 0.5.0 (2026-12-10)

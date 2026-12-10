@@ -674,3 +674,47 @@ def test_optimized_switches_on_a_worker_not_the_gui_thread():
             a.quit()
     """
     assert sim("gu605cw", code).split()[-1] == "1"
+
+
+def test_fan_calibration_flow():
+    """Calibrate: controls locked and other mode changes skipped while the fans run at full speed, a plain
+    progress line, then the result and everything unlocked again. Focus never jumps to the Apply checkbox."""
+    code = """
+        from ghelper_linux.ui.fans import FansWindow
+        from ghelper_linux.backend import sensors
+        w = FansWindow(ctl); w.show()
+        speeds = iter([3000, 4700, 6300] + [6300] * 200)
+        sensors.fans = lambda: (lambda v: {"cpu_fan": v, "gpu_fan": v - 100, "mid_fan": 0})(next(speeds))
+        applied = []
+        ctl._apply_mode = lambda *a, **k: applied.append(a[0])
+        w.start_calibration()
+        print(ctl.calibrating, w.check_curve.isEnabled(), w.combo_mode.isEnabled(), w.check_curve.hasFocus())
+        ctl.apply_mode("silent"); print(applied)
+        print(w.lab_fans.text())
+        while w.calib is not None:
+            w._calib_tick()
+        print(ctl.calibrating, w.check_curve.isEnabled(), w.combo_mode.isEnabled())
+        print(w.lab_result.text())
+    """
+    out = sim(fixture_copy("gu605cw"), code).splitlines()           # calibration writes Turbo and fan curves
+    assert out[0] == "True False False False"
+    assert out[1] == "[]"                                        # skipped while calibrating
+    assert out[2] == "Calibrating: all fans at full speed"
+    assert out[3] == "False True True"
+    assert out[4].startswith("Calibrated: top speed CPU 6300, GPU 6200 RPM")
+
+
+def test_fan_curve_header_says_what_runs():
+    code = """
+        from ghelper_linux import config
+        from ghelper_linux.ui.fans import FansWindow
+        w = FansWindow(ctl)
+        mc = config.mode_cfg(ctl.cfg, w.mode)
+        for apply, power in ((False, False), (True, False), (False, True)):
+            mc["auto_apply"], mc["auto_apply_power"] = apply, power
+            w.update_curve_colors()
+            print(w.lab_fans.text(), "|", next(iter(w.charts.values())).active)
+    """
+    out = sim("gu605cw", code).splitlines()
+    assert out == ["BIOS Fan Curves | False", "Fan Curves | True",
+                   "Fan Curves (with power limits) | True"]          # GU605: fans needed for limits

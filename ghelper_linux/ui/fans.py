@@ -594,12 +594,16 @@ class FansWindow(QWidget):
         bl = QHBoxLayout(bottom)
         bl.setContentsMargins(px(15), px(36), px(15), px(116 - 90))
         bl.setSpacing(px(8))
-        b_def = RButton("Factory Defaults", secondary=True, radius=2, height=px(54))
+        self.b_def = b_def = RButton("Factory Defaults", secondary=True, radius=2, height=px(54))
         b_def.setFixedWidth(px(252))
         b_def.clicked.connect(self.factory_defaults)
         self.btn_calib = RButton("Calibrate", secondary=True, radius=2, height=px(54))
         self.btn_calib.setFixedWidth(px(141))
-        self.btn_calib.setToolTip("Run every fan at full speed in Turbo to measure its maximum RPM")
+        self.btn_calib.setToolTip(
+            "Measures how fast this laptop's fans really spin at 100%, so the RPM scale on the left matches it.\n"
+            "The fans run at full speed in Turbo for 20-90 seconds (loud), then your mode and fan curve come back.\n"
+            "Works whether or not the fan curve is applied. Your curves aren't changed.")
+        self.btn_calib.setFocusPolicy(Qt.NoFocus)
         self.btn_calib.clicked.connect(self.start_calibration)
         self.btn_calib.setVisible(self.has_curves)      # needs DevsCPUFanCurve upstream
         self.check_curve = apply_check("Apply Fan Curve")
@@ -780,7 +784,17 @@ class FansWindow(QWidget):
         for c in self.charts.values():
             c.active = on
             c.update()
-        self.lab_fans.setText("Fan Curves" if mc.get("auto_apply") else "BIOS Fan Curves")
+        if mc.get("auto_apply"):
+            text = "Fan Curves"
+        elif on:                    # GU605 and others: the firmware takes power limits only with a custom curve
+            text = "Fan Curves (with power limits)"
+        else:
+            text = "BIOS Fan Curves"
+        self.lab_fans.setText(text)
+        tip = ("This model applies the fan curve together with the power limits (the firmware needs both). "
+               "Untick 'Apply Power Limits' to go back to the BIOS curve.") if on and not mc.get("auto_apply") else \
+            "" if on else "Gray: not applied, the BIOS curve runs. Tick 'Apply Fan Curve' to use this one."
+        self.lab_fans.setToolTip(tip)
 
     def toggle_clamp(self, v):
         for c in self.charts.values():
@@ -864,16 +878,31 @@ class FansWindow(QWidget):
         self.init_all()
 
     # ------------------------------------------------------------------ calibration (FanSensorControl)
+    CALIB_MIN_S, CALIB_STEADY_S, CALIB_MAX_S = 20, 15, 90
+
+    def _calib_controls(self, enabled: bool):
+        """Nothing that would change the fans while they run at full speed for the measurement."""
+        for w in (self.btn_calib, self.b_def, self.check_curve, self.combo_mode, *self.charts.values()):
+            w.setEnabled(enabled)
+
     def start_calibration(self):
-        self.btn_calib.setEnabled(False)
+        self.setFocus()                 # not to the next control: KDE draws a focus ring around it (the "halo")
+        self._calib_controls(False)
         if not self.ctl.start_calibration():
-            self.btn_calib.setEnabled(True)
+            self._calib_controls(True)
             self.result("Calibration failed: custom fan curves could not be set")
             return
+        self.lab_fans.setText("Calibrating: all fans at full speed")
         self.calib = {"max": {"cpu": 0, "gpu": 0, "mid": 0}, "same": 0, "secs": 0}
         self._calib_timer = QTimer(self)
         self._calib_timer.timeout.connect(self._calib_tick)
         self._calib_timer.start(1000)
+        self._calib_tick()
+
+    @staticmethod
+    def _rpm_text(cpu, gpu, mid) -> str:
+        text = f"CPU {cpu}, GPU {gpu}"
+        return text + (f", Mid {mid}" if mid and mid > 1000 else "") + " RPM"
 
     def _calib_tick(self):
         f = sensors.fans()
@@ -886,29 +915,25 @@ class FansWindow(QWidget):
         self.calib["same"] = self.calib["same"] + 1 if same else 0
         self.calib["secs"] += 1
         mx = self.calib["max"]
-        text = f"Measuring Max Speed - CPU: {mx['cpu']}, GPU: {mx['gpu']}"
-        if mx["mid"] > 1000:
-            text += f", Mid: {mx['mid']}"
-        self.result(text + f" ({self.calib['same']}s)", gray=True)
-        if self.calib["same"] >= 15 and self.calib["secs"] >= 20:     # fans take a while to spin up fully
-            self._calib_timer.stop()
-            self.ctl.finish_calibration(mx)
-            cfg = self.ctl.cfg
-            if not cfg.get("fan_max_0") and not cfg.get("fan_max_1"):
-                self.calib = None
-                self.result("The fans didn't reach full speed: the built-in maximum is used", gray=True)
-                self.btn_calib.setEnabled(True)
-                return
-            text = f"Measured - CPU: {cfg.get('fan_max_0', 0) * 100}"
-            if cfg.get("fan_max_1"):
-                text += f", GPU: {cfg['fan_max_1'] * 100}"
-            if cfg.get("fan_max_2"):
-                text += f", Mid: {cfg['fan_max_2'] * 100}"
-            self.calib = None
-            self.result(text, gray=True)
-            self.btn_calib.setEnabled(True)
-            for c in self.charts.values():
-                c.update()
+        self.result(f"Measuring top fan speed ({self.calib['secs']} s): highest so far "
+                    f"{self._rpm_text(mx['cpu'], mx['gpu'], mx['mid'])}", gray=True)
+        steady = self.calib["same"] >= self.CALIB_STEADY_S and self.calib["secs"] >= self.CALIB_MIN_S
+        if not steady and self.calib["secs"] < self.CALIB_MAX_S:      # fans take a while to spin up fully
+            return
+        self._calib_timer.stop()
+        self.ctl.finish_calibration(mx)
+        cfg = self.ctl.cfg
+        self.calib = None
+        self._calib_controls(True)
+        self.update_curve_colors()
+        if not cfg.get("fan_max_0") and not cfg.get("fan_max_1"):
+            self.result("The fans didn't reach full speed, so the built-in maximum stays", gray=True)
+        else:
+            self.result("Calibrated: top speed " + self._rpm_text(cfg.get("fan_max_0", 0) * 100,
+                        cfg.get("fan_max_1", 0) * 100, cfg.get("fan_max_2", 0) * 100) +
+                        ". The RPM scale uses it now.", gray=True)
+        for c in self.charts.values():
+            c.update()
 
     # ================================================================== power
     def init_power(self):
