@@ -859,7 +859,13 @@ class DgpuSwitch(XgmSwitch):
         attr = next((a for a in DGPU_ATTRS if os.path.isfile(rp(a))), None)
         if attr is None:
             raise XgmAbort(1, "No dgpu_disable attribute (asus-armoury or asus-nb-wmi)")
-        if _read(attr) == ("1" if state == "off" else "0"):
+        # The flag alone isn't enough: GU605/H7606 boot with dgpu_disable=0 but no dGPU on the bus (upstream's
+        # Standard half-state), some G6xx/G8xx/FA506 with dgpu_disable=1 and the dGPU still there (Eco boot fix).
+        # Then the firmware call is done again.
+        present = bool(dgpu_functions())
+        if state == "on" and not present and _read(f"{XGM_ATTR}/egpu_enable/current_value") not in (None, "0"):
+            return 0, "The XG Mobile is on: the built-in dGPU stays off the bus"
+        if _read(attr) == ("1" if state == "off" else "0") and present == (state == "on"):
             return 0, f"dGPU already {state}"
         if state == "on":
             self.step("dgpu_disable -> 0")

@@ -143,13 +143,56 @@ def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = 
                 _stop(res, include_vms=confirmed)
         except gfx.GfxError:
             pass
-    if before == "eco" and p.target == "standard" and res.action == "nothing" and ctl.model.is_mode_reapply():
+    if before == "eco" and p.target == "standard" and res.action == "nothing" and ctl.model.is_mode_reapply:
         time.sleep(REAPPLY_DELAY_S)
         try:
             ctl.apply_mode_settings(ctl.mode())
         except Exception as e:  # noqa: BLE001
             log.warning("re-apply after the dGPU woke: %s", e)
     return res
+
+
+def boot_probe(ctl, on_battery: bool) -> str:
+    """Upstream's GPU fixes at start (worker thread; the root helper needs no password for these). Returns what
+    was done, '' when nothing was needed.
+    - Standard half-state (GU605/H7606): dgpu_disable=0 but the dGPU isn't on the bus -> power it on again.
+    - Eco boot fix (G6xx/G8xx L, FA506, FX608): dgpu_disable=1 but the dGPU is still there -> off again.
+    - Force-set GPU mode ("503" models): the last mode chosen in the app, set again."""
+    m = ctl.model
+    eco = gfx._attr("dgpu_disable")
+    ok, _why = sysfs.helper_available()
+    if eco and ok and not sysfs.ROOT:
+        flag = sysfs.read_int(eco)
+        xg = gfx._attr("egpu_enable")
+        xg_on = bool(xg) and sysfs.read_int(xg) not in (None, 0)
+        present = pci.dgpu() is not None
+        if m.is_standard_force_fix and flag == 0 and not present and not xg_on:
+            gfx._dgpu_helper("on")
+            return "dGPU was missing in Standard: powered on again"
+        if m.is_eco_boot_fix and flag == 1 and present:
+            gfx._dgpu_helper("off")
+            return "dGPU was still on in Eco: turned off again"
+    if m.is_force_set_gpu_mode and not ctl.cfg.get("gpu_auto"):
+        saved = ctl.cfg.get("gpu_mode")
+        try:
+            if saved in ("eco", "standard") and gfx.mode() != saved:
+                return describe(run(ctl, saved, on_battery, auto=True))
+        except gfx.GfxError as e:
+            return str(e)
+    return ""
+
+
+def startup(ctl, on_battery: bool) -> Result:
+    """At start: the boot fixes, then Optimized (one worker job, so they can't race)."""
+    try:
+        done = boot_probe(ctl, on_battery)
+        if done:
+            log.info("gpu at start: %s", done)
+    except Exception as e:  # noqa: BLE001
+        log.warning("gpu at start: %s", e)
+    if ctl.cfg.get("gpu_auto"):
+        return run(ctl, "optimized", on_battery, auto=True)
+    return Result(skipped="")
 
 
 def describe(res: Result) -> str:

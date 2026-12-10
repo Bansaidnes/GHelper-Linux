@@ -37,6 +37,8 @@ def gpu_modes(ctl) -> list[str]:
     eco, mux = "eco" in sup, "ultimate" in sup
     if not eco and not mux:
         return []
+    if ctl.model.is_always_ultimate:            # FA507NUR/FA506NCR/FA507NVR: the dGPU always drives the screen
+        return ["ultimate"] if mux else []
     return [m for m, have in (("eco", eco), ("standard", True), ("ultimate", mux), ("optimized", eco)) if have]
 
 

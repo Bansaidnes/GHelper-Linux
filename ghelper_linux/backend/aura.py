@@ -210,8 +210,9 @@ class SysfsBackend(_Backend):
     """asus-wmi keyboard LED: brightness always, kbd_rgb_mode/state on TUF-style RGB keyboards."""
     name = "sysfs"
 
-    def __init__(self):
+    def __init__(self, model=None):
         self.path = KBD_LED
+        self.model = model
 
     @staticmethod
     def present() -> bool:
@@ -265,8 +266,18 @@ class SysfsBackend(_Backend):
         return [Z_KEYBOARD] if sysfs.exists(KBD_LED + "/kbd_rgb_state") else []
 
     def apply_power(self, f, fam):
-        if sysfs.exists(KBD_LED + "/kbd_rgb_state"):
-            self._w("kbd_rgb_state", P.tuf_rgb_state(f.awake_keyb, f.boot_keyb, f.sleep_keyb, f.shutdown_keyb))
+        if not sysfs.exists(KBD_LED + "/kbd_rgb_state"):
+            return
+        # FA401K (upstream TUFKeyboardPower, v0.295): the backlight stays off when the "save" bit is set; any
+        # model whose firmware refuses the write with it gets it again without
+        save = not (self.model is not None and self.model.is_no_backlight_save)
+        args = (f.awake_keyb, f.boot_keyb, f.sleep_keyb, f.shutdown_keyb)
+        try:
+            self._w("kbd_rgb_state", P.tuf_rgb_state(*args, save=save))
+        except AsusdError:
+            if not save:
+                raise
+            self._w("kbd_rgb_state", P.tuf_rgb_state(*args, save=False))
 
 
 class HidBackend(_Backend):
@@ -277,10 +288,11 @@ class HidBackend(_Backend):
         self.model, self.cfg = model, cfg
         self.devices = devices
         self.path = devices[0].node
-        self.sysfs = SysfsBackend() if SysfsBackend.present() else None
+        self.sysfs = SysfsBackend(model) if SysfsBackend.present() else None
         self.lamps: LA.LampArray | None = None
         self._lamps_probed = False
         self._init_direct = True
+        self._power = None              # last apply_power(f, fam): LampArray control resets the power flags
 
     @staticmethod
     def find(pids=None) -> list[hid.Device]:
@@ -395,6 +407,8 @@ class HidBackend(_Backend):
         try:
             if not la.controlled:
                 la.take_control(self.aura_device())
+                if self._power is not None:     # upstream ba4f14cc: taking control drops boot/sleep flags
+                    self.apply_power(*self._power)
             la.set_lamps(colors if keys else LA.zone_colors(la.lamps, colors))
         except hid.HidError as e:
             raise AsusdError(str(e)) from e
@@ -448,6 +462,7 @@ class HidBackend(_Backend):
         return [Z_KEYBOARD]
 
     def apply_power(self, f, fam):
+        self._power = (f, fam)
         if self.model.is_ally:
             self.write_input(P.ally_power_message(f))
             return
@@ -478,13 +493,13 @@ class Lighting:
         if model.no_aura and not SysfsBackend.present():
             return None
         if (model.is_tuf or model.is_vivo_zen_pro) and SysfsBackend.present():
-            return SysfsBackend()
+            return SysfsBackend(model)
         if not asusd.available()[0]:
             devs = HidBackend.find()
             if devs:
                 return HidBackend(model, self.ctl.cfg, devs)
         if SysfsBackend.present():
-            return SysfsBackend()
+            return SysfsBackend(model)
         return None
 
     @property

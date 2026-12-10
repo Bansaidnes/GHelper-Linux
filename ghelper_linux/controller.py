@@ -640,6 +640,7 @@ class Controller:
             target = self.optimized_target(on_battery)
         else:
             self.cfg["gpu_auto"] = False
+            self.cfg["gpu_mode"] = name         # set again at start on models that need it (is_force_set_gpu_mode)
             self.save()
             target = name
         if gfx.mode() == target:

@@ -16,6 +16,15 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - Without asusd, on Linux 7.3 and newer: when the kernel refuses a power limit (it does on about 30 models unless a custom fan curve is on), the fan curves already in the firmware are switched on and the limit written again.
 - Linux 7.4: Eco waits a few seconds when the firmware is still busy turning the dGPU off, instead of failing.
 - After a one-time full charge, the charge limit is checked again for 10 minutes, since asusd can restore a different limit of its own.
+- Per-model fixes from Windows G-Helper that were listed but never used, now applied:
+  - G16 (GU605) and ProArt H7606: if the dGPU is missing at start although Standard is set, it is powered on again.
+  - Some 2025 Strix/Scar and FA506/FX608 models: if the dGPU is still on at start although Eco is set, it is turned off again.
+  - Models that need it ("503" models) get the GPU mode chosen in the app set again at start.
+  - GU605MI/MV/CR go to Balanced right before sleep and get your mode back after waking; FX507Z resets before shutdown; FX506HC/FA808U leave Eco before shutdown so they boot properly. These use a short systemd-logind delay lock, only on those models.
+  - FA507NUR/FA506NCR/FA507NVR show only Ultimate.
+  - FA401K: the keyboard backlight works (the firmware's "save" bit is left out, and any model refusing it gets it again without).
+  - Keyboards with per-key LampArray lighting keep their boot/sleep lighting settings after G-Helper takes over the lights.
+- After waking from sleep, settings are applied once, 3 seconds after wake (like Windows G-Helper), instead of right away and sometimes twice.
 - Choosing Optimized turns cardwire's own battery auto-switch off, so the two don't fight. Leaving Eco returns to cardwire's Smart mode if that was on before.
 
 ### Fixed

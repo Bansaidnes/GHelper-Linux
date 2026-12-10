@@ -53,6 +53,7 @@ class App:
         from . import config
         self.first_start = not config.PATH.exists()          # before anything saves: never run on this account
         self._gpu_job = None                                 # the GPU switch running on a worker, if any
+        self._resumed_at = -1e9
         self.ctl = Controller()
         self.autostart = Autostart()
         from .ui.settings import SettingsWindow
@@ -118,7 +119,12 @@ class App:
             self.ctl.apply_mode_settings(self.ctl.mode())
         except asusd.AsusdError as e:
             log.warning("startup apply: %s", e)
-        self.optimized_check()
+        from .logind import model_hooks                 # before sleep/shutdown resets (a few models only)
+        self.hooks = model_hooks(self.ctl)
+        if self.hooks.start():
+            log.info("sleep/shutdown hooks on")
+        on_bat = Sensors().read().on_battery           # boot fixes for the GPU, then Optimized
+        self.switch_gpu(lambda: gpu_switch.startup(self.ctl, on_bat), quiet=True)
 
     # ------------------------------------------------------------ windows
     @property
@@ -136,11 +142,28 @@ class App:
         if self.main.isVisible():
             self.main.refresh()
 
+    RESUME_DELAY_MS = 3000          # upstream waits for the EC after wake
+    RESUME_DEBOUNCE_S = 10.0        # ... and ignores a second wake event within 10 s
+
     def on_resume(self):
-        """Firmware can drop custom fan curves / limits across sleep (G-Helper re-applies on wake)."""
+        import time
+        now = time.monotonic()
+        if now - self._resumed_at < self.RESUME_DEBOUNCE_S:
+            return
+        self._resumed_at = now
+        QTimer.singleShot(self.RESUME_DELAY_MS, self._after_resume)
+
+    def _after_resume(self):
+        """Firmware can drop custom fan curves / limits across sleep (G-Helper re-applies on wake). After the
+        sleep reset (Balanced before sleep) the user's mode is set again as a whole."""
         self.run_quiet(self.charge.auto)
         try:
-            self.ctl.apply_mode_settings(self.ctl.mode())
+            hooks = getattr(self, "hooks", None)
+            if hooks is not None and hooks.reset_done:
+                hooks.reset_done = False
+                self.ctl.apply_mode(self.ctl.cfg.get("performance_mode") or "balanced", set_profile=True)
+            else:
+                self.ctl.apply_mode_settings(self.ctl.mode())
         except Exception as e:  # noqa: BLE001
             log.warning("resume apply: %s", e)
         self.optimized_check()
@@ -193,6 +216,8 @@ class App:
         services.stop_all()
         self.overlay.stop()
         self.ctl.idle.stop()
+        if getattr(self, "hooks", None) is not None:
+            self.hooks.stop()
         kwin.unload()
         self.tray.hide()
         self.qapp.quit()

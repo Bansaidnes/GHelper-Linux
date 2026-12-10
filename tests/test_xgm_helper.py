@@ -443,3 +443,53 @@ def test_eco_waits_while_the_kernel_answers_ebusy(helper, x16, monkeypatch):
     monkeypatch.setattr(helper, "_write_sys", busy_twice)
     sw = helper.DgpuSwitch()
     assert sw.run("off") == 0 and read_attr(root, "dgpu_disable") == "1" and tries["n"] == 2
+
+
+def test_standard_half_state_powers_the_missing_dgpu_on_again(helper, x16, monkeypatch):
+    """GU605/H7606 (upstream CheckStandardHalfState): dgpu_disable=0 but no dGPU on the bus -> the firmware call
+    and a rescan again, instead of 'already on'."""
+    root, _m = x16
+    eco_ready(root)                                     # class files on the real device dirs, kept after unlink
+    pci = root / "sys/bus/pci/devices"
+    for f in ("0000:01:00.0", "0000:01:00.1"):
+        (pci / f).unlink()
+    port = root / "sys/devices/pci0000:00" / PORT
+    real, writes = helper._write_sys, []
+
+    def write(path, value):
+        writes.append((path, value))
+        if path == "/sys/bus/pci/rescan" and not (pci / "0000:01:00.0").exists():
+            (pci / "0000:01:00.0").symlink_to(port / "0000:01:00.0")
+            return True
+        return real(path, value)
+    monkeypatch.setattr(helper, "_write_sys", write)
+    sw = helper.DgpuSwitch()
+    assert sw.run("on") == 0 and sw.last_msg == "dGPU on"
+    assert any(p.endswith("dgpu_disable/current_value") and v == "0" for p, v in writes)
+
+
+def test_eco_boot_fix_turns_a_still_present_dgpu_off_again(helper, x16):
+    """dgpu_disable=1 but the dGPU still on the bus (upstream Eco boot fix): the Eco sequence runs again."""
+    root, _m = x16
+    eco_ready(root)
+    attr(root, "dgpu_disable", "1")
+    sw = helper.DgpuSwitch()
+    assert sw.run("off") == 0 and sw.last_msg == "dGPU off (Eco)"
+    assert "dgpu_disable -> 1" in progress(root)
+
+
+def test_already_on_and_present_is_left_alone(helper, x16):
+    root, _m = x16
+    eco_ready(root)
+    sw = helper.DgpuSwitch()
+    assert sw.run("on") == 0 and sw.last_msg == "dGPU already on"
+
+
+def test_dgpu_on_leaves_the_bus_alone_while_the_xg_mobile_is_on(helper, x16):
+    root, _m = x16
+    pci = root / "sys/bus/pci/devices"
+    for f in ("0000:01:00.0", "0000:01:00.1"):
+        (pci / f).unlink()
+    attr(root, "egpu_enable", "1")
+    sw = helper.DgpuSwitch()
+    assert sw.run("on") == 0 and "XG Mobile is on" in sw.last_msg

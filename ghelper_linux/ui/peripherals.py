@@ -560,13 +560,14 @@ class MouseWindow(QWidget):
                 if idx >= 0:
                     self.combo_polling.setCurrentIndex(idx)
             if s.angle_snap or s.angle_tune:
+                # the angle before the checkbox (upstream f4b1435f): a checkbox handler must never send a stale angle
+                if s.angle_tune:
+                    self.slider_angle.setValue(m.angle_adjust)
+                self.slider_angle.setVisible(s.angle_tune)
+                self.lab_angle.setVisible(s.angle_tune)
                 self.check_angle.blockSignals(True)
                 self.check_angle.setChecked(m.angle_snapping)
                 self.check_angle.blockSignals(False)
-                self.slider_angle.setVisible(s.angle_tune)
-                self.lab_angle.setVisible(s.angle_tune)
-                if s.angle_tune:
-                    self.slider_angle.setValue(m.angle_adjust)
             if s.auto_off:
                 i = POWER_VALUES.index(m.power_off) if m.power_off in POWER_VALUES else len(POWER_VALUES) - 1
                 self.combo_off.setCurrentIndex(i)

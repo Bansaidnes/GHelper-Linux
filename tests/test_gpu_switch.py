@@ -10,7 +10,8 @@ class Model:
     def __init__(self, reapply=True):
         self.reapply = reapply
 
-    def is_mode_reapply(self):
+    @property
+    def is_mode_reapply(self):          # a property, like model.Model's
         return self.reapply
 
 

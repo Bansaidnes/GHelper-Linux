@@ -331,6 +331,15 @@ def _sysfs_set_mode(name: str) -> str:
     return "nothing"
 
 
+def firmware_standard_for_boot():
+    """FX506HC/FA808U (upstream StandardModeFix): these don't boot properly with the dGPU off, so Eco is undone in
+    the firmware before shutdown. No rescan: the next boot finds the dGPU."""
+    eco = _attr("dgpu_disable")
+    if eco and sysfs.read_int(eco) == 1:
+        _write(eco, 0)
+        sync_asusd({"dgpu_disable": 0})
+
+
 def _dgpu_helper(state: str):
     """`ghelper-linux-helper dgpu off|on`: services stopped and the card checked for holders around dgpu_disable."""
     try:
