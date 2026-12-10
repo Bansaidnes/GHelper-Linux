@@ -108,7 +108,12 @@ class ExtraWindow(QWidget):
         if screenpad.MINI_LED.available():
             self.miniled_combo()
         self.optimal_combo()
+        self.diagnostics_row(lay)
         root.addLayout(lay)
+        self.conflicts = QVBoxLayout()          # filled off the GUI thread (systemctl, UPower)
+        self.conflicts.setContentsMargins(px(21), 0, px(11), 0)
+        root.addLayout(self.conflicts)
+        self.check_conflicts()
         self.asusctl_panel(root)
         root.addStretch(1)
 
@@ -308,6 +313,89 @@ class ExtraWindow(QWidget):
     def set_cfg(self, key, v):
         self.ctl.cfg[key] = bool(v)
         self.ctl.save()
+
+    # ------------------------------------------------------------ Linux: diagnostics, conflicting tools
+    def diagnostics_row(self, lay):
+        row = QHBoxLayout()
+        row.setContentsMargins(0, px(5), 0, px(5))
+        copy = RButton("Copy diagnostics", secondary=True, height=px(41))
+        copy.setFixedWidth(px(300))
+        copy.setToolTip("Copies what the app sees on this laptop (model, kernel, GPU, audio, services, recent log) "
+                        "for a bug report. Host and user names are left out. Nothing is sent")
+        copy.clicked.connect(self.copy_diagnostics)
+        bug = RButton("Report a bug", secondary=True, height=px(41))
+        bug.setFixedWidth(px(300))
+        bug.setToolTip("Opens a new GitHub issue in the browser; paste the diagnostics into it")
+        bug.clicked.connect(self.report_bug)
+        row.addWidget(copy)
+        row.addSpacing(px(10))
+        row.addWidget(bug)
+        row.addStretch(1)
+        lay.addLayout(row)
+
+    def copy_diagnostics(self):
+        from PySide6.QtGui import QGuiApplication
+
+        from ..backend import diagnostics
+        from .peripherals_widgets import Background
+        self._diag = Background()             # journalctl / pactl can take a few seconds
+
+        def done(res):
+            if isinstance(res, Exception):
+                QMessageBox.warning(self, "Diagnostics", str(res))
+                return
+            QGuiApplication.clipboard().setText(res)
+            QMessageBox.information(self, "Diagnostics", "Copied. Paste it into the GitHub issue.\n\n"
+                                    "From a terminal: ghelper-linux --diagnostics")
+        self._diag.done.connect(done)
+        self._diag.run(lambda: diagnostics.build(dict(self.ctl.cfg)))
+
+    def report_bug(self):
+        from ..backend import diagnostics
+        webbrowser.open(diagnostics.issue_url())
+
+    def check_conflicts(self):
+        from ..backend import conflicts
+        from .peripherals_widgets import Background
+        self._cbg = Background()
+        self._cbg.done.connect(self._show_conflicts)
+        limit = self.ctl.cfg.get("charge_limit")
+        self._cbg.run(lambda: conflicts.find(limit))
+
+    def _show_conflicts(self, found):
+        while self.conflicts.count():                  # rows are layouts of widgets
+            row = self.conflicts.takeAt(0).layout()
+            while row is not None and row.count():
+                w = row.takeAt(0).widget()
+                if w:
+                    w.deleteLater()
+        if isinstance(found, Exception) or not found:
+            return
+        for c in found:
+            row = QHBoxLayout()
+            row.setContentsMargins(0, px(4), 0, px(4))
+            text = QLabel(f"⚠ {c.text}")
+            text.setWordWrap(True)
+            text.setStyleSheet("color: #e0a030;")
+            row.addWidget(text, 1)
+            if c.fix:
+                b = RButton(c.fix, secondary=True, height=px(36))
+                b.setMinimumWidth(px(220))
+                b.clicked.connect(lambda _=False, c=c: self.fix_conflict(c))
+                row.addWidget(b)
+            self.conflicts.addLayout(row)
+
+    def fix_conflict(self, c):
+        from ..backend import conflicts
+        from .peripherals_widgets import Background
+        self._fbg = Background()
+
+        def done(res):
+            if isinstance(res, Exception):
+                self._err(c.fix, res)
+            self.check_conflicts()
+        self._fbg.done.connect(done)
+        self._fbg.run(lambda: conflicts.fix(c))
 
     def copy_xgm_report(self):
         from PySide6.QtGui import QGuiApplication

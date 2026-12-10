@@ -63,6 +63,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="KDE Plasma: keep KWin on the integrated GPU so the XG Mobile can switch live (opt-in)")
     p.add_argument("--xgm-report", action="store_true", dest="xgm_report",
                    help="print an XG Mobile diagnostics report to paste into a GitHub issue (read-only)")
+    p.add_argument("--diagnostics", action="store_true",
+                   help="print a diagnostics report (host and user names left out) to paste into a GitHub issue")
     p.add_argument("--version", action="version", version=f"G-Helper Linux {__version__}")
     p.add_argument("-v", "--verbose", action="store_true")
     return p
@@ -106,6 +108,11 @@ def main(argv=None) -> int:
         import subprocess
         from .services import appimage
         return subprocess.run(["/bin/bash", str(appimage.ROOT / "install.sh"), "--xgm-kde"]).returncode
+    if a.diagnostics:
+        from . import config
+        from .backend import diagnostics
+        sys.stdout.write(diagnostics.build(config.load()))
+        return 0
     if a.xgm_report:
         from .backend import xgm_report
         sys.stdout.write(xgm_report.build())

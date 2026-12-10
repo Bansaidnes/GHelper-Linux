@@ -57,6 +57,7 @@ The helper must run as root, and it refuses to run otherwise. It accepts these c
 | `xgm on|on2|off` | Switches the XG Mobile without a reboot: starts `ghelper-linux-xgm@MODE.service` and prints its result. `on2` is the activation value of the 6850M dock. |
 | `xgm-switch on|on2|off` | The switch itself, run by that unit. See [GPU](features/gpu.md#switching-without-a-reboot). |
 | `dgpu off|on` | GPU Eco and Standard without cardwire: stops the services that hold the dGPU, refuses while any process still has it open, then unbinds and removes its PCI functions and sets `dgpu_disable` (on: 0 and a PCI rescan). Refuses while the XG Mobile is on. |
+| `disable-conflict UNIT` | Runs `systemctl disable --now` on a service that fights the app over CPU and power settings. Only `tlp.service`, `auto-cpufreq.service` and `tuned.service` are accepted. |
 | `use-cardwire` | Moves GPU modes from supergfxd to cardwire: refuses unless `cardwired.service` is installed, then disables and stops `supergfxd.service`, sets `dgpu_disable` to 0 with a PCI rescan if it was 1, and enables and starts `cardwired.service`. |
 | `egpu-power` | While the XG Mobile is on, sets `d3cold_allowed` to 0 on every NVIDIA PCI function. Run by udev. |
 

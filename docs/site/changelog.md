@@ -5,6 +5,13 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Added
+
+- Extra > Other warns about tools that fight the app over the same settings: TLP, auto-cpufreq and TuneD (with a button that turns them off), envycontrol's NVIDIA blacklist, and a desktop battery-protection limit that differs from the app's (with a button that turns it off).
+- Extra > Other: "Copy diagnostics" copies a bug-report text (model, BIOS, kernel, GPU mode, audio profile, services, recent app and kernel log). Host name, user name and home folder are left out, and nothing is sent anywhere. "Report a bug" opens a new GitHub issue. From a terminal: `ghelper-linux --diagnostics`.
+
 ## 0.3.3 (2026-12-09)
 
 ### Changed

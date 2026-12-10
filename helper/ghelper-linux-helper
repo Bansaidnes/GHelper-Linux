@@ -16,6 +16,7 @@ the unprivileged app sends is trusted.
   ghelper-linux-helper egpu-power                        keep the XG Mobile's NVIDIA GPU out of D3cold (udev)
   ghelper-linux-helper dgpu <off|on>                     GPU Eco without cardwire: dgpu_disable, with the
       services that hold the card stopped and the card checked for holders first
+  ghelper-linux-helper disable-conflict <unit>           systemctl disable --now tlp/auto-cpufreq/tuned
   ghelper-linux-helper use-cardwire                      GPU modes from supergfxd (archived) to cardwire:
       supergfxd disabled, the dGPU powered back on if supergfxd had cut it, cardwired enabled
 """
@@ -321,6 +322,7 @@ XGM_RESULT = XGM_STATE_DIR + "/xgm-result"
 XGM_ROOT_PORT = "/var/lib/ghelper-linux/xgm-root-port"
 # Ours, and Asus GPU Tray's: when both apps are installed only one switch runs at a time.
 XGM_LOCKS = ("/run/ghelper-linux-xgm.lock", "/run/asus-gpu-tray.lock")
+CONFLICT_UNITS = ("tlp.service", "auto-cpufreq.service", "tuned.service")
 XGM_SERVICES = ("cardwired.service", "nvidia-powerd.service", "nvidia-persistenced.service", "supergfxd.service")
 XGM_UNIT = "ghelper-linux-xgm@{}.service"
 XGM_VALUES = {"on": "1", "on2": "2", "off": "0"}     # on2: asus-armoury's 0x101 for the 6850M dock (GC32)
@@ -1052,6 +1054,13 @@ def main(argv):
                 print(m)
         except XgmAbort as e:
             die(e.msg, e.code)
+    elif len(argv) == 2 and argv[0] == "disable-conflict":
+        # tools that fight the app over CPU / power settings (Extra > conflicts): only these units
+        if argv[1] not in CONFLICT_UNITS:
+            die(f"refused: {argv[1]} is not a known conflicting service", 3)
+        if xgm_run(["systemctl", "disable", "--now", argv[1]], timeout=60) is None:
+            die(f"systemctl disable --now {argv[1]} failed")
+        print(f"{argv[1]} disabled")
     elif argv == ["egpu-power"]:
         for m in egpu_power():
             print(m)
