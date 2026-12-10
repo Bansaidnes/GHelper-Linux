@@ -14,6 +14,7 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - On battery, a notification names an app that keeps the NVIDIA GPU awake (once per app, checked once a minute without waking the GPU), so you can switch to Eco or close it.
 - cardwire's Smart mode: Extra > Other > "Standard: NVIDIA GPU only for apps you allow". In Standard, apps then run on the integrated GPU unless ticked in "Apps on the NVIDIA GPU" (cardwire lists each app the first time it asks for the GPU). Optimized uses it too.
 - `ghelper-linux --dgpu PROGRAM [ARGS]` starts a program on the NVIDIA GPU: through cardwire when it runs (so Smart lets it through), otherwise with PRIME render offload.
+- Extra > Other: "While a game runs (on charger), switch to" a performance mode (Turbo by default). Steam and Proton games, Windows games under Wine, and process names you list under `game_apps` in config.json count. The previous mode comes back when the game exits, unless you changed it meanwhile.
 - If the NVIDIA GPU stops responding ("fallen off the bus" in the kernel log), a notification says a restart brings it back.
 
 ### Fixed

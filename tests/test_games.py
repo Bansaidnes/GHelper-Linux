@@ -1,0 +1,127 @@
+"""Per-game performance mode: detection and the mode switch / restore."""
+from types import SimpleNamespace as NS
+
+import pytest
+
+from ghelper_linux import sysfs
+from ghelper_linux.services import games
+
+
+def proc(root, pid, comm, cmd=(), env=()):
+    d = root / "proc" / str(pid)
+    d.mkdir(parents=True)
+    (d / "comm").write_text(comm + "\n")
+    (d / "cmdline").write_bytes(b"\0".join(c.encode() for c in cmd) + b"\0")
+    (d / "environ").write_bytes(b"\0".join(e.encode() for e in env) + b"\0")
+
+
+@pytest.fixture
+def root(tmp_path, monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    (tmp_path / "proc").mkdir()
+    return tmp_path
+
+
+def test_detection(root):
+    proc(root, 10, "eldenring.exe", [r"Z:\games\ELDEN RING\Game\eldenring.exe"], ["SteamAppId=1245620"])
+    proc(root, 11, "reaper", ["reaper", "SteamLaunch"], ["SteamAppId=1245620"])
+    proc(root, 12, "wineserver", ["wineserver"])
+    proc(root, 13, "services.exe", [r"C:\windows\system32\services.exe"])
+    proc(root, 14, "Celeste", ["/games/Celeste/Celeste"], ["SteamAppId=504230"])
+    proc(root, 15, "chrome", ["/opt/google/chrome/chrome"], ["SteamAppId=0"])
+    proc(root, 16, "minecraft", ["java", "-jar"])
+    s = games.Scanner()
+    assert s.scan() == ["Celeste", "eldenring"]
+    assert s.scan({"minecraft"}) == ["Celeste", "eldenring"]      # pids are classified once
+    assert games.Scanner().scan({"minecraft"}) == ["Celeste", "eldenring", "minecraft"]
+
+
+def test_exited_processes_are_forgotten(root):
+    proc(root, 20, "Celeste", ["/g/Celeste"], ["SteamAppId=1"])
+    s = games.Scanner()
+    assert s.scan() == ["Celeste"]
+    import shutil
+    shutil.rmtree(root / "proc" / "20")
+    assert s.scan() == [] and s.seen == {}
+
+
+class Ctl:
+    def __init__(self, mode="balanced"):
+        self.cfg = {"game_mode": True, "mode_ac": mode}
+        self.cur = mode
+        self.sets = []
+
+    def modes(self):
+        return ["silent", "balanced", "turbo"]
+
+    def mode(self):
+        return self.cur
+
+    def set_mode(self, m, notify=None):
+        self.cur = m
+        self.cfg["mode_ac"] = m
+        self.sets.append(m)
+
+    def save(self):
+        pass
+
+
+@pytest.fixture(autouse=True)
+def no_osd(monkeypatch):
+    from ghelper_linux import osd
+    monkeypatch.setattr(osd, "show", lambda *a, **k: None)
+
+
+def test_turbo_while_playing_then_back():
+    ctl = Ctl()
+    g = games.GameMode(ctl)
+    g.step(["eldenring"], on_ac=True)
+    g.step(["eldenring"], on_ac=True)
+    assert ctl.sets == ["turbo"] and ctl.cfg["mode_ac"] == "balanced"     # the user's AC mode is kept
+    g.step([], on_ac=True)
+    assert ctl.sets == ["turbo", "balanced"]
+
+
+def test_no_restore_when_the_user_changed_mode_meanwhile():
+    ctl = Ctl()
+    g = games.GameMode(ctl)
+    g.step(["x"], on_ac=True)
+    ctl.cur = "silent"
+    g.step([], on_ac=True)
+    assert ctl.sets == ["turbo"]
+
+
+def test_nothing_on_battery_or_when_off():
+    ctl = Ctl()
+    g = games.GameMode(ctl)
+    g.step(["x"], on_ac=False)
+    ctl.cfg["game_mode"] = False
+    g.step(["x"], on_ac=True)
+    assert ctl.sets == []
+
+
+def test_already_in_the_game_mode_changes_nothing():
+    ctl = Ctl("turbo")
+    g = games.GameMode(ctl)
+    g.step(["x"], on_ac=True)
+    g.step([], on_ac=True)
+    assert ctl.sets == []
+
+
+def test_checked_every_five_seconds(monkeypatch):
+    ctl = Ctl()
+    g = games.GameMode(ctl)
+    scans = []
+    g.scanner = NS(scan=lambda extra: scans.append(1) or [])
+    t = [100.0]
+    monkeypatch.setattr(games.time, "monotonic", lambda: t[0])
+    g.on_tick(NS(on_battery=False))
+    t[0] += 2
+    g.on_tick(NS(on_battery=False))
+    t[0] += 4
+    g.on_tick(NS(on_battery=False))
+    assert len(scans) == 2
+    ctl.cfg["game_mode"] = False
+    t[0] += 10
+    g.on_tick(NS(on_battery=False))
+    assert len(scans) == 2

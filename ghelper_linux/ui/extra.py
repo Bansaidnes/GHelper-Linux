@@ -117,6 +117,7 @@ class ExtraWindow(QWidget):
         if screenpad.MINI_LED.available():
             self.miniled_combo()
         self.optimal_combo()
+        self.game_mode_row()
         self.diagnostics_row(lay)
         root.addLayout(lay)
         self.conflicts = QVBoxLayout()          # filled off the GUI thread (systemctl, UPower)
@@ -286,6 +287,37 @@ class ExtraWindow(QWidget):
             from ..events import events
             self._run("Optimal brightness",
                       lambda: display.set_optimal_brightness(v, bool(events().on_battery), self.ctl.armoury))
+        c.currentIndexChanged.connect(changed)
+        row.addWidget(c)
+        self.lay.addLayout(row)
+
+    def game_mode_row(self):
+        """Linux addition: a performance mode while a game runs on AC (services/games.py)."""
+        row = QHBoxLayout()
+        row.setContentsMargins(px(5), px(3), 0, px(3))
+        box = QCheckBox("While a game runs (on charger), switch to")
+        box.setChecked(bool(self.ctl.cfg.get("game_mode")))
+        box.setToolTip("Steam and Proton games, Windows games under Wine, and the process names listed in "
+                       "config.json's game_apps. The previous mode comes back when the game exits")
+        row.addWidget(box)
+        row.addStretch(1)
+        c = combo(px(40))
+        c.setFixedWidth(px(309))
+        for m in self.ctl.modes():
+            c.addItem(self.ctl.mode_name(m), m)
+        i = c.findData(self.ctl.cfg.get("game_mode_perf", "turbo"))
+        c.setCurrentIndex(max(i, 0))
+        c.setEnabled(box.isChecked())
+
+        def toggled(v):
+            self.ctl.cfg["game_mode"] = bool(v)
+            self.ctl.save()
+            c.setEnabled(bool(v))
+
+        def changed(_i):
+            self.ctl.cfg["game_mode_perf"] = c.currentData()
+            self.ctl.save()
+        box.toggled.connect(toggled)
         c.currentIndexChanged.connect(changed)
         row.addWidget(c)
         self.lay.addLayout(row)
