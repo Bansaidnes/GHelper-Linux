@@ -698,6 +698,13 @@ class Controller:
         if d["current"] != hz:
             display.set_rate(hz)
 
+    def _game_running(self) -> bool:
+        from .services import games
+        try:
+            return bool(games.Scanner().scan(set(self.cfg.get("game_apps") or [])))
+        except Exception:  # noqa: BLE001
+            return False
+
     def start_mode(self, on_battery: bool | None) -> str:
         """At start: the mode last used on this power source (else the last mode), like G-Helper's
         AutoPerformance on launch; the firmware or asusd often boot in Balanced. Returns the mode now set."""
@@ -710,6 +717,8 @@ class Controller:
         if on_battery is not None:
             want = self.cfg.get("mode_battery" if on_battery else "mode_ac")
         want = want or self.cfg.get("performance_mode")
+        if self.cfg.get("game_mode_prev") and self._game_running():
+            want = None             # game mode switched for a game that still runs: it restores when the game ends
         if want and not power.exists(self.cfg, want):
             want = None
         try:

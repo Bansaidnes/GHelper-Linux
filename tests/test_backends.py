@@ -227,6 +227,13 @@ def test_start_mode_restores_the_mode_for_the_power_source():
     assert c.start_mode(True) == "silent" and c.cfg["performance_mode"] == "silent"
     c.cfg = {}
     assert c.start_mode(False) == "balanced" and calls[-1] == ("settings", "balanced")     # nothing saved yet
+    # restarted while game mode had switched for a running game: its mode stays (game mode restores it later)
+    c.cfg = {"mode_ac": "balanced", "game_mode_prev": "balanced"}
+    c.platform = NS(mode=lambda: "silent")
+    c._game_running = lambda: True
+    assert c.start_mode(False) == "silent" and calls[-1] == ("settings", "silent")
+    c._game_running = lambda: False                 # the game ended while the app was off (a reboot): restore
+    assert c.start_mode(False) == "balanced" and calls[-1] == ("apply", "balanced", "silent")
 
 
 def test_calibration_ignores_fans_that_never_reached_full_speed(monkeypatch):

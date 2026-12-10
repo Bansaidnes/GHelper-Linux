@@ -5,6 +5,12 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Fixed
+
+- Game mode: when the app restarted while a game was running, the start-up mode restore (new in 0.5.0) put the laptop back in the saved mode until the game ended. The game's mode now stays until the game exits.
+
 ## 0.5.0 (2026-12-10)
 
 ### Changed
