@@ -1,6 +1,6 @@
 """Release check for the footer's version label (app/AutoUpdate/AutoUpdateControl.cs), against this project's GitHub
 releases. This module only finds out whether a newer release exists; the footer then offers the in-app update
-(services/appimage.py, services/self_update.py) or the releases page. Opt out with the config key `skip_updates` (upstream's key); checks run at most every 12 hours, the answer is
+(services/appimage.py, services/self_update.py) or the releases page. Opt out with the config key `skip_updates` (upstream's key); checks run at most every 6 hours, the answer is
 cached in the config (`update_checked`, `update_latest`, `update_url`)."""
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ log = logging.getLogger("ghelper")
 REPO = "Bansaidnes/GHelper-Linux"
 RELEASES_URL = f"https://github.com/{REPO}/releases"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
-INTERVAL = 12 * 3600
+INTERVAL = 6 * 3600
 
 
 def parse_version(tag: str) -> tuple[int, ...]:
@@ -50,7 +50,7 @@ def fetch_latest(timeout: float = 10) -> dict:
 
 
 class UpdateChecker(QObject):
-    """check() is cheap to call often: it asks GitHub at most every 12 h and emits `result` (a dict with 'tag' and
+    """check() is cheap to call often: it asks GitHub at most every 6 h and emits `result` (a dict with 'tag' and
     'url' when a newer release exists, else None) on the Qt thread."""
     result = Signal(object)
 

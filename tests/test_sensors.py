@@ -246,21 +246,6 @@ def test_gpu_processes_dri_render_node(model, tmp_path, monkeypatch):
     assert got == {4001: "game", 4003: "cuda-app"}
 
 
-def test_gfx_sysfs_fallback(tmp_path, monkeypatch):
-    """Without cardwired the firmware attributes drive GPU modes (G-Helper's ACPI GPUEco / GPUMux)."""
-    att = tmp_path / "sys/class/firmware-attributes/asus-armoury/attributes"
-    for name, val in (("dgpu_disable", "1"), ("gpu_mux_mode", "1")):
-        (att / name).mkdir(parents=True)
-        (att / name / "current_value").write_text(val + "\n")
-    (tmp_path / "sys/bus/pci").mkdir(parents=True)
-    (tmp_path / "sys/bus/pci/rescan").write_text("")
-    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
-    monkeypatch.setattr(gfx, "gpu_processes", lambda: [])
-    assert gfx.backend() == "sysfs" and gfx.mode() == "eco"
-    assert gfx.supported() == ["eco", "standard", "ultimate"]
-    assert gfx.set_mode("standard") == "nothing" and gfx.mode() == "standard"
-    assert gfx.set_mode("ultimate") == "reboot" and gfx.pending_action() == "reboot"
-    gfx._pending.clear()
 
 
 def _cw_root(tmp_path, monkeypatch, cw_mode=1, avail=(0, 1, 3), flag="0"):
@@ -316,33 +301,8 @@ def test_gfx_stale_pending_reboot_flag_is_not_a_pending_reboot(tmp_path, monkeyp
     assert gfx.pending_action() == "nothing"
 
 
-def test_gfx_sysfs_eco_goes_through_the_helper(tmp_path, monkeypatch):
-    att = tmp_path / "sys/class/firmware-attributes/asus-armoury/attributes"
-    (att / "dgpu_disable").mkdir(parents=True)
-    (att / "dgpu_disable/current_value").write_text("0\n")
-    monkeypatch.setattr(gfx, "_cardwire", lambda method=None: None)
-    monkeypatch.setattr(gfx, "gpu_processes", lambda: [])
-    monkeypatch.setattr(gfx, "_attr", lambda n: str(att / n / "current_value") if n == "dgpu_disable" else None)
-    monkeypatch.setattr(gfx, "_sysfs_mode", lambda: "standard")
-    monkeypatch.setattr(gfx, "_reboot_flag", lambda: False)
-    monkeypatch.setattr(sysfs, "ROOT", "")
-    monkeypatch.setattr(sysfs, "helper_available", lambda: (True, ""))
-    calls = []
-
-    def run(cmd, **_kw):
-        calls.append(cmd)
-        return subprocess.CompletedProcess(cmd, 4, "Aborted, the dGPU is still in use by: nvidia-smi (9)\n", "")
-    monkeypatch.setattr(subprocess, "run", run)
-    with pytest.raises(gfx.GfxError, match="nvidia-smi"):
-        gfx.set_mode("eco")
-    assert calls == [["pkexec", sysfs.HELPER, "dgpu", "off"]]
 
 
-def test_gfx_cardwire_without_integrated_falls_back_to_the_firmware_switch(tmp_path, monkeypatch):
-    """cardwire offers no Integrated when it doesn't recognise the dGPU as discrete (its Manual type): Eco must not
-    vanish, the firmware switch takes over."""
-    att, state = _cw_root(tmp_path, monkeypatch, avail=(1, 2))
-    assert gfx.backend() == "sysfs" and "eco" in gfx.supported()
 
 
 def test_gfx_cardwire_with_integrated_stays_on_cardwire(tmp_path, monkeypatch):

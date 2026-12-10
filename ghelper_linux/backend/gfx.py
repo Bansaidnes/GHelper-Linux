@@ -20,17 +20,37 @@ CW_INTEGRATED, CW_HYBRID, CW_SMART = 0, 1, 3
 CW_TO_MODE = {CW_INTEGRATED: "eco", CW_HYBRID: "standard", CW_SMART: "standard"}   # smart: dGPU on demand
 MODE_TO_CW = {"eco": "integrated", "standard": "hybrid"}
 DGPU_TIMEOUT_S = 330
-NONE_MSG = "No GPU switching on this laptop (no cardwire and no dgpu_disable/gpu_mux_mode firmware attribute)"
+NONE_MSG = "GPU modes need cardwire, and cardwired isn't running"
 
 
 class GfxError(RuntimeError):
     pass
 
 
+_SIM: dict = {}             # --simulate / fixtures: a cardwire that follows the fixture's firmware
+
+
+def _simulated() -> bool:
+    return bool(os.environ.get("GHELPER_OFFLINE") or sysfs.ROOT)
+
+
+def _sim_cardwire(method: str | None):
+    eco = _attr("dgpu_disable")
+    if not eco and not _attr("gpu_mux_mode"):
+        return None
+    if "mode" not in _SIM:
+        _SIM["mode"] = CW_INTEGRATED if eco and sysfs.read_int(eco) == 1 else CW_HYBRID
+    if method is None:
+        return _SIM["mode"]
+    if method == "AvailableModes":
+        return [CW_INTEGRATED, CW_HYBRID, CW_SMART] if eco else [CW_HYBRID]
+    return None
+
+
 def _cardwire(method: str | None = None):
     """cardwired's Mode: the property (method None) or a method's result; None when cardwired isn't there."""
-    if os.environ.get("GHELPER_OFFLINE") or sysfs.ROOT:        # simulation / fixtures: never the real machine
-        return None
+    if _simulated():                                            # simulation / fixtures: never the real machine
+        return _sim_cardwire(method)
     try:
         obj = dbus.SystemBus().get_object(CW_BUS, CW_PATH)
         if method is None:
@@ -41,29 +61,49 @@ def _cardwire(method: str | None = None):
 
 
 def backend() -> str:
-    """'cardwire', 'sysfs' (ASUS firmware attributes, like G-Helper's ACPI calls) or '' (no GPU switching).
+    """'cardwire' while cardwired runs, else '' (no GPU modes). cardwire is required: it keeps the dGPU blocked and
+    powered down without taking it off the bus, which works while the desktop has the card open. The firmware's
+    dgpu_disable is only touched to undo a leftover from supergfxd or older versions of this app."""
+    return "cardwire" if _cardwire() is not None else ""
 
-    cardwire only offers Integrated (Eco) when it recognises a laptop: exactly two GPUs, the dGPU detected as
-    discrete through Vulkan/EGL. When that detection fails (seen on a GU605CW right after a boot) it falls back to
-    its Manual type without Integrated, and Eco would vanish from the panel. Then the firmware switch is used: the
-    root helper stops cardwired around dgpu_disable and starts it again after."""
-    firmware = bool(_attr("dgpu_disable") or _attr("gpu_mux_mode"))
-    if _cardwire() is not None:
-        if not firmware or not _attr("dgpu_disable"):
-            return "cardwire"
-        avail = _cardwire("AvailableModes")
+
+def cardwire_installed() -> bool:
+    import shutil
+    return bool(shutil.which("cardwire") or os.path.exists("/usr/bin/cardwired"))
+
+
+_redetected: list = [False]
+
+
+def redetect_eco() -> bool:
+    """cardwire offers Integrated (Eco) only when it sees a discrete GPU next to the default integrated one. It
+    decides the GPU types once, when it starts, and cardwired starts early in boot, before the NVIDIA driver
+    answers Vulkan/NVML: the dGPU is then not marked discrete and only Hybrid/Manual are offered (seen on a GU605CW
+    with an RTX 5080). A restart of cardwired after login detects it correctly; done once per app run, through the
+    root helper. Returns True when Eco is offered now."""
+    def has_eco():
         try:
-            if avail is None or CW_INTEGRATED in {int(m) for m in avail}:
-                return "cardwire"
+            return CW_INTEGRATED in {int(m) for m in (_cardwire("AvailableModes") or [])}
         except (TypeError, ValueError):
-            return "cardwire"
-        return "sysfs"
-    return "sysfs" if firmware else ""
+            return False
+    if has_eco():
+        return True
+    if _redetected[0] or not _attr("dgpu_disable") or backend() != "cardwire":
+        return False                    # no switchable dGPU in the firmware: nothing to detect
+    _redetected[0] = True
+    import time
+    try:
+        sysfs.run_helper("restart-cardwire")
+    except sysfs.SysfsError as e:
+        raise GfxError(f"cardwire: {e}") from e
+    for _ in range(30):                 # cardwired takes a moment to claim its D-Bus name again
+        time.sleep(0.5)
+        if has_eco():
+            return True
+    return False
 
 
 # ---------------------------------------------------------------- supergfxd -> cardwire
-SUPERGFXD_MSG = ("supergfxd is running: it is archived upstream and undoes GPU mode switches when it restarts. "
-                 "Use 'Switch to cardwire' in the GPU panel.")
 _sgfx_cache: list = [0.0, False]
 
 
@@ -83,41 +123,72 @@ def supergfxd_active() -> bool:
     return _sgfx_cache[1]
 
 
+CARDWIRE_GUIDE = "https://opengamingcollective.github.io/cardwire/getting-started/installation.html"
+
+
 def cardwire_install_cmd() -> list[str] | None:
-    """How to install cardwire from this distro's own repositories (CachyOS has it), else None."""
+    """How to install cardwire from this distro's repositories: [] when it is installed, None when the app can't
+    (Arch without CachyOS's repo: AUR; Debian/Ubuntu: a .deb; image-based systems), then the guide opens."""
     import shutil
-    if shutil.which("cardwire"):
+    if cardwire_installed():
         return []
-    if shutil.which("pacman") and subprocess.run(["pacman", "-Si", "cardwire"], stdin=subprocess.DEVNULL,
-                                                 capture_output=True, timeout=30).returncode == 0:
-        return ["pacman", "-S", "--needed", "--noconfirm", "cardwire"]
+    if os.path.exists("/run/ostree-booted"):
+        return None
+    try:
+        if shutil.which("pacman") and subprocess.run(["pacman", "-Si", "cardwire"], stdin=subprocess.DEVNULL,
+                                                     capture_output=True, timeout=30).returncode == 0:
+            return ["pacman", "-S", "--needed", "--noconfirm", "cardwire"]
+        if shutil.which("dnf") and subprocess.run(["dnf", "-q", "info", "cardwire"], stdin=subprocess.DEVNULL,
+                                                  capture_output=True, timeout=120).returncode == 0:
+            return ["dnf", "-y", "install", "cardwire"]     # Fedora with the Terra repository
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     return None
 
 
-def switch_to_cardwire() -> str:
-    """Install cardwire if the distro packages it (pkexec asks for the password), then the root helper disables
-    supergfxd and enables cardwired. Blocking (a package download): run it off the UI thread."""
+def setup_cardwire() -> str:
+    """Install cardwire if the distro has it (pkexec asks for the password), then the root helper disables
+    supergfxd, undoes a firmware Eco left over, and enables and starts cardwired. Blocking: off the UI thread."""
     import time
     cmd = cardwire_install_cmd()
     if cmd is None:
-        raise GfxError("cardwire isn't in this distro's repositories. Install it (AUR: cardwire-bin, or see "
-                       "github.com/OpenGamingCollective/cardwire), then press this button again.")
+        raise GfxError("cardwire isn't in this distro's repositories. Install it with its guide (it opens now), "
+                       "then press this button again.")
     if cmd:
         r = subprocess.run(["pkexec", *cmd], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=900)
         if r.returncode:
             lines = (r.stderr.strip() or r.stdout.strip()).splitlines()
             raise GfxError(f"Installing cardwire failed: {lines[-1] if lines else r.returncode}")
-    r = subprocess.run(["pkexec", sysfs.HELPER, "use-cardwire"], stdin=subprocess.DEVNULL, capture_output=True,
-                       text=True, timeout=300)
-    if r.returncode:
-        lines = (r.stderr.strip() or r.stdout.strip()).splitlines()
-        raise GfxError(lines[-1] if lines else f"Switching to cardwire failed (exit {r.returncode})")
-    _sgfx_cache[0] = 0.0
+    _use_cardwire()
     for _ in range(20):                         # cardwired takes a moment to claim its D-Bus name
         if _cardwire() is not None:
             break
         time.sleep(0.5)
     return "GPU modes now use cardwire" + (" (installed)" if cmd else "")
+
+
+def _use_cardwire():
+    r = subprocess.run(["pkexec", sysfs.HELPER, "use-cardwire"], stdin=subprocess.DEVNULL, capture_output=True,
+                       text=True, timeout=300)
+    _sgfx_cache[0] = 0.0
+    if r.returncode:
+        lines = (r.stderr.strip() or r.stdout.strip()).splitlines()
+        raise GfxError(lines[-1] if lines else f"Starting cardwire failed (exit {r.returncode})")
+
+
+def ensure_cardwire() -> str:
+    """At every start: cardwire stays the GPU-mode service. Installed but not running (stopped, disabled, or
+    supergfxd back): enabled and started again through the root helper (no password in the active session).
+    Returns what was done, '' when nothing was needed or cardwire isn't installed."""
+    if os.environ.get("GHELPER_OFFLINE") or sysfs.ROOT or not cardwire_installed():
+        return ""
+    if _cardwire() is not None and not supergfxd_active():
+        return ""
+    ok, _why = sysfs.helper_available()
+    if not ok:
+        return ""
+    _use_cardwire()
+    return "cardwired started again"
 
 
 def _cardwire_cli(*args: str) -> str | None:
@@ -157,16 +228,14 @@ def available() -> tuple[bool, str]:
 
 
 def supported() -> list[str]:
-    if _need() == "sysfs":
-        return _sysfs_supported()
+    _need()
     avail = {int(m) for m in (_cardwire("AvailableModes") or [])}
     out = (["eco"] if CW_INTEGRATED in avail else []) + ["standard"]
     return out + (["ultimate"] if _attr("gpu_mux_mode") else [])
 
 
 def mode() -> str:
-    if _need() == "sysfs":
-        return _sysfs_mode()
+    _need()
     mux = _attr("gpu_mux_mode")
     if mux and sysfs.read_int(mux) == 0:
         return "ultimate"
@@ -189,14 +258,13 @@ def set_mode(name: str) -> str:
     """Switch GPU mode. Returns what the user must do next: nothing / reboot."""
     if name not in MODES:
         raise GfxError(f"unknown GPU mode {name!r}")
-    if _need() == "sysfs":
-        return _sysfs_set_mode(name)
+    _need()
     return _cardwire_set_mode(name)
 
 
 # ---------------------------------------------------------------- firmware attributes
-# G-Helper flips the same firmware switches through ACPI (GPUEco 0x00090020, GPUMux 0x00090016).
-# Linux also needs the dGPU detached from PCI before it is powered off, and a rescan after.
+# G-Helper flips the same firmware switches through ACPI (GPUEco 0x00090020, GPUMux 0x00090016). Here only the
+# MUX (Ultimate) is switched in the firmware; Eco is cardwire's Integrated mode.
 ARMOURY = "/sys/class/firmware-attributes/asus-armoury/attributes"
 NB_WMI = "/sys/devices/platform/asus-nb-wmi"
 _pending: dict = {}
@@ -208,34 +276,6 @@ def _attr(name: str) -> str | None:
         if sysfs.exists(path):
             return path
     return None
-
-
-def _sysfs_supported() -> list[str]:
-    out = []
-    if _attr("dgpu_disable"):
-        out += ["eco", "standard"]
-    if _attr("gpu_mux_mode"):
-        out += ["standard", "ultimate"] if "standard" not in out else ["ultimate"]
-    return out
-
-
-def _sysfs_mode_fw() -> str:
-    mux = _attr("gpu_mux_mode")
-    if mux and sysfs.read_int(mux) == 0:
-        return "ultimate"
-    eco = _attr("dgpu_disable")
-    if eco and sysfs.read_int(eco) == 1:
-        return "eco"
-    return "standard"
-
-
-def _sysfs_mode() -> str:
-    """The firmware mode; with cardwired running but used only for its block (no Integrated offered, see
-    backend()), an Integrated block left over counts as Eco: the dGPU is unusable either way."""
-    m = _sysfs_mode_fw()
-    if m == "standard" and _cardwire() == CW_INTEGRATED:
-        return "eco"
-    return m
 
 
 def _write(path: str, value):
@@ -302,6 +342,9 @@ def _cardwire_set_mode(name: str) -> str:
         target = "smart"            # Optimized/Standard after Eco must not drop a Smart user into Hybrid
     # No refusal while apps hold the dGPU: cardwire blocks new opens, so the caller stops them *after* the switch
     # (an app that restarts its GPU process, like Chrome, then lands on the iGPU instead of grabbing the dGPU again).
+    if os.environ.get("GHELPER_OFFLINE"):          # --simulate (fixture tests stub `cardwire set` themselves)
+        _SIM["mode"] = {"integrated": CW_INTEGRATED, "hybrid": CW_HYBRID, "smart": CW_SMART}[target]
+        return "nothing"
     try:
         r = subprocess.run(["cardwire", "set", target], stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=60)
@@ -310,44 +353,6 @@ def _cardwire_set_mode(name: str) -> str:
     if r.returncode:
         raise GfxError(f"cardwire: {(r.stderr or r.stdout).strip() or 'failed'}")
     sync_asusd()                    # a dgpu_disable=1 still queued in asusd would cut the dGPU at shutdown
-    return "nothing"
-
-
-def _sysfs_set_mode(name: str) -> str:
-    cur = _sysfs_mode()
-    if name == cur:
-        return "nothing"
-    if name == "ultimate" or cur == "ultimate":
-        return _mux_switch(name)
-    eco = _attr("dgpu_disable")
-    if not eco:
-        raise GfxError("This laptop can't turn the dGPU off")
-    if supergfxd_active():
-        raise GfxError(SUPERGFXD_MSG)
-    if _cardwire() == CW_INTEGRATED:  # cardwire's own block would keep the dGPU unusable after the firmware switch
-        _cardwire_cli("set", "hybrid")
-    if name == "eco" and gpu_processes():
-        raise GfxError("Apps are still using the dGPU")
-    flag_before = _reboot_flag()
-    ok, _why = sysfs.helper_available()
-    if ok and not sysfs.ROOT:
-        _dgpu_helper("off" if name == "eco" else "on")
-    elif name == "eco":
-        # no root helper (fake root in the tests): G-Helper's plain way. With the NVIDIA driver bound and a root
-        # service holding the card, `remove` waits forever in the driver: the helper's `dgpu off` refuses instead.
-        g = pci.dgpu()
-        if g:   # detach every function of the dGPU slot (GPU + HDMI audio)
-            slot = g.bdf.rsplit(".", 1)[0]
-            for fn in sysfs.glob(f"/sys/bus/pci/devices/{slot}.*"):
-                _write(f"{fn}/remove", 1)
-        _write(eco, 1)
-    else:
-        _write(eco, 0)
-        _write("/sys/bus/pci/rescan", 1)
-    sync_asusd()
-    if _reboot_flag() and not flag_before:
-        _pending["flag_set"] = True
-        return "reboot"
     return "nothing"
 
 
@@ -361,7 +366,7 @@ def firmware_standard_for_boot():
 
 
 def _dgpu_helper(state: str):
-    """`ghelper-linux-helper dgpu off|on`: services stopped and the card checked for holders around dgpu_disable."""
+    """`ghelper-linux-helper dgpu on`: dgpu_disable 0 and a PCI rescan (a dGPU missing at start, GU605/H7606)."""
     try:
         r = subprocess.run(["pkexec", sysfs.HELPER, "dgpu", state], stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=DGPU_TIMEOUT_S)

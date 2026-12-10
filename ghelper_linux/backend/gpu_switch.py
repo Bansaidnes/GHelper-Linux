@@ -125,19 +125,18 @@ def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = 
         return res
     if name == "optimized" and not auto:
         try:
-            if gfx.backend() == "cardwire" and gfx.cardwire_battery_auto():
+            if gfx.cardwire_battery_auto():
                 gfx.disable_cardwire_battery_auto()     # two auto-switchers would fight on every charger change
         except Exception as e:  # noqa: BLE001
             log.info("cardwire battery auto-switch: %s", e)
-    stop_after = gfx.backend() == "cardwire"
-    if p.target == "eco" and not stop_after and (p.apps or p.vms):
-        _stop(res, include_vms=confirmed)
+    # cardwire: switch first, then stop what still holds the dGPU (cardwire blocks new opens, so an app that
+    # restarts its GPU process, like Chrome, lands on the iGPU instead of grabbing the dGPU again)
     try:
         res.action = gfx.set_mode(p.target) if auto else ctl.set_gpu_mode(name, on_battery)
     except Exception as e:  # noqa: BLE001
         res.error = str(e)
         return res
-    if stop_after and p.target == "eco" and (p.apps or p.vms):
+    if p.target == "eco" and (p.apps or p.vms):
         try:
             if gfx.mode() == "eco" and gfx.gpu_processes():
                 _stop(res, include_vms=confirmed)
@@ -156,7 +155,8 @@ def boot_probe(ctl, on_battery: bool) -> str:
     """Upstream's GPU fixes at start (worker thread; the root helper needs no password for these). Returns what
     was done, '' when nothing was needed.
     - Standard half-state (GU605/H7606): dgpu_disable=0 but the dGPU isn't on the bus -> power it on again.
-    - Eco boot fix (G6xx/G8xx L, FA506, FX608): dgpu_disable=1 but the dGPU is still there -> off again.
+    - dgpu_disable=1 without the XG Mobile: a firmware Eco left over (supergfxd, older versions of this app), undone
+      so cardwire can see the dGPU. (Upstream's Eco boot fix belongs to firmware Eco, which isn't used any more.)
     - Force-set GPU mode ("503" models): the last mode chosen in the app, set again."""
     m = ctl.model
     eco = gfx._attr("dgpu_disable")
@@ -170,9 +170,9 @@ def boot_probe(ctl, on_battery: bool) -> str:
         if m.is_standard_force_fix and flag == 0 and not present and not xg_on and not cw_eco:
             gfx._dgpu_helper("on")
             return "dGPU was missing in Standard: powered on again"
-        if m.is_eco_boot_fix and flag == 1 and present:
-            gfx._dgpu_helper("off")
-            return "dGPU was still on in Eco: turned off again"
+        if flag == 1 and not xg_on:     # a firmware Eco left over (supergfxd, older versions): cardwire does Eco
+            gfx._use_cardwire()
+            return "the firmware's Eco left over was undone (cardwire handles Eco)"
     if m.is_force_set_gpu_mode and not ctl.cfg.get("gpu_auto"):
         saved = ctl.cfg.get("gpu_mode")
         try:
@@ -185,12 +185,14 @@ def boot_probe(ctl, on_battery: bool) -> str:
 
 def startup(ctl, on_battery: bool) -> Result:
     """At start: the boot fixes, then Optimized (one worker job, so they can't race)."""
-    try:
-        done = boot_probe(ctl, on_battery)
-        if done:
-            log.info("gpu at start: %s", done)
-    except Exception as e:  # noqa: BLE001
-        log.warning("gpu at start: %s", e)
+    for step in (gfx.ensure_cardwire, lambda: "" if gfx.redetect_eco() or gfx.backend() != "cardwire" else
+                 "cardwire still doesn't offer Eco after a restart", lambda: boot_probe(ctl, on_battery)):
+        try:
+            done = step()
+            if done:
+                log.info("gpu at start: %s", done)
+        except Exception as e:  # noqa: BLE001
+            log.warning("gpu at start: %s", e)
     if ctl.cfg.get("gpu_auto"):
         return run(ctl, "optimized", on_battery, auto=True)
     return Result(skipped="")

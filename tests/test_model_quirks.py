@@ -40,11 +40,6 @@ def test_half_state_left_alone_while_the_xg_mobile_is_on(fw):
     assert gpu_switch.boot_probe(ctl, False) == "" and fw["helper"] == []
 
 
-def test_eco_boot_fix_turns_the_dgpu_off_again(fw):
-    fw["dgpu_disable"] = 1
-    ctl = NS(model=model(is_eco_boot_fix=True), cfg={})
-    assert "turned off again" in gpu_switch.boot_probe(ctl, False)
-    assert fw["helper"] == ["off"]
 
 
 def test_healthy_boot_does_nothing(fw):

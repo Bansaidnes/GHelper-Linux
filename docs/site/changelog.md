@@ -5,6 +5,19 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Changed
+
+- GPU modes now need [cardwire](https://github.com/OpenGamingCollective/cardwire), and the app keeps it running. The firmware Eco switch (`dgpu_disable`) is gone: it took the dGPU off the PCI bus, which failed whenever the desktop had the card open. At every start the app turns supergfxd off again, undoes a firmware Eco left behind, and enables and starts `cardwired` if it isn't running (no password in the active session). If cardwire doesn't offer Eco after a boot (it started before the NVIDIA driver was ready and didn't mark the dGPU as discrete), the app restarts it once.
+- Without cardwire the GPU panel shows **Install cardwire for GPU modes**: it installs cardwire on CachyOS and on Fedora with Terra, and opens cardwire's install guide elsewhere. `install.sh` installs and enables it too, and the AUR package depends on it.
+- The app starts in the mode last used on the current power source (Silent on battery, Turbo on the charger, and so on), instead of whatever the firmware booted in (issue #3).
+- Updates are checked from the tray as well (hourly, GitHub asked at most every 6 hours), and a new version shows a desktop notification once (issue #3).
+
+### Fixed
+
+- A fan calibration that never reached full speed squeezed the fan scale (fans at 100% shown far above the top line). Results far below the model's known maximum are dropped, with any earlier stored value, and calibration measures for at least 20 seconds (issue #3).
+
 ## 0.4.0 (2026-12-10)
 
 ### Added

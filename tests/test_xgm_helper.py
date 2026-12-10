@@ -289,48 +289,10 @@ def eco_ready(root):
     (pci / "0000:01:00.1/class").write_text("0x040300\n")
 
 
-def test_eco_stops_services_unplugs_and_sets_dgpu_disable(helper, x16):
-    root, m = x16
-    eco_ready(root)
-    sw = helper.DgpuSwitch()
-    assert sw.run("off") == 0 and sw.last_msg == "dGPU off (Eco)"
-    assert read_attr(root, "dgpu_disable") == "1"
-    assert progress(root) == [
-        "Eco: stopping services",
-        "Nobody holds the dGPU; unbinding drivers",
-        "unbind 0000:01:00.0 from nvidia",
-        "unbind 0000:01:00.1 from snd_hda_intel",
-        "remove 0000:01:00.0",
-        "remove 0000:01:00.1",
-        "dgpu_disable -> 1",
-        "dGPU off (Eco)",
-    ]
-    assert (root / "sys/bus/pci/rescan").read_text() == "", "the dGPU stays off the bus"
-    assert not any(c.startswith("setpci -s") for c in m.calls), "no bus reset or link cycle for Eco"
-    assert "systemctl start nvidia-powerd.service" in m.calls
 
 
-def test_eco_refuses_while_a_service_or_app_holds_the_card(helper, x16):
-    root, m = x16
-    eco_ready(root)
-    fd = root / "proc/777/fd"
-    fd.mkdir(parents=True)
-    (root / "proc/777/comm").write_text("cardwired\n")      # e.g. a holder that is not one of the known services
-    (fd / "3").symlink_to("/dev/dri/card1")
-    sw = helper.DgpuSwitch()
-    assert sw.run("off") == 4 and sw.last_msg == "Aborted, the dGPU is still in use by: cardwired (777)"
-    assert read_attr(root, "dgpu_disable") == "0"
-    assert not any("remove" in s or "unbind" in s for s in progress(root))
-    assert os.stat(root / "dev/dri/card1").st_mode & 0o7777 == 0o666
 
 
-def test_eco_refused_while_the_xg_mobile_is_on(helper, x16):
-    root, _m = x16
-    eco_ready(root)
-    attr(root, "egpu_enable", "1")
-    sw = helper.DgpuSwitch()
-    assert sw.run("off") == 1 and sw.last_msg == "The XG Mobile is on - switch it off first"
-    assert read_attr(root, "dgpu_disable") == "0"
 
 
 def test_eco_back_on_rescans(helper, x16):
@@ -429,20 +391,33 @@ def test_use_cardwire_refuses_when_cardwire_is_missing(helper, x16):
     assert not any("disable" in c for c in m.calls)
 
 
-def test_eco_waits_while_the_kernel_answers_ebusy(helper, x16, monkeypatch):
-    """Linux 7.4: dgpu_disable answers EBUSY until the dGPU has left D0."""
-    root, _m = x16
-    eco_ready(root)
-    real, tries = helper._write_sys, {"n": 0}
 
-    def busy_twice(path, value):
-        if path.endswith("dgpu_disable/current_value") and tries["n"] < 2:
-            tries["n"] += 1
-            return False
-        return real(path, value)
-    monkeypatch.setattr(helper, "_write_sys", busy_twice)
-    sw = helper.DgpuSwitch()
-    assert sw.run("off") == 0 and read_attr(root, "dgpu_disable") == "1" and tries["n"] == 2
+
+def test_use_cardwire_leaves_dgpu_disable_while_the_xg_mobile_is_on(helper, x16):
+    """The firmware keeps the built-in dGPU off while the XG Mobile is on: dgpu_disable=1 is right then."""
+    root, m = x16
+    m.answers.update({"systemctl cat cardwired.service": "", "systemctl enable": ""})
+    attr(root, "dgpu_disable", "1")
+    attr(root, "egpu_enable", "1")
+    assert helper.use_cardwire() == ["cardwired enabled"]
+    assert read_attr(root, "dgpu_disable") == "1"
+
+
+def test_firmware_eco_is_retired(helper, x16, monkeypatch, capsys):
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    with pytest.raises(SystemExit) as e:
+        helper.main(["dgpu", "off"])
+    assert e.value.code == 3 and "cardwire" in capsys.readouterr().err
+    with pytest.raises(helper.XgmAbort, match="cardwire"):
+        helper.DgpuSwitch().switch_dgpu("off")
+
+
+def test_restart_cardwire(helper, x16, monkeypatch, capsys):
+    _root, m = x16
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    m.answers.update({"systemctl cat cardwired.service": "", "systemctl restart": ""})
+    helper.main(["restart-cardwire"])
+    assert "systemctl restart cardwired.service" in m.calls and "restarted" in capsys.readouterr().out
 
 
 def test_standard_half_state_powers_the_missing_dgpu_on_again(helper, x16, monkeypatch):
@@ -468,14 +443,6 @@ def test_standard_half_state_powers_the_missing_dgpu_on_again(helper, x16, monke
     assert any(p.endswith("dgpu_disable/current_value") and v == "0" for p, v in writes)
 
 
-def test_eco_boot_fix_turns_a_still_present_dgpu_off_again(helper, x16):
-    """dgpu_disable=1 but the dGPU still on the bus (upstream Eco boot fix): the Eco sequence runs again."""
-    root, _m = x16
-    eco_ready(root)
-    attr(root, "dgpu_disable", "1")
-    sw = helper.DgpuSwitch()
-    assert sw.run("off") == 0 and sw.last_msg == "dGPU off (Eco)"
-    assert "dgpu_disable -> 1" in progress(root)
 
 
 def test_already_on_and_present_is_left_alone(helper, x16):

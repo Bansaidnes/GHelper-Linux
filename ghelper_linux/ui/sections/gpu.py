@@ -42,6 +42,15 @@ def gpu_modes(ctl) -> list[str]:
     return [m for m, have in (("eco", eco), ("standard", True), ("ultimate", mux), ("optimized", eco)) if have]
 
 
+def needs_cardwire(ctl) -> bool:
+    """GPU modes need cardwire: it isn't running (or supergfxd is back) on a laptop with a dGPU."""
+    if ctl.model.no_gpu or ctl.model.is_ally:
+        return False
+    if gfx.backend() and not gfx.supergfxd_active():
+        return False
+    return pci.dgpu() is not None or bool(gfx._attr("dgpu_disable"))
+
+
 def show_stop_button(ctl) -> bool:
     """buttonStopGPU replaces Eco on models whose dGPU can't be switched off ("Stop GPU Applications")."""
     if ctl.model.no_gpu or ctl.model.is_ally or pci.dgpu() is None:
@@ -98,10 +107,11 @@ class GpuSection(Section):
         for b in (*self.buttons.values(), self.b_stop, self.b_xgm):
             b.hide()
         lay.addLayout(self.grid)
-        # supergfxd (archived) undoes GPU switches when it restarts: offer the move to cardwire
-        self.b_cardwire = RButton("Switch to cardwire (fixes Eco switching)", "icons8-video-card-32.png", layout="before", height=px(48))
-        self.b_cardwire.clicked.connect(self.switch_to_cardwire)
-        self.b_cardwire.enterEvent = lambda _e: self.tip.setText("supergfxd is archived and undoes GPU modes")
+        # GPU modes need cardwire: install or start it from here (supergfxd, archived, is turned off for good)
+        self.b_cardwire = RButton("Install cardwire for GPU modes", "icons8-video-card-32.png", layout="before",
+                                  height=px(48))
+        self.b_cardwire.clicked.connect(self.setup_cardwire)
+        self.b_cardwire.enterEvent = lambda _e: self.tip.setText("Eco, Standard and Optimized switch through cardwire")
         self.b_cardwire.leaveEvent = lambda _e: self.tip.setText("")
         self._cw_busy = False
         self._gpu_busy = False
@@ -133,11 +143,14 @@ class GpuSection(Section):
             return
         modes, stop, xg = gpu_modes(self.ctl), show_stop_button(self.ctl), xg_mobile_panel(self.ctl)
         xg_btn = xg_mobile_button(self.ctl)
-        if not (modes or stop or xg or xg_btn):
+        need_cw = needs_cardwire(self.ctl)
+        if not (modes or stop or xg or xg_btn or need_cw):
             self.hide()                     # no dGPU, or nothing to switch (Ally without XG Mobile)
             return
         self.show()
-        self.cw_box.setVisible(self._cw_busy or (bool(modes) and gfx.supergfxd_active()))
+        self.cw_box.setVisible(self._cw_busy or need_cw)
+        if need_cw and not self._cw_busy:
+            self.b_cardwire.setText(("Start" if gfx.cardwire_installed() else "Install") + " cardwire for GPU modes")
         if xg:                              # Ally: "GPU" with the XG Mobile button (VisualiseGPUMode, IsAlly)
             self.lab_title.setText("GPU")
             self._flow([self.b_xgm])
@@ -316,27 +329,34 @@ class GpuSection(Section):
             xgm.set_fan(self.ctl.mode_curve(mode, "xgm"))
         self.refresh()
 
-    def switch_to_cardwire(self):
+    def setup_cardwire(self):
         from ..peripherals_widgets import Background
+        installed = gfx.cardwire_installed()
         if QMessageBox.question(
-                self, "Switch to cardwire",
-                "supergfxd is archived upstream, and it switches the dGPU back on whenever it restarts, which undoes "
-                "Eco.\n\nThis installs cardwire (your password is asked for), turns supergfxd off for good and "
-                "starts cardwire. Eco and Standard then switch instantly.\n\nContinue?") != QMessageBox.Yes:
+                self, "cardwire",
+                ("cardwire is installed but not running." if installed else
+                 "GPU modes (Eco, Standard, Optimized) switch through cardwire, which isn't installed yet.") +
+                "\n\nThis " + ("" if installed else "installs cardwire (your password is asked for), ") +
+                "turns supergfxd off for good if it is there, and starts cardwire now and at every boot.\n\n"
+                "Continue?") != QMessageBox.Yes:
             return
         self._cw_busy = True
         self.b_cardwire.setEnabled(False)
-        self.tip.setText("Switching to cardwire...")
+        self.tip.setText("Setting up cardwire...")
         self._cw_job = Background()
         self._cw_job.done.connect(self._cardwire_done)
-        self._cw_job.run(gfx.switch_to_cardwire)
+        self._cw_job.run(gfx.setup_cardwire)
 
     def _cardwire_done(self, res):
         self._cw_busy = False
         self.b_cardwire.setEnabled(True)
         if isinstance(res, Exception):
             self.tip.setText("")
-            QMessageBox.warning(self, "Switch to cardwire", str(res))
+            QMessageBox.warning(self, "cardwire", str(res))
+            if "guide" in str(res):
+                from PySide6.QtCore import QUrl
+                from PySide6.QtGui import QDesktopServices
+                QDesktopServices.openUrl(QUrl(gfx.CARDWIRE_GUIDE))
         else:
             self.tip.setText(str(res))
         self.refresh()

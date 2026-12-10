@@ -14,8 +14,8 @@ the unprivileged app sends is trusted.
       ghelper-linux-xgm@<mode>.service (which runs xgm-switch) and prints its result
   ghelper-linux-helper xgm-switch <on|on2|off>           the switch itself (run by that unit)
   ghelper-linux-helper egpu-power                        keep the XG Mobile's NVIDIA GPU out of D3cold (udev)
-  ghelper-linux-helper dgpu <off|on>                     GPU Eco without cardwire: dgpu_disable, with the
-      services that hold the card stopped and the card checked for holders first
+  ghelper-linux-helper dgpu on                           dgpu_disable 0 and a PCI rescan (a dGPU missing at start)
+  ghelper-linux-helper restart-cardwire                  restart cardwired, so it detects the laptop's GPUs again
   ghelper-linux-helper disable-conflict <unit>           systemctl disable --now tlp/auto-cpufreq/tuned
   ghelper-linux-helper use-cardwire                      GPU modes from supergfxd (archived) to cardwire:
       supergfxd disabled, the dGPU powered back on if supergfxd had cut it, cardwired enabled
@@ -821,9 +821,9 @@ def dgpu_functions():
 
 
 class DgpuSwitch(XgmSwitch):
-    """Unbind and remove the dGPU's functions, then dgpu_disable = 1 (on: 0 and a
-    rescan). The NVIDIA driver waits forever in its remove callback while anything has the card open, so the
-    services that hold it are stopped and the switch is refused while any process still does."""
+    """dgpu_disable = 0 and a rescan: the GU605/H7606 Standard half-state at start (dgpu_disable 0, no dGPU on the
+    bus), or a firmware Eco left over. Eco itself is cardwire's: the firmware's Eco took the dGPU off the bus and
+    failed whenever the desktop had the card open."""
 
     def run(self, state):
         try:
@@ -848,8 +848,7 @@ class DgpuSwitch(XgmSwitch):
         if attr is None:
             raise XgmAbort(1, "No dgpu_disable attribute (asus-armoury or asus-nb-wmi)")
         # The flag alone isn't enough: GU605/H7606 boot with dgpu_disable=0 but no dGPU on the bus (upstream's
-        # Standard half-state), some G6xx/G8xx/FA506 with dgpu_disable=1 and the dGPU still there (Eco boot fix).
-        # Then the firmware call is done again.
+        # Standard half-state). Then the firmware call is done again.
         present = bool(dgpu_functions())
         if state == "on" and not present and _read(f"{XGM_ATTR}/egpu_enable/current_value") not in (None, "0"):
             return 0, "The XG Mobile is on: the built-in dGPU stays off the bus"
@@ -869,61 +868,7 @@ class DgpuSwitch(XgmSwitch):
                     return 0, "dGPU on"
                 self.pause(0.5)
             raise XgmAbort(6, "dgpu_disable is 0, but the dGPU did not appear - reboot")
-        if _read(f"{XGM_ATTR}/egpu_enable/current_value") not in (None, "0"):
-            raise XgmAbort(1, "The XG Mobile is on - switch it off first")
-        if xgm_run(["journalctl", "-k", "-b", "-q", "--no-pager", "--grep", KERNEL_LOSS_RE], timeout=60):
-            raise XgmAbort(1, "The NVIDIA driver lost a GPU in this boot - only a reboot gets out of this")
-        self.devices = dgpu_functions()
-        if self.devices:
-            self.step("Eco: stopping services")
-            for s in XGM_SERVICES:
-                if xgm_run(["systemctl", "-q", "is-active", s]) is not None and \
-                        xgm_run(["systemctl", "stop", s]) is not None:
-                    self.stopped.append(s)
-            self.check()
-            self.devices = dgpu_functions()
-            nodes = nvidia_nodes() if any((_read(d + "/vendor") or "") == "0x10de" for d in self.devices) else set()
-            for d in self.devices:
-                drm = rp(d + "/drm")
-                if os.path.isdir(drm):
-                    nodes.update(f"/dev/dri/{n}" for n in os.listdir(drm) if n.startswith(("card", "renderD")))
-            import stat as _stat
-            for n in sorted(nodes):
-                try:
-                    st = os.stat(rp(n))
-                except OSError:
-                    continue
-                if _stat.S_ISCHR(st.st_mode) or (root() and _stat.S_ISREG(st.st_mode)):
-                    self.node_modes.append((n, st.st_mode & 0o7777, st.st_rdev))
-                    try:
-                        os.chmod(rp(n), 0)
-                    except OSError:
-                        pass
-            holders = node_holders(nodes)
-            if holders:
-                raise XgmAbort(4, "Aborted, the dGPU is still in use by: " + ", ".join(holders))
-            self.step("Nobody holds the dGPU; unbinding drivers")
-            self.detached = True
-            for d in list(self.devices):
-                if not os.path.exists(rp(d + "/driver")):
-                    continue
-                addr = os.path.basename(d)
-                self.step(f"unbind {addr} from {pci_driver(d)}")
-                if not _write_sys(d + "/driver/unbind", addr):
-                    raise XgmAbort(5, f"Unbind of {addr} failed")
-            for d in list(self.devices):
-                self.step(f"remove {os.path.basename(d)}")
-                _write_sys(d + "/remove", "1")
-        self.step("dgpu_disable -> 1")
-        # Linux 7.4 answers EBUSY until the dGPU has left D0: give it a few seconds
-        for _ in range(10):
-            if _write_sys(attr, "1") and _read(attr) == "1":
-                break
-            self.pause(0.5)
-        else:
-            raise XgmAbort(6, "The firmware did not turn the dGPU off")
-        self.detached = False           # it is meant to be off the bus now: no rescan
-        return 0, "dGPU off (Eco)"
+        raise XgmAbort(3, "GPU Eco is cardwire's Integrated mode now; the firmware switch isn't used")
 
 
 def egpu_power():
@@ -955,8 +900,10 @@ def use_cardwire():
         if xgm_run(["systemctl", "disable", "--now", SUPERGFXD_UNIT], timeout=120) is None:
             raise XgmAbort(1, "Could not stop supergfxd (journalctl -u supergfxd)")
         done.append("supergfxd stopped and disabled")
+    xg = egpu_path()
+    xg_on = xg is not None and _read(xg) not in (None, "0")    # the firmware keeps the built-in dGPU off then
     for eco in (f"{XGM_ATTR}/dgpu_disable/current_value", f"{XGM_NB_WMI}/dgpu_disable"):
-        if _read(eco) is not None:
+        if _read(eco) is not None and not xg_on:
             if _read(eco) == "1":
                 if not _write_sys(eco, "0"):
                     raise XgmAbort(6, "Could not power the dGPU back on (dgpu_disable)")
@@ -1040,7 +987,16 @@ def main(argv):
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(sig, _on_signal)
         sys.exit(XgmSwitch().run(argv[1]))
-    elif len(argv) == 2 and argv[0] == "dgpu" and argv[1] in ("off", "on"):
+    elif argv == ["restart-cardwire"]:
+        # cardwire recognises a laptop (and offers Integrated) at start only; a restart detects again
+        if xgm_run(["systemctl", "cat", CARDWIRE_UNIT]) is None:
+            die("cardwire is not installed", 4)
+        if xgm_run(["systemctl", "restart", CARDWIRE_UNIT], timeout=120) is None:
+            die("Could not restart cardwired (journalctl -u cardwired)")
+        print("cardwired restarted")
+    elif argv == ["dgpu", "off"]:
+        die("GPU Eco is cardwire's Integrated mode now; the firmware switch isn't used", 3)
+    elif argv == ["dgpu", "on"]:
         import signal
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(sig, _on_signal)

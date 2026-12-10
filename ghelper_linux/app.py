@@ -114,9 +114,9 @@ class App:
 
         self.run_quiet(lambda: self.charge.auto(init=True))     # AutoBattery(init): the saved charge limit
 
-        # Apply the current mode's saved limits once at start (G-Helper does this on launch).
+        # The mode last used on this power source, with its saved limits (G-Helper's AutoPerformance on launch)
         try:
-            self.ctl.apply_mode_settings(self.ctl.mode())
+            log.info("mode at start: %s", self.ctl.start_mode(ev.on_battery))
         except asusd.AsusdError as e:
             log.warning("startup apply: %s", e)
         from .logind import model_hooks                 # before sleep/shutdown resets (a few models only)

@@ -86,7 +86,7 @@ Other areas pick their own order:
 | Performance mode | asusd, then kernel `platform_profile` (through power-profiles-daemon when it runs) |
 | Fan curves | asusd, then the `asus_custom_fan_curve` hwmon |
 | Power limits | `asus-armoury` attributes, or ryzenadj on AMD without them |
-| GPU mode | cardwire, then the `dgpu_disable` firmware attribute through the helper; Ultimate: `gpu_mux_mode` |
+| GPU mode | cardwire (required); Ultimate: `gpu_mux_mode` |
 | Keyboard lighting | asusd Aura, then kernel `kbd_rgb_mode`, then hidraw |
 | Slash | asusd for animations and flags, hidraw for custom frames |
 | AniMe Matrix | asusd `Write` when its signature matches, else hidraw |

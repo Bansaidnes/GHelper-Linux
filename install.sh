@@ -52,7 +52,8 @@ dep_hints() {
     echo "  required: PySide6 (Qt for Python 6) and dbus-python (pip: pip install --user PySide6 dbus-python)"
     echo "  optional: numpy, evdev, ryzenadj, MangoHud"
   fi
-  echo "  also needed for the full feature set: asusctl (asusd) from https://asus-linux.org and cardwire (GPU modes)"
+  echo "  also needed: cardwire (GPU modes; installed for you where the distro has it) and, for the full feature set,"
+  echo "  asusctl (asusd) from https://asus-linux.org"
 }
 
 if [[ "${1:-}" == "--uninstall" ]]; then
@@ -175,6 +176,21 @@ $SUDO install -Dm644 "$ROOT/packaging/ghelper-linux-xgm@.service" "$XGM_UNIT"
 $SUDO install -Dm644 "$ROOT/packaging/72-ghelper-linux-egpu.rules" "$UDEV_EGPU"
 $SUDO install -Dm644 "$ROOT/packaging/70-ghelper-linux-igpu.rules" "$UDEV_IGPU"
 have setpci || echo "note: setpci (pciutils) not found: the XG Mobile can't be switched without a reboot"
+# GPU modes (Eco, Standard, Optimized) need cardwire: install it where the distro has it, then keep it as the
+# GPU-mode service (supergfxd off for good, cardwired enabled at boot)
+if ! have cardwire; then
+  if have pacman && pacman -Si cardwire >/dev/null 2>&1; then
+    $SUDO pacman -S --needed --noconfirm cardwire || true
+  elif have dnf && dnf -q info cardwire >/dev/null 2>&1; then
+    $SUDO dnf -y install cardwire || true
+  fi
+fi
+if have cardwire; then
+  $SUDO "$HELPER" use-cardwire || echo "note: cardwire couldn't be started (journalctl -u cardwired)"
+else
+  echo "note: GPU modes need cardwire, which isn't in this distro's repositories:"
+  echo "      https://opengamingcollective.github.io/cardwire/getting-started/installation.html"
+fi
 $SUDO systemctl daemon-reload
 $SUDO systemctl enable ghelper-linux-gpu.service
 $SUDO udevadm control --reload

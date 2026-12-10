@@ -70,10 +70,6 @@ def test_cardwire_switches_first_then_stops_apps(st):
     assert st["log"] == [("ctl", "eco"), ("stop", ["chrome"])]
 
 
-def test_firmware_path_stops_apps_first(st):
-    st["backend"] = "sysfs"
-    gpu_switch.run(Ctl(st), "eco", False)
-    assert st["log"] == [("stop", ["chrome"]), ("ctl", "eco")]
 
 
 def test_a_vm_needs_confirmation_and_is_never_stopped_silently(st):

@@ -88,7 +88,7 @@ On Linux each mode is set through asusd or the kernel's `platform_profile`, toge
 3. **Optimized**: Eco on battery, Standard when plugged in
 4. **Ultimate**: the dGPU drives the built-in display (MUX models, 2022 and newer)
 
-Eco and Standard go through [cardwire](https://github.com/OpenGamingCollective/cardwire) when it runs, without a reboot, otherwise through the asus-armoury firmware attributes. supergfxctl is not used: its repository was archived and it is no longer supported. See [GPU](https://bansaidn.es/ghelper-linux/docs/features/gpu).
+Eco and Standard go through [cardwire](https://github.com/OpenGamingCollective/cardwire), without a reboot. cardwire is required: the installer and the app install and start it where the distro packages it. supergfxctl is not used: its repository was archived and it is no longer supported. See [GPU](https://bansaidn.es/ghelper-linux/docs/features/gpu).
 
 ### :penguin: How it works on Linux
 
@@ -104,7 +104,7 @@ Backends are tried in order: **asusd** (asusctl) over D-Bus, then the **kernel's
 | PL1/PL2/fPPT, APU sPPT, TGP, Dynamic Boost, Thermal Target | asus-armoury attributes (asusd or sysfs) |
 | AMD power limits, CPU temp limit, Curve Optimizer | `ryzenadj` through the root helper, re-applied on resume |
 | NVIDIA clock offsets and clock lock | NVML through the root helper |
-| Eco / Standard / Optimized / Ultimate | cardwire, else asus-armoury `dgpu_disable` through the root helper; Ultimate: `gpu_mux_mode` |
+| Eco / Standard / Optimized / Ultimate | cardwire (required); Ultimate: `gpu_mux_mode` |
 | Refresh rate (Auto / low / high), Overdrive, MiniLED, FHD/UHD, HDR | KDE (kscreen-doctor), GNOME (Mutter DisplayConfig), wlroots (wlr-randr), X11 (xrandr); asus-armoury |
 | Gamut (Native / sRGB / DCI-P3), colour temperature, Eyecare | ICC profiles generated from the panel's EDID, applied via KDE or colord; Night Light |
 | Aura keyboard modes per family, per-key Custom, zones, power states | asusd Aura, else `kbd_rgb_mode` (TUF/Vivobook), else hidraw 0x5D |
@@ -143,7 +143,7 @@ bash install.sh
 
 Needs Python 3 with PySide6 and dbus-python (Arch, Fedora, Debian 13 and Ubuntu 26.04 package them; Ubuntu 24.04 and Debian 12 don't, so use the AppImage there). Remove with `bash install.sh --uninstall`. An Arch `PKGBUILD` is in [packaging/aur](packaging/aur).
 
-**Recommended for every install:** `asusctl` from [asus-linux.org](https://asus-linux.org) and [cardwire](https://github.com/OpenGamingCollective/cardwire) for GPU modes. Optional: ryzenadj (AMD), MangoHud (Ally FPS limit).
+**Required for GPU modes:** [cardwire](https://github.com/OpenGamingCollective/cardwire) (installed for you where the distro has it). **Recommended:** `asusctl` from [asus-linux.org](https://asus-linux.org). Optional: ryzenadj (AMD), MangoHud (Ally FPS limit).
 
 ### Command line
 

@@ -355,6 +355,7 @@ class FixtureCase(unittest.TestCase):
         shutil.copytree(os.path.join(FIX, self.fixture), self.root, symlinks=True)
         self._old = sysfs.ROOT
         sysfs.ROOT = self.root
+        self._offline = os.environ.get("GHELPER_OFFLINE")
         os.environ["GHELPER_OFFLINE"] = "1"
         hid.FAKE_LOG.clear()
         self._amb = A.ambient_capture_available
@@ -364,6 +365,10 @@ class FixtureCase(unittest.TestCase):
 
     def tearDown(self):
         sysfs.ROOT = self._old
+        if self._offline is None:              # don't leak offline mode into later tests
+            os.environ.pop("GHELPER_OFFLINE", None)
+        else:
+            os.environ["GHELPER_OFFLINE"] = self._offline
         A.ambient_capture_available = self._amb
         shutil.rmtree(self.tmp)
 

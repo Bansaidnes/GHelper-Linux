@@ -575,11 +575,18 @@ class Controller:
             return False
 
     def finish_calibration(self, measured_rpm: dict[str, int]):
-        """Store measured maxima (100 RPM units like upstream), then restore the current mode."""
+        """Store measured maxima (100 RPM units like upstream), then restore the current mode. A result far below
+        the model's known maximum means the fans never reached full speed (the firmware held them back, or the
+        curve didn't apply): it is dropped, with any earlier stored value, so the scale isn't squeezed (issue #3)."""
         for i, fan in enumerate(("cpu", "gpu", "mid")):
             v = round(measured_rpm.get(fan, 0) / 100)
-            if 30 < v < sensors.FAN_INADEQUATE_MAX:
-                self.cfg[f"fan_max_{i}"] = v
+            if not 30 < v < sensors.FAN_INADEQUATE_MAX:
+                continue
+            if v < sensors.fan_max(self.model.name, i) * 0.75:
+                log.warning("fan calibration: %s fan reached %d00 RPM, too low to be its maximum: not used", fan, v)
+                self.cfg.pop(f"fan_max_{i}", None)
+                continue
+            self.cfg[f"fan_max_{i}"] = v
         sensors.set_fan_max_rpm(sensors.fan_max(self.model.name, 0, self.cfg) * 100)
         self.save()
         try:
@@ -689,6 +696,31 @@ class Controller:
             hz = low if which == "low" else high
         if d["current"] != hz:
             display.set_rate(hz)
+
+    def start_mode(self, on_battery: bool | None) -> str:
+        """At start: the mode last used on this power source (else the last mode), like G-Helper's
+        AutoPerformance on launch; the firmware or asusd often boot in Balanced. Returns the mode now set."""
+        if on_battery is None:                      # before the first sensor poll
+            try:
+                on_battery = sensors.Sensors().read().on_battery
+            except Exception:  # noqa: BLE001
+                on_battery = None
+        want = None
+        if on_battery is not None:
+            want = self.cfg.get("mode_battery" if on_battery else "mode_ac")
+        want = want or self.cfg.get("performance_mode")
+        if want and not power.exists(self.cfg, want):
+            want = None
+        try:
+            cur = self.mode()
+        except asusd.AsusdError:
+            cur = None
+        if want and want != cur:
+            self.cfg["performance_mode"] = want
+            self.apply_mode(want, old=cur, set_profile=True)
+            return want
+        self.apply_mode_settings(cur or "balanced")
+        return cur or "balanced"
 
     # ------------------------------------------------------------ power source
     def on_power_change(self, on_battery: bool):

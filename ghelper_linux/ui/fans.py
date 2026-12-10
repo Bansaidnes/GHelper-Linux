@@ -870,7 +870,7 @@ class FansWindow(QWidget):
             self.btn_calib.setEnabled(True)
             self.result("Calibration failed: custom fan curves could not be set")
             return
-        self.calib = {"max": {"cpu": 0, "gpu": 0, "mid": 0}, "same": 0}
+        self.calib = {"max": {"cpu": 0, "gpu": 0, "mid": 0}, "same": 0, "secs": 0}
         self._calib_timer = QTimer(self)
         self._calib_timer.timeout.connect(self._calib_tick)
         self._calib_timer.start(1000)
@@ -884,15 +884,21 @@ class FansWindow(QWidget):
                 self.calib["max"][fan] = v
                 same = False
         self.calib["same"] = self.calib["same"] + 1 if same else 0
+        self.calib["secs"] += 1
         mx = self.calib["max"]
         text = f"Measuring Max Speed - CPU: {mx['cpu']}, GPU: {mx['gpu']}"
         if mx["mid"] > 1000:
             text += f", Mid: {mx['mid']}"
         self.result(text + f" ({self.calib['same']}s)", gray=True)
-        if self.calib["same"] >= 15:
+        if self.calib["same"] >= 15 and self.calib["secs"] >= 20:     # fans take a while to spin up fully
             self._calib_timer.stop()
             self.ctl.finish_calibration(mx)
             cfg = self.ctl.cfg
+            if not cfg.get("fan_max_0") and not cfg.get("fan_max_1"):
+                self.calib = None
+                self.result("The fans didn't reach full speed: the built-in maximum is used", gray=True)
+                self.btn_calib.setEnabled(True)
+                return
             text = f"Measured - CPU: {cfg.get('fan_max_0', 0) * 100}"
             if cfg.get("fan_max_1"):
                 text += f", GPU: {cfg['fan_max_1'] * 100}"

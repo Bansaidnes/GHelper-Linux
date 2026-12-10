@@ -8,7 +8,7 @@ There are two ways to install G-Helper Linux:
 - **The AppImage** (recommended): one file that brings its own Python and Qt. Nothing else to install, and it runs on distributions that don't package PySide6, such as Ubuntu 24.04.
 - **From source**: a git checkout plus `install.sh`, using your distribution's Python packages. Use this if you want to follow `main` or change the code.
 
-Either way, `asusctl` from [asus-linux.org](https://asus-linux.org) and [cardwire](https://github.com/OpenGamingCollective/cardwire) are recommended for the full feature set. The app also works without them, through the kernel's own interfaces. See [Backends](hardware/backends.md).
+Either way, GPU modes need [cardwire](https://github.com/OpenGamingCollective/cardwire); the installer and the app install it where the distro has it. `asusctl` from [asus-linux.org](https://asus-linux.org) is recommended for the full feature set; the app also works without it, through the kernel's own interfaces. See [Backends](hardware/backends.md).
 
 ## Quick install
 
@@ -72,7 +72,7 @@ The AppImage has no GLib main loop for Python, so the XDG GlobalShortcuts portal
 | Required | PySide6 (Qt for Python 6) | The `QtWidgets` and `QtNetwork` modules. |
 | Required | dbus-python | |
 | Recommended | `asusctl` (the `asusd` daemon) | From [asus-linux.org](https://asus-linux.org). |
-| Recommended | `cardwire` (the `cardwired` daemon) | Eco and Standard without a reboot. From [cardwire](https://github.com/OpenGamingCollective/cardwire). |
+| Required for GPU modes | `cardwire` (the `cardwired` daemon) | Eco, Standard and Optimized. From [cardwire](https://github.com/OpenGamingCollective/cardwire); installed for you on CachyOS and on Fedora with Terra. |
 | Optional | numpy | Faster audio analysis for audio-reactive lighting. |
 | Optional | python-evdev | Used for hotkey decoding. |
 | Optional | `ryzenadj` | AMD power limits and Curve Optimizer. |
@@ -134,7 +134,7 @@ Install PySide6 and dbus-python with pip, and numpy, evdev, `ryzenadj` and Mango
 pip install --user PySide6 dbus-python
 ```
 
-Install `asusctl` and `cardwire` separately for the full feature set. See [Linux distributions and desktops](hardware/linux.md).
+Install `cardwire` (required for GPU modes) and `asusctl` separately. See [Linux distributions and desktops](hardware/linux.md).
 
 ### Run install.sh
 
@@ -218,7 +218,7 @@ cd packaging/aur
 makepkg -si
 ```
 
-The package downloads the source for the version in the `PKGBUILD` (currently 0.4.0), installs the Python package system-wide, and puts the helper at `/usr/lib/ghelper-linux/ghelper-linux-helper`. It depends on `python`, `pyside6`, `python-dbus` and `polkit`, and lists `asusctl`, `cardwire`, `python-numpy`, `python-evdev`, `ryzenadj`, `mangohud`, `nvidia-utils` and `lsp-plugins-lv2` as optional dependencies.
+The package downloads the source for the version in the `PKGBUILD` (currently 0.4.0), installs the Python package system-wide, and puts the helper at `/usr/lib/ghelper-linux/ghelper-linux-helper`. It depends on `python`, `pyside6`, `python-dbus`, `polkit` and `cardwire`, and lists `asusctl`, `python-numpy`, `python-evdev`, `ryzenadj`, `mangohud`, `nvidia-utils` and `lsp-plugins-lv2` as optional dependencies.
 
 ## Run from a git checkout
 

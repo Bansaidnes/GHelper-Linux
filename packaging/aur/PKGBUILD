@@ -7,11 +7,10 @@ pkgdesc="Linux port of G-Helper: control center for ASUS ROG, TUF, Zephyrus, Str
 arch=('x86_64')
 url="https://github.com/Bansaidnes/GHelper-Linux"
 license=('GPL-3.0-only')
-depends=('python' 'pyside6' 'python-dbus' 'polkit')
+depends=('python' 'pyside6' 'python-dbus' 'polkit' 'cardwire')
 makedepends=('gcc' 'make' 'wayland')
 optdepends=('asusctl: asusd backend (recommended)'
             'pciutils: XG Mobile on/off without a reboot (setpci)'
-            'cardwire: GPU mode switching without a reboot (recommended)'
             'python-numpy: faster audio analysis for audio-reactive lighting'
             'python-evdev: hotkey decoding'
             'ryzenadj: AMD power limits and Curve Optimizer'

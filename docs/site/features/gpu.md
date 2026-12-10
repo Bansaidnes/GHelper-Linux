@@ -22,12 +22,17 @@ The title of the panel names the active state: iGPU only, iGPU + dGPU or dGPU ex
 
 G-Helper Linux uses the first of these that works:
 
-1. **cardwire.** When `cardwired` runs, Eco is `cardwire set integrated` and Standard is `cardwire set hybrid`. Neither needs a reboot or a logout. cardwire's Smart mode is shown as Standard. Ultimate is the firmware MUX switch below.
-2. **ASUS firmware attributes.** Without cardwire, the app writes `dgpu_disable` and `gpu_mux_mode` (from `asus-armoury`, or the older `asus-nb-wmi` nodes). Eco and Standard go through the root helper's `dgpu off` and `dgpu on`. Before it detaches the GPU and its audio function from the PCI bus and sets `dgpu_disable`, the helper stops the services that hold the card (`cardwired`, `nvidia-powerd`, `nvidia-persistenced`). It then refuses the switch while any process, of any user, still has the card open: the NVIDIA driver waits forever in its PCI remove while the card is in use. Going back to Standard sets `dgpu_disable` to 0 and rescans the PCI bus. Ultimate is the MUX switch.
+GPU modes go through [cardwire](https://github.com/OpenGamingCollective/cardwire). Eco is `cardwire set integrated` and Standard is `cardwire set hybrid` (or `smart`, below). Neither needs a reboot or a logout, and both work while the desktop has the NVIDIA card open: cardwire blocks the card and lets it power down instead of taking it off the PCI bus. cardwire's Smart mode is shown as Standard. Ultimate is the firmware MUX switch (`gpu_mux_mode`) and needs a reboot.
 
-supergfxd is not used: its repository was archived upstream and it is no longer supported. Get [cardwire](https://github.com/OpenGamingCollective/cardwire) instead.
+cardwire is required, and the app keeps it that way:
 
-While supergfxd still runs, the GPU panel shows **Switch to cardwire (fixes Eco switching)**, and Eco and Standard are refused: supergfxd switches the dGPU back on whenever it restarts, which would undo Eco. The button installs cardwire where the distro packages it (CachyOS does; it asks for your password), stops and disables supergfxd, powers the dGPU back on if supergfxd had cut it, and starts `cardwired`. Elsewhere, install cardwire yourself (AUR: `cardwire-bin`) and press the button again.
+- At every start, if cardwire is installed but `cardwired` isn't running, or supergfxd is back, the app runs the root helper's `use-cardwire`: supergfxd is stopped and disabled, a firmware Eco left behind by supergfxd or an older version of this app is undone, and `cardwired` is enabled and started. In the active session this needs no password.
+- If cardwire doesn't offer Eco, the app restarts `cardwired` once. cardwire decides which GPU is discrete when it starts, and early in boot the NVIDIA driver may not answer yet: the laptop is then treated as a desktop with two GPUs (Hybrid and Manual only). `cardwire list` shows it: the NVIDIA GPU without a mark under DISCRETE.
+- Without cardwire, the GPU panel shows **Install cardwire for GPU modes**. It installs cardwire where the distro has it (CachyOS's repository, or Fedora with Terra; it asks for your password) and starts it. Elsewhere it opens [cardwire's install guide](https://opengamingcollective.github.io/cardwire/getting-started/installation.html) (AUR: `cardwire-bin`; Debian and Ubuntu: the `.deb` from its releases); press the button again afterwards.
+
+`install.sh` and the AUR package install cardwire too, where they can.
+
+supergfxd is not used: its repository was archived upstream, and it switches the dGPU back on whenever it restarts, which undoes Eco.
 
 Some models (the GV601RE) leave asus-armoury's `pending_reboot` at 1 after every XG Mobile switch. The app only asks for a reboot when its own switch set the flag.
 
@@ -40,7 +45,7 @@ Apps that use the NVIDIA GPU block Eco. When you choose Eco, the app lists them 
 On models whose dGPU cannot be switched off, a **Stop GPU Applications** button takes the place of Eco.
 
 > [!NOTE]
-> Only processes of your own user are checked. If another user's process holds the GPU, the switch can fail. Without cardwire, the root helper sees every process and names the one that holds the card.
+> Only processes of your own user are checked.
 
 ### Optimized
 

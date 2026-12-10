@@ -83,16 +83,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_firmware_eco_refused_while_supergfxd_runs(monkeypatch):
-    """supergfxd switches the dGPU back on when it restarts: the app points to cardwire instead of fighting it."""
-    from ghelper_linux.backend import gfx
-    monkeypatch.setattr(gfx, "backend", lambda: "sysfs")
-    monkeypatch.setattr(gfx, "_sysfs_mode", lambda: "standard")
-    monkeypatch.setattr(gfx, "_attr", lambda name: f"/fake/{name}")
-    monkeypatch.setattr(gfx, "gpu_processes", lambda: [])
-    monkeypatch.setattr(gfx, "supergfxd_active", lambda: True)
-    with pytest.raises(gfx.GfxError, match="cardwire"):
-        gfx.set_mode("eco")
 
 
 def test_sync_gpu_attrs_gives_asusd_the_current_values(monkeypatch):
@@ -220,3 +210,38 @@ def test_config_saves_from_several_threads(tmp_path, monkeypatch):
     import json
     assert json.loads((tmp_path / "config.json").read_text())["j"] == 29
     assert [p.name for p in tmp_path.iterdir()] == ["config.json"]       # no temp files left behind
+
+
+def test_start_mode_restores_the_mode_for_the_power_source():
+    """Issue #3: the app started in Balanced (the firmware's boot mode) instead of the last mode."""
+    from types import SimpleNamespace as NS
+
+    from ghelper_linux.controller import Controller
+    calls = []
+    c = Controller.__new__(Controller)
+    c.cfg = {"mode_ac": "turbo", "mode_battery": "silent", "performance_mode": "silent"}
+    c.platform = NS(mode=lambda: "balanced")
+    c.apply_mode = lambda m, old=None, set_profile=True: calls.append(("apply", m, old))
+    c.apply_mode_settings = lambda m: calls.append(("settings", m))
+    assert c.start_mode(False) == "turbo" and calls[-1] == ("apply", "turbo", "balanced")
+    assert c.start_mode(True) == "silent" and c.cfg["performance_mode"] == "silent"
+    c.cfg = {}
+    assert c.start_mode(False) == "balanced" and calls[-1] == ("settings", "balanced")     # nothing saved yet
+
+
+def test_calibration_ignores_fans_that_never_reached_full_speed(monkeypatch):
+    """Issue #3: a calibration that stored 5200/3400 RPM squeezed the fan scale. Results far below the model's
+    maximum are dropped (with any earlier stored value); plausible ones are kept."""
+    from types import SimpleNamespace as NS
+
+    from ghelper_linux.backend import sensors
+    from ghelper_linux.controller import Controller
+    c = Controller.__new__(Controller)
+    c.model = NS(name="GU605CW")
+    c.cfg = {"fan_max_1": 34, "performance_mode": "balanced"}
+    c.save = lambda: None
+    c.set_mode = lambda m: None
+    monkeypatch.setattr(sensors, "set_fan_max_rpm", lambda v: None)
+    default = sensors.fan_max("GU605CW", 0)
+    c.finish_calibration({"cpu": default * 100, "gpu": 3400, "mid": 0})
+    assert c.cfg.get("fan_max_0") == default and "fan_max_1" not in c.cfg

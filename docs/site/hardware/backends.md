@@ -18,7 +18,7 @@ When asusd is running, the app uses it for modes, fan curves, power limits and t
 | Daemon | How the app uses it |
 |---|---|
 | `asusd` | Preferred backend for modes, fan curves, power limits, Aura, Slash, AniMe Matrix and the charge limit. |
-| `cardwired` ([cardwire](https://github.com/OpenGamingCollective/cardwire)) | Preferred backend for Eco and Standard, both without a reboot. Without it, the app uses the `dgpu_disable` or `gpu_mux_mode` firmware attribute through the root helper. supergfxd is not used. |
+| `cardwired` ([cardwire](https://github.com/OpenGamingCollective/cardwire)) | Required for Eco, Standard and Optimized, all without a reboot. The app keeps `cardwired` enabled and running, and offers to install it when it is missing. supergfxd is not used. |
 | `power-profiles-daemon` or `tuned-ppd` | When one of them runs and asusd does not, the app sets the profile through the daemon so its state and your desktop's power slider stay in agreement. With asusd running, asusd writes the kernel attribute and the daemon follows. |
 | HHD (Handheld Daemon) or InputPlumber | On the ROG Ally, the controller belongs to these. If either one runs, the app leaves the controller alone. |
 | `nvidia-powerd` | Sets the live Dynamic Boost limit on NVIDIA laptops. The GPU tab of the Fans + Power window shows its state and a **Start nvidia-powerd** button. See [GPU](features/gpu.md). |
@@ -42,7 +42,7 @@ A feature that depends on one of these is not shown if your kernel does not prov
 | CPU, platform and GPU power limits, Dynamic Boost, Thermal Target | asus-armoury attributes, through asusd or sysfs. |
 | AMD power limits, CPU temperature limit, Curve Optimizer | `ryzenadj` through the root helper. Re-applied on resume. |
 | NVIDIA clock offsets and clock lock | NVML through the root helper. |
-| GPU mode (Eco, Standard, Optimized, Ultimate) | cardwire, else the asus-armoury `dgpu_disable` attribute. Ultimate is always the `gpu_mux_mode` attribute. |
+| GPU mode (Eco, Standard, Optimized, Ultimate) | cardwire. Ultimate is always the `gpu_mux_mode` attribute. |
 | Refresh rate, HDR | Your desktop. See [Linux distributions and desktops](hardware/linux.md). |
 | Overdrive, MiniLED, FHD and UHD panel mode | asus-armoury attributes. |
 | Gamut, colour temperature, Eyecare | ICC profiles generated from the panel's EDID, loaded through KDE or colord, and Night Light. |

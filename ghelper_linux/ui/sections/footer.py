@@ -67,6 +67,16 @@ class FooterSection(Section):
         self.update_done.connect(self._update_finished)
         self.update_progress.connect(self._show_progress)
         self.on_result(self.checker.latest)
+        # Linux: the app mostly sits in the tray, so check from there too (a minute after start, then hourly;
+        # GitHub is asked at most every INTERVAL), and say so in a notification once per version
+        from PySide6.QtCore import QTimer
+        self._upd_timer = QTimer(self)
+        self._upd_timer.timeout.connect(self._tray_check)
+        self._upd_timer.start(3600 * 1000)
+        QTimer.singleShot(60 * 1000, self._tray_check)
+
+    def _tray_check(self):
+        self.checker.check()
 
     # upstream checks when the Settings window becomes visible (CheckForUpdates, every 12 h)
     def showEvent(self, e):
@@ -80,6 +90,13 @@ class FooterSection(Section):
         self.lab_version.setText(label(__version__, latest["tag"] if latest else None))
         self.lab_version.setStyleSheet(f"color: {COLOR_TURBO};" if latest else "")
         self.update_url = latest["url"] if latest else RELEASES_URL
+        if latest and not self.win.isVisible() and self.ctl.cfg.get("skip_version") != latest["tag"] \
+                and self.ctl.cfg.get("update_notified") != latest["tag"]:
+            self.ctl.cfg["update_notified"] = latest["tag"]
+            self.ctl.save()
+            from ...desktop.base import alert
+            alert(f"G-Helper Linux {latest['tag']} is available",
+                  "Open G-Helper Linux and click the version at the bottom to update.", "system-software-update")
         if latest and not self.asked and self.ctl.cfg.get("skip_version") != latest["tag"] and self.win.isVisible():
             self.asked = True                      # AutoUpdateControl: ask once; "No" skips this version
             ans = QMessageBox.question(self.win, "Update", f"G-Helper Linux {latest['tag']} is available "
