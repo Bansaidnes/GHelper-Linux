@@ -278,15 +278,17 @@ def mic_port(sys_: Sys, device: str) -> str:
 
 
 INTERNAL_MIC = "analog-input-internal-mic"
-JACK_MICS = ("analog-input-headset-mic", "analog-input-mic")    # the combo jack's mic, by ACP's name for it
-# ACP input port -> the codec's capture-mux item ("Mic" is the jack's mic pin, 0x19, on the GU605 quirk)
+# The combo jack's mic. Only the headset-mic port: a plain jack "Mic" (no headset mode) carries noise, not the
+# headset's mic, on the Zephyrus, so switching to it would silence calls.
+JACK_MICS = ("analog-input-headset-mic",)
+# ACP input port -> the codec's capture-mux item. In headset mode the kernel only connects the jack's mic while
+# the mux is on "Headset Mic" (alc_update_headset_mode).
 MUX_ITEMS = {"headset-mic": "Headset Mic", "internal-mic": "Internal Mic", "analog-input-mic": "Mic"}
 
 
 def follow_jack(sys_: Sys, sink: Sink, last: tuple | None) -> str:
     """Move the input to the jack's mic when headphones go in, and back to the internal mic when they come out.
-    The combo jack's mic pin on the Zephyrus never reports a plug, so PipeWire lists it as unplugged and never
-    picks it itself. Only on a plug or unplug, so a manual choice in between stays. Returns the active port."""
+    PipeWire ranks the internal mic above the headset mic, so it never picks the headset's by itself. Only on a plug or unplug, so a manual choice in between stays. Returns the active port."""
     src = find_source(sys_, sink.device)
     if src is None:
         return ""

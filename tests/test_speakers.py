@@ -216,13 +216,23 @@ def _source(fake, port, ports=("analog-input-internal-mic", "analog-input-headse
                      "ports": [{"name": p} for p in ports], "properties": {"device.name": dev}}]
 
 
-GU605_PORTS = ("analog-input-internal-mic", "analog-input-mic")    # kernel GU605 quirk: plain jack "Mic", no sense
+GU605_PORTS = ("analog-input-internal-mic", "analog-input-headset-mic")     # headset-mode patch on the GU605
+
+
+def test_daemon_never_moves_to_a_plain_jack_mic(fake):
+    """Without headset mode the jack's plain "Mic" input carries noise, not the headset's mic."""
+    fake.sinks = _sinks()
+    _source(fake, "analog-input-internal-mic", ("analog-input-internal-mic", "analog-input-mic"))
+    last = sp.daemon_step(fake, None)
+    fake.sinks = _sinks(port="analog-output-headphones")
+    sp.daemon_step(fake, last)
+    assert not any(c[:2] == ("pactl", "set-source-port") for c in fake.calls)
 
 
 def test_daemon_moves_the_mic_to_the_jack_when_headphones_go_in(fake):
-    """The Zephyrus' jack mic pin never senses a plug: PipeWire lists it as unplugged and never picks it, and under
-    software volume nothing set the capture mux either. Plugging in now selects the jack's mic, unplugging the
-    internal mic again."""
+    """PipeWire ranks the internal mic above the headset's and, under software volume, never sets the capture mux:
+    in headset mode the jack's mic stayed off. Plugging in now selects the headset mic, unplugging the internal
+    mic again."""
     fake.sinks = _sinks()
     _source(fake, "analog-input-internal-mic", GU605_PORTS)
     last = sp.daemon_step(fake, None)
@@ -230,14 +240,15 @@ def test_daemon_moves_the_mic_to_the_jack_when_headphones_go_in(fake):
     fake.calls.clear()
     fake.sinks = _sinks(port="analog-output-headphones")
     last = sp.daemon_step(fake, last)
-    assert ("pactl", "set-source-port", "alsa_input.pci-0000_00_1f.3.analog-stereo", "analog-input-mic") in fake.calls
-    assert ("amixer", "-c", "1", "-q", "sset", "Mic", "cap") in fake.calls
+    assert ("pactl", "set-source-port", "alsa_input.pci-0000_00_1f.3.analog-stereo",
+            "analog-input-headset-mic") in fake.calls
+    assert ("amixer", "-c", "1", "-q", "sset", "Headset Mic", "cap") in fake.calls
     fake.calls.clear()
     fake.sources[0]["active_port"] = "analog-input-internal-mic"     # user picks the laptop mic by hand
     last = sp.daemon_step(fake, last)
     assert not any(c[:2] == ("pactl", "set-source-port") for c in fake.calls)    # a manual choice stays
     assert ("amixer", "-c", "1", "-q", "sset", "Internal Mic", "cap") in fake.calls
-    fake.sources[0]["active_port"] = "analog-input-mic"
+    fake.sources[0]["active_port"] = "analog-input-headset-mic"
     last = sp.daemon_step(fake, last)
     fake.calls.clear()
     fake.sinks = _sinks()                                              # unplugged
