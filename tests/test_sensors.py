@@ -297,11 +297,16 @@ def test_gfx_cardwire_switches_without_a_reboot(tmp_path, monkeypatch):
     gfx._pending.clear()
 
 
-def test_gfx_cardwire_refuses_eco_while_apps_use_the_dgpu(tmp_path, monkeypatch):
+def test_gfx_cardwire_switches_eco_while_apps_use_the_dgpu(tmp_path, monkeypatch):
+    """cardwire blocks the dGPU first; the GPU panel stops the apps after, so a restarted GPU process (Chrome)
+    lands on the iGPU instead of grabbing the dGPU again."""
     _cw_root(tmp_path, monkeypatch)
-    monkeypatch.setattr(gfx, "gpu_processes", lambda: [(1, "game")])
-    with pytest.raises(gfx.GfxError, match="Apps are still using"):
-        gfx.set_mode("eco")
+    monkeypatch.setattr(gfx, "gpu_processes", lambda: [(1, "chrome")])
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **_kw: calls.append(cmd) or subprocess.CompletedProcess(
+        cmd, 0, "", ""))
+    assert gfx.set_mode("eco") == "nothing"
+    assert ["cardwire", "set", "integrated"] in calls
 
 
 def test_gfx_stale_pending_reboot_flag_is_not_a_pending_reboot(tmp_path, monkeypatch):

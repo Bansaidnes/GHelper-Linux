@@ -217,8 +217,8 @@ def _cardwire_set_mode(name: str) -> str:
         return "nothing"
     if name == "ultimate" or cur == "ultimate":
         return _mux_switch(name)
-    if name == "eco" and gpu_processes():
-        raise GfxError("Apps are still using the dGPU")
+    # No refusal while apps hold the dGPU: cardwire blocks new opens, so the caller stops them *after* the switch
+    # (an app that restarts its GPU process, like Chrome, then lands on the iGPU instead of grabbing the dGPU again).
     try:
         r = subprocess.run(["cardwire", "set", MODE_TO_CW[name]], stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=60)

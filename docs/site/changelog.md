@@ -16,6 +16,7 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 ### Fixed
 
 - Eco no longer hangs when a service still holds the dGPU.
+- With cardwire, Eco no longer fails while Chrome (or another app that restarts its GPU process) is open: the dGPU is blocked first, then the apps are stopped, and they come back on the iGPU.
 - The RX 6850M XT XG Mobile switches off again (the live switch only handles NVIDIA docks; AMD docks use the firmware switch both ways).
 - Eco and Standard are refused while supergfxd runs, since it switched the dGPU back on whenever it restarted.
 

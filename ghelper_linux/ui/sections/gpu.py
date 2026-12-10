@@ -315,19 +315,24 @@ class GpuSection(Section):
                                        "Continue?") != QMessageBox.Yes:
             self.refresh()
             return
-        if m in ("eco", "optimized") and not self.stop_gpu_apps(m):
+        # cardwire blocks the dGPU first and the apps are stopped after; elsewhere they must be gone before
+        stop_after = gfx.backend() == "cardwire"
+        if m in ("eco", "optimized") and not self.stop_gpu_apps(m, kill=not stop_after):
             self.refresh()
             return
         try:
             action = self.ctl.set_gpu_mode(m, bool(self.win.on_battery))
+            if stop_after and gfx.mode() == "eco" and gfx.gpu_processes():
+                gfx.stop_gpu_apps()
             if action in ("logout", "reboot"):
                 QMessageBox.information(self, "GPU Mode", f"GPU mode change will finish after you {action}.")
         except Exception as e:  # noqa: BLE001
             self.win.err("Changing GPU mode", e)
         self.refresh()
 
-    def stop_gpu_apps(self, m) -> bool:
-        """Apps holding the dGPU block Eco (G-Helper: 'Stop GPU applications'). False = user cancelled."""
+    def stop_gpu_apps(self, m, kill: bool = True) -> bool:
+        """Apps holding the dGPU block Eco (G-Helper: 'Stop GPU applications'). False = user cancelled.
+        kill=False only asks: the caller stops them after the switch."""
         if m == "optimized" and self.ctl.optimized_target(bool(self.win.on_battery)) != "eco":
             return True
         try:
@@ -341,5 +346,6 @@ class GpuSection(Section):
                 self, "Eco mode", f"These apps are using the dedicated GPU and block Eco mode:\n{names}\n\nStop them?"
         ) != QMessageBox.Yes:
             return False
-        gfx.stop_gpu_apps()
+        if kill:
+            gfx.stop_gpu_apps()
         return True
