@@ -93,3 +93,14 @@ def test_diagnostics_issue_url_has_the_version():
     from ghelper_linux import __version__
     url = diagnostics.issue_url()
     assert url.startswith(diagnostics.ISSUES + "?body=") and __version__ in url
+
+
+def test_upower_fix_sets_our_limit_again(monkeypatch):
+    """UPower writes 100 when it turns its own limit off: the app's limit is set again after."""
+    order = []
+    monkeypatch.setattr(conflicts, "_with_battery", lambda fn: order.append("upower off") or True)
+    conflicts.fix(conflicts.Conflict("upower", "x", "y"), lambda: order.append("ours again"))
+    assert order == ["upower off", "ours again"]
+    monkeypatch.setattr(conflicts, "_with_battery", lambda fn: None)
+    with pytest.raises(RuntimeError, match="battery"):
+        conflicts.fix(conflicts.Conflict("upower", "x", "y"))

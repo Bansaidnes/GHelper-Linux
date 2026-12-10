@@ -60,8 +60,9 @@ def switch(on: bool, value: int = 1) -> tuple[bool, str]:
         time.sleep(0.5)             # a sensor read that already opened NVML finishes and closes it
         p = subprocess.run(["pkexec", sysfs.HELPER, "xgm", mode], stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=TIMEOUT_S)
-    except subprocess.TimeoutExpired:
-        # pkexec gave up waiting, but the unit may still be switching: never start a second switch on top of it
+    except (subprocess.TimeoutExpired, PermissionError):
+        # we gave up waiting (PermissionError: the timeout's kill() of the now root-owned child was refused), but
+        # the unit may still be switching: never start a second switch on top of it
         return _after_timeout(mode, started)
     except OSError as e:
         return False, f"XG Mobile switch: {e}"

@@ -1,6 +1,8 @@
 """XG Mobile switch from the app: availability, the helper call and its messages."""
 import subprocess
 
+import pytest
+
 from ghelper_linux.backend import xgm_live
 
 
@@ -125,14 +127,15 @@ def test_timeout_waits_for_the_unit_and_reads_its_result(tmp_path, monkeypatch):
     assert xgm_live.last_code == 0 and not xgm_live.busy
 
 
-def test_timeout_without_a_result_is_unknown(tmp_path, monkeypatch):
+@pytest.mark.parametrize("exc", ["timeout", "perm"])
+def test_timeout_without_a_result_is_unknown(tmp_path, monkeypatch, exc):
     setup(tmp_path, monkeypatch)
     monkeypatch.setattr(xgm_live, "RESULT", str(tmp_path / "none"))
     monkeypatch.setattr(xgm_live.time, "sleep", lambda s: None)
 
     def run(cmd, **kw):
-        if cmd[0] == "pkexec":
-            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        if cmd[0] == "pkexec":       # "perm": subprocess.run's kill() of the root-owned child after the timeout
+            raise subprocess.TimeoutExpired(cmd, 1) if exc == "timeout" else PermissionError(1, "not permitted")
         return subprocess.CompletedProcess(cmd, 3)
     monkeypatch.setattr(subprocess, "run", run)
     ok, msg = xgm_live.switch(False)

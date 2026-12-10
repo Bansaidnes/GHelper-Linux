@@ -175,3 +175,11 @@ def test_lamparray_control_reapplies_the_power_flags(monkeypatch):
     b._power = ("flags", "fam")
     assert b._lamp_direct([(1, 2, 3)], keys=True)
     assert calls == ["control", ("power", "flags"), "lamps"]
+
+
+def test_half_state_left_alone_in_cardwires_eco(fw, monkeypatch):
+    """cardwire Integrated with dgpu_disable=0 and no dGPU on the bus is Eco, not the GU605 half-state."""
+    fw["present"] = False
+    monkeypatch.setattr(gfx, "_cardwire", lambda method=None: gfx.CW_INTEGRATED if method is None else None)
+    ctl = NS(model=model(is_standard_force_fix=True), cfg={})
+    assert gpu_switch.boot_probe(ctl, False) == "" and fw["helper"] == []

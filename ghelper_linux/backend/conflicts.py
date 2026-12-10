@@ -13,6 +13,7 @@ import os
 import subprocess
 from dataclasses import dataclass
 
+DEV = "org.freedesktop.UPower.Device"
 UNITS = {"tlp.service": "TLP", "auto-cpufreq.service": "auto-cpufreq", "tuned.service": "TuneD"}
 ENVY_FILES = ("/etc/modprobe.d/blacklist-nvidia.conf", "/lib/udev/rules.d/50-remove-nvidia.rules",
               "/etc/udev/rules.d/50-remove-nvidia.rules")
@@ -44,32 +45,35 @@ def _envycontrol() -> bool:
     return False
 
 
-def _upower_battery():
+def _with_battery(fn):
+    """fn(device_object, properties) on UPower's laptop battery, over a private bus (called from worker
+    threads); None when there is no such battery."""
     import dbus
-    bus = dbus.SystemBus()
-    up = dbus.Interface(bus.get_object("org.freedesktop.UPower", "/org/freedesktop/UPower"),
-                        "org.freedesktop.UPower")
-    for path in up.EnumerateDevices():
-        obj = bus.get_object("org.freedesktop.UPower", path)
-        props = dbus.Interface(obj, "org.freedesktop.DBus.Properties")
-        try:
-            if int(props.Get("org.freedesktop.UPower.Device", "Type")) == 2 and \
-                    bool(props.Get("org.freedesktop.UPower.Device", "PowerSupply")):
-                return obj, props
-        except dbus.DBusException:
-            continue
-    return None, None
+    bus = dbus.SystemBus(private=True)
+    try:
+        up = dbus.Interface(bus.get_object("org.freedesktop.UPower", "/org/freedesktop/UPower"),
+                            "org.freedesktop.UPower")
+        for path in up.EnumerateDevices():
+            obj = bus.get_object("org.freedesktop.UPower", path)
+            props = dbus.Interface(obj, "org.freedesktop.DBus.Properties")
+            try:
+                if int(props.Get(DEV, "Type")) == 2 and bool(props.Get(DEV, "PowerSupply")):
+                    return fn(obj, props)
+            except dbus.DBusException:
+                continue
+        return None
+    finally:
+        bus.close()
 
 
 def upower_threshold() -> int | None:
     """UPower's end threshold while its charge limit is on (UPower 1.90+), else None."""
+    def read(_obj, props):
+        if not bool(props.Get(DEV, "ChargeThresholdEnabled")):
+            return None
+        return int(props.Get(DEV, "ChargeEndThreshold"))
     try:
-        _obj, props = _upower_battery()
-        if props is None:
-            return None
-        if not bool(props.Get("org.freedesktop.UPower.Device", "ChargeThresholdEnabled")):
-            return None
-        return int(props.Get("org.freedesktop.UPower.Device", "ChargeEndThreshold"))
+        return _with_battery(read)
     except Exception:  # noqa: BLE001 - no UPower, an older one, no battery
         return None
 
@@ -90,18 +94,19 @@ def find(charge_limit: int | None) -> list[Conflict]:
     return out
 
 
-def fix(c: Conflict) -> str:
-    """Blocking (pkexec / polkit may ask for the password): call it off the GUI thread."""
+def fix(c: Conflict, set_limit=None) -> str:
+    """Blocking (pkexec / polkit may ask for the password): call it off the GUI thread. set_limit(): the app's
+    own charge limit, set again after UPower's is off (UPower writes 100 when it turns its limit off)."""
     if c.key in UNITS:
         from .. import sysfs
         sysfs.run_helper("disable-conflict", c.key)
         return f"{UNITS[c.key]} turned off"
     if c.key == "upower":
         import dbus
-        obj, _props = _upower_battery()
-        if obj is None:
+        if _with_battery(lambda obj, _p: dbus.Interface(obj, DEV).EnableChargeThreshold(False) or True) is None:
             raise RuntimeError("UPower battery not found")
-        dbus.Interface(obj, "org.freedesktop.UPower.Device").EnableChargeThreshold(False)
+        if set_limit:
+            set_limit()
         return "The desktop's charge limit is off"
     raise RuntimeError("nothing to fix automatically")
 

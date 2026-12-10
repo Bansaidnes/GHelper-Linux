@@ -395,7 +395,9 @@ class ExtraWindow(QWidget):
                 self._err(c.fix, res)
             self.check_conflicts()
         self._fbg.done.connect(done)
-        self._fbg.run(lambda: conflicts.fix(c))
+        limit = self.ctl.cfg.get("charge_limit")
+        again = (lambda: self.ctl.set_charge_limit(int(limit))) if limit else None
+        self._fbg.run(lambda: conflicts.fix(c, again))
 
     def copy_xgm_report(self):
         from PySide6.QtGui import QGuiApplication

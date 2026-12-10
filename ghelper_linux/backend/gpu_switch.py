@@ -166,7 +166,8 @@ def boot_probe(ctl, on_battery: bool) -> str:
         xg = gfx._attr("egpu_enable")
         xg_on = bool(xg) and sysfs.read_int(xg) not in (None, 0)
         present = pci.dgpu() is not None
-        if m.is_standard_force_fix and flag == 0 and not present and not xg_on:
+        cw_eco = gfx._cardwire() == gfx.CW_INTEGRATED      # cardwire's own Eco may take the dGPU off the bus
+        if m.is_standard_force_fix and flag == 0 and not present and not xg_on and not cw_eco:
             gfx._dgpu_helper("on")
             return "dGPU was missing in Standard: powered on again"
         if m.is_eco_boot_fix and flag == 1 and present:
