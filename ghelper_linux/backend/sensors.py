@@ -193,6 +193,9 @@ def _amdgpu(g: pci.GPU) -> GpuReading:
 def _nvidia(g: pci.GPU) -> GpuReading:
     # Open NVML only for this read: holding it open keeps the dGPU awake (battery drain).
     r = GpuReading()
+    from . import xgm_live
+    if xgm_live.busy:               # the XG Mobile switch is unplugging the card
+        return r
     try:
         from .nvml import Nvml
         nv = Nvml(bus_id=g.bus_id)
@@ -245,6 +248,7 @@ class Snapshot:
     ac_online: bool = False      # any Mains / USB-PD source online
     usb_c: bool = False          # charging over USB-C (ucsi)
     fan_max_rpm: int | None = None
+    xg_mobile: bool = False      # the XG Mobile is the active GPU: gpu_temp is the dock's, gpu_fan_rpm the idle laptop fan
 
     @staticmethod
     def pct(rpm: int | None, max_rpm: int | None = None) -> int | None:
@@ -258,6 +262,17 @@ class Sensors:
         self.asus = _hwmon("asus")
         self.core = _hwmon("coretemp")
         self.bat = next(iter(batteries()), None)
+        self._xg = False
+
+    def xg_mobile(self) -> bool:
+        """egpu_enable, but not read while the XG Mobile switch runs: the firmware call blocks every read of it."""
+        from . import screenpad, xgm_live
+        if not xgm_live.busy:
+            try:
+                self._xg = screenpad.XG_MOBILE.available() and screenpad.xg_active()
+            except Exception:  # noqa: BLE001
+                self._xg = False
+        return self._xg
 
     def read(self) -> Snapshot:
         gpu = gpu_reading()
@@ -273,4 +288,4 @@ class Sensors:
         online = ac_online()
         return Snapshot(cpu_temp_c(), gpu.temp, f.get("cpu_fan"), f.get("gpu_fan"), gpu.power_w, bw, pct, status,
                         bool(self.bat) and not online, f.get("mid_fan"), f, gpu.usage, bool(self.bat), online,
-                        usb_c_power(), self.fan_max_rpm)
+                        usb_c_power(), self.fan_max_rpm, self.xg_mobile())

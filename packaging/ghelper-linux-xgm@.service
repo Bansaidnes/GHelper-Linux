@@ -1,0 +1,10 @@
+[Unit]
+Description=G-Helper Linux: XG Mobile %i without a reboot
+ConditionPathExists=/usr/local/libexec/ghelper-linux-helper
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/ghelper-linux-helper xgm-switch %i
+# ~45 s normally, most of it in the firmware call; on timeout the helper's TERM handler puts the link, the card
+# and the services back.
+TimeoutStartSec=300

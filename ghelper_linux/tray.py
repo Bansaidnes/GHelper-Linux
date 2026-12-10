@@ -21,13 +21,16 @@ def icon_file(gpu: str, bw: bool = False, dark: bool = False) -> str:
 
 def tooltip(mode_name: str, gpu_mode: str | None, snap=None, fan_text=None) -> str:
     """'Balanced - GPU Standard', then CPU/GPU temperature and fan, then battery (RefreshSensors tray text)."""
-    head = mode_name + (f" - GPU {gpu_mode.capitalize()}" if gpu_mode else "")
+    xg = bool(getattr(snap, "xg_mobile", False))
+    head = mode_name + (" - XG Mobile" if xg else f" - GPU {gpu_mode.capitalize()}" if gpu_mode else "")
     lines = [head]
     if snap is not None:
         fan = fan_text or (lambda rpm: "-" if rpm is None else f"{rpm}RPM")
         cpu = f"CPU: {snap.cpu_temp}°C" if snap.cpu_temp is not None else "CPU"
         lines.append(f"{cpu}  Fan: {fan(snap.cpu_fan_rpm)}")
-        if snap.gpu_temp:
+        if snap.gpu_temp and xg:
+            lines.append(f"XG Mobile: {snap.gpu_temp}°C")
+        elif snap.gpu_temp:
             lines.append(f"GPU: {snap.gpu_temp}°C  Fan: {fan(snap.gpu_fan_rpm)}")
         if snap.has_battery and snap.battery_pct is not None:
             w = snap.battery_w

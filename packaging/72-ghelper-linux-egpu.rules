@@ -1,0 +1,4 @@
+# G-Helper Linux: keep the XG Mobile's NVIDIA GPU out of D3cold while the XG Mobile is on (waking it from D3cold
+# lost the GPU on a GV601RE until a reboot). Both events: at boot the card and asus-armoury appear in either order.
+ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", RUN+="/usr/local/libexec/ghelper-linux-helper egpu-power"
+ACTION=="add", SUBSYSTEM=="firmware-attributes", KERNEL=="asus-armoury", RUN+="/usr/local/libexec/ghelper-linux-helper egpu-power"

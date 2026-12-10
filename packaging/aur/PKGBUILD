@@ -10,6 +10,7 @@ license=('GPL-3.0-only')
 depends=('python' 'pyside6' 'python-dbus' 'polkit')
 makedepends=('gcc' 'make' 'wayland')
 optdepends=('asusctl: asusd backend (recommended)'
+            'pciutils: XG Mobile on/off without a reboot (setpci)'
             'supergfxctl: GPU mode switching (recommended)'
             'python-numpy: faster audio analysis for audio-reactive lighting'
             'python-evdev: hotkey decoding'
@@ -56,6 +57,14 @@ SH
   sed 's|/usr/local/libexec/ghelper-linux-helper|/usr/lib/ghelper-linux/ghelper-linux-helper|g' \
     packaging/ghelper-linux-gpu.service > gpu.service
   install -Dm644 gpu.service "$pkgdir/usr/lib/systemd/system/ghelper-linux-gpu.service"
+  # XG Mobile without a reboot (KWin on the iGPU stays opt-in, per user: /usr/share/ghelper-linux/kde)
+  for f in ghelper-linux-xgm@.service 72-ghelper-linux-egpu.rules; do
+    sed 's|/usr/local/libexec/ghelper-linux-helper|/usr/lib/ghelper-linux/ghelper-linux-helper|g' "packaging/$f" > "$f"
+  done
+  install -Dm644 ghelper-linux-xgm@.service "$pkgdir/usr/lib/systemd/system/ghelper-linux-xgm@.service"
+  install -Dm644 72-ghelper-linux-egpu.rules "$pkgdir/usr/lib/udev/rules.d/72-ghelper-linux-egpu.rules"
+  install -Dm644 packaging/70-ghelper-linux-igpu.rules "$pkgdir/usr/lib/udev/rules.d/70-ghelper-linux-igpu.rules"
+  install -Dm644 -t "$pkgdir/usr/share/ghelper-linux/kde" packaging/kde/ghelper-linux-kwin.sh packaging/kde/ghelper-linux.conf
   sed 's|@BIN@|/usr/bin/ghelper-linux|g' packaging/ghelper-linux-charge.service > charge.service
   install -Dm644 charge.service "$pkgdir/usr/lib/systemd/user/ghelper-linux-charge.service"
   sed 's|@BIN@|/usr/bin/ghelper-linux|g' packaging/ghelper-linux.desktop > ghelper-linux.desktop

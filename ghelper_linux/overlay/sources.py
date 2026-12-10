@@ -108,7 +108,8 @@ class Source:
         g = pci.dgpu()
         if g is None or not g.active or os.environ.get("GHELPER_SYSFS_ROOT"):    # never open NVML for a fixture
             return
-        if g.is_nvidia:
+        from ..backend import xgm_live
+        if g.is_nvidia and not xgm_live.busy:       # not while the XG Mobile switch unplugs the card
             try:
                 from ..backend.nvml import Nvml
                 nv = Nvml(bus_id=g.bus_id)

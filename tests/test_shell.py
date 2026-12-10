@@ -83,6 +83,9 @@ def test_tray_tooltip():
     assert t.splitlines() == ["Balanced - GPU Standard", "CPU: 61°C  Fan: 2400RPM", "GPU: 35°C  Fan: -",
                               "Battery: 41%, Discharging: 12.3W"]
     assert tray.tooltip("Silent", None) == "Silent"
+    xg = SimpleNamespace(**{**vars(s), "gpu_temp": 47, "gpu_fan_rpm": 0, "xg_mobile": True})
+    assert tray.tooltip("Turbo", "standard", xg).splitlines()[:3] == ["Turbo - XG Mobile", "CPU: 61°C  Fan: 2400RPM",
+                                                                     "XG Mobile: 47°C"]
 
 
 def test_tray_menu_rows():

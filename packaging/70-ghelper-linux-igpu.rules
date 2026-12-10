@@ -1,0 +1,3 @@
+# G-Helper Linux (XG Mobile without a reboot): a stable name for the integrated GPU, so KWin can be kept on it
+# (packaging/kde/ghelper-linux-kwin.sh) and never holds the NVIDIA card the switch has to unplug.
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ATTRS{boot_vga}=="1", ATTRS{vendor}=="0x1002|0x8086", SYMLINK+="dri/ghelper-igpu-card"

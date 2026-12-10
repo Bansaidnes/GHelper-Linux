@@ -10,6 +10,10 @@ the unprivileged app sends is trusted.
   ghelper-linux-helper write <path> <value>              write one allowlisted ASUS/power sysfs attribute
   ghelper-linux-helper ryzenadj <--flag value ...>       allowlisted ryzenadj flags, integer values only
       (--stapm/fast/slow/apu-slow-limit in mW, --tctl-temp in degC, --set-coall/--set-cogfx in 0x100000 steps)
+  ghelper-linux-helper xgm <on|on2|off>                  XG Mobile on/off without a reboot: starts
+      ghelper-linux-xgm@<mode>.service (which runs xgm-switch) and prints its result
+  ghelper-linux-helper xgm-switch <on|on2|off>           the switch itself (run by that unit)
+  ghelper-linux-helper egpu-power                        keep the XG Mobile's NVIDIA GPU out of D3cold (udev)
 """
 import ctypes
 import glob
@@ -306,6 +310,516 @@ def find_ryzenadj():
     return None
 
 
+# ------------------------------------------------------------------ XG Mobile live switch
+# Ported from Asus GPU Tray (github.com/jkocon/Asus_GPU_Tray, src/helpers/switch_live.rs, GPL-3.0), where it
+# is tested on a ROG Flow X16 GV601RE with the XG Mobile GC31 (RTX 3070).
+#
+# Writing egpu_enable while the NVIDIA driver is bound to the card fails on Linux: on kernel 7.2 it reset the
+# machine ("an uncorrected error caused a data fabric sync flood event"), on 7.3 the firmware ejected the GPU
+# under the driver ("NVRM: Attempting to remove device ... with non-zero usage count"), egpu_enable stayed 1 and
+# the next firmware call hung in D state until a reboot. What works every time:
+#   stop the services that hold the card; make the device nodes inaccessible and refuse while anything (the
+#   compositor included) still holds them; unbind; secondary bus reset from the root port; remove; Link Disable;
+#   egpu_enable; Link Enable + wait for Data Link Layer Link Active; rescan; let the loaded driver bind.
+# Which of bus reset and link cycle is essential was not isolated, so both are done, and the switch is aborted
+# before the firmware call if the bus reset fails.
+XGM_ATTR = "/sys/class/firmware-attributes/asus-armoury/attributes"
+XGM_NB_WMI = "/sys/devices/platform/asus-nb-wmi"
+XGM_STATE_DIR = "/run/ghelper-linux"
+XGM_PROGRESS = XGM_STATE_DIR + "/xgm-progress"
+XGM_RESULT = XGM_STATE_DIR + "/xgm-result"
+XGM_ROOT_PORT = "/var/lib/ghelper-linux/xgm-root-port"
+# Ours, and Asus GPU Tray's: when both apps are installed only one switch runs at a time.
+XGM_LOCKS = ("/run/ghelper-linux-xgm.lock", "/run/asus-gpu-tray.lock")
+XGM_SERVICES = ("cardwired.service", "nvidia-powerd.service", "nvidia-persistenced.service", "supergfxd.service")
+XGM_UNIT = "ghelper-linux-xgm@{}.service"
+XGM_VALUES = {"on": "1", "on2": "2", "off": "0"}     # on2: asus-armoury's 0x101 for the 6850M dock (GC32)
+KERNEL_LOSS_RE = "(NVRM|nvidia).*(fallen off the bus|with non-zero usage count|D3cold to D0)"
+XGM_INTERRUPTED = "Interrupted - the hardware was put back as far as possible; reboot if the GPU is missing"
+BDF_RE = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
+
+
+def xgm_run(args, timeout=60):
+    """A command's stripped stdout, or None when it failed or is missing (tests replace this)."""
+    import subprocess
+    try:
+        r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout,
+                           env={"PATH": "/usr/bin:/usr/sbin:/bin:/sbin"})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def xgm_sleep(seconds):
+    import time
+    time.sleep(seconds)
+
+
+_interrupted = False
+
+
+def _on_signal(_sig, _frame):
+    global _interrupted
+    _interrupted = True
+
+
+def _write_sys(path, value) -> bool:
+    try:
+        with open(rp(path), "w") as f:
+            f.write(str(value))
+        return True
+    except OSError:
+        return False
+
+
+def _clock():
+    import time
+    return time.strftime("%H:%M:%S")
+
+
+def egpu_path():
+    """egpu_enable through asus-armoury, else the older asus-nb-wmi node."""
+    for p in (f"{XGM_ATTR}/egpu_enable/current_value", f"{XGM_NB_WMI}/egpu_enable"):
+        if os.path.isfile(rp(p)):
+            return p
+    return None
+
+
+def egpu_connected():
+    for p in (f"{XGM_ATTR}/egpu_connected/current_value", f"{XGM_NB_WMI}/egpu_connected"):
+        v = _read(p)
+        if v is not None:
+            return v
+    return None
+
+
+def nvidia_functions():
+    """Every NVIDIA PCI function (GPU and its HDMI audio), as /sys/bus/pci/devices/<bdf>."""
+    try:
+        names = sorted(os.listdir(rp(PCI)))
+    except OSError:
+        return []
+    return [f"{PCI}/{n}" for n in names if (_read(f"{PCI}/{n}/vendor") or "").lower() == "0x10de"]
+
+
+def pci_driver(dev):
+    try:
+        return os.path.basename(os.readlink(rp(dev + "/driver")))
+    except OSError:
+        return ""
+
+
+def nvidia_bound():
+    bound = [d for d in nvidia_functions() if pci_driver(d) == "nvidia"]
+    return bound[-1] if bound else None
+
+
+def nvidia_nodes():
+    """/dev/nvidia*, /dev/nvidia-caps/*, and the DRM nodes of every NVIDIA function."""
+    nodes = set()
+    dev = rp("/dev")
+    for n in sorted(os.listdir(dev)) if os.path.isdir(dev) else []:
+        if n.startswith("nvidia") and not os.path.isdir(f"{dev}/{n}"):
+            nodes.add(f"/dev/{n}")
+    caps = rp("/dev/nvidia-caps")
+    if os.path.isdir(caps):
+        nodes.update(f"/dev/nvidia-caps/{n}" for n in os.listdir(caps))
+    for d in nvidia_functions():
+        drm = rp(d + "/drm")
+        if os.path.isdir(drm):
+            nodes.update(f"/dev/dri/{n}" for n in os.listdir(drm) if n.startswith(("card", "renderD")))
+    return nodes
+
+
+def node_holders(nodes):
+    """'comm (pid)' of every process but this one with one of the nodes open. Every process is checked: one
+    missed holder hangs the machine in the driver's remove callback."""
+    if not nodes:
+        return []
+    me, out = str(os.getpid()), []
+    proc = rp("/proc")
+    for pid in sorted((p for p in os.listdir(proc) if p.isdigit()), key=int):
+        if pid == me:
+            continue
+        try:
+            fds = os.listdir(f"{proc}/{pid}/fd")
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                target = os.readlink(f"{proc}/{pid}/fd/{fd}")
+            except OSError:
+                continue
+            if target in nodes or (root() and target.startswith(root()) and target[len(root()):] in nodes):
+                out.append(f"{_read('/proc/' + pid + '/comm') or '?'} ({pid})")
+                break
+    return out
+
+
+class Port:
+    """The PCIe root port above the card; its registers through setpci, as in Asus GPU Tray."""
+
+    def __init__(self, bdf):
+        self.bdf = bdf
+
+    def get(self, reg):
+        return xgm_run(["setpci", "-s", self.bdf, reg])
+
+    def set(self, reg_value):
+        return xgm_run(["setpci", "-s", self.bdf, reg_value]) is not None
+
+    def controllable(self):
+        v = self.get("CAP_EXP+0x10.w")
+        return bool(v and re.fullmatch(r"[0-9a-fA-F]{4}", v))
+
+    def disable_link(self):
+        self.set("CAP_EXP+0x10.w=0010:0010")
+
+    def enable_link(self):
+        self.set("CAP_EXP+0x10.w=0000:0010")
+
+    def link_active(self):
+        v = self.get("CAP_EXP+0x12.w")
+        try:
+            return bool(v) and int(v, 16) & 0x2000 != 0
+        except ValueError:
+            return False
+
+    def wait_link(self):
+        """Up to 20 s; the XG Mobile cable needs ~8 s."""
+        for _ in range(80):
+            if self.link_active():
+                return True
+            xgm_sleep(0.25)
+        return False
+
+    def clear_aer(self):
+        self.set("ECAP_AER+0x04.l=ffffffff")
+
+    def aer_mask(self):
+        v = self.get("ECAP_AER+0x08.l")
+        return v if v and re.fullmatch(r"[0-9a-fA-F]{8}", v) else None
+
+    def set_aer_mask(self, value_mask):
+        self.set(f"ECAP_AER+0x08.l={value_mask}")
+
+
+class XgmAbort(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code, self.msg = code, msg
+
+
+class XgmSwitch:
+    def __init__(self):
+        self.locks, self.stopped, self.node_modes, self.devices = [], [], [], []
+        self.root, self.uemsk, self.link_down, self.detached = "", None, False, False
+
+    # -- progress
+    def record(self, msg):
+        print(msg, flush=True)
+        try:
+            with open(rp(XGM_PROGRESS), "a") as f:
+                f.write(f"{_clock()} {msg}\n")
+                f.flush()
+                os.fsync(f.fileno())
+        except OSError:
+            pass
+
+    def check(self):
+        if _interrupted:
+            raise XgmAbort(7, XGM_INTERRUPTED)
+
+    def step(self, msg):
+        self.record(msg)
+        self.check()
+
+    def pause(self, seconds):
+        xgm_sleep(seconds)
+        self.check()
+
+    # -- locks
+    def lock(self):
+        import fcntl
+        for path in XGM_LOCKS:
+            try:
+                fd = os.open(rp(path), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+            except OSError as e:
+                raise XgmAbort(1, f"Cannot open {path}: {e}") from e
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                os.close(fd)
+                raise XgmAbort(1, "Another GPU switch is already running") from None
+            self.locks.append(fd)
+
+    # -- putting things back
+    def link_up(self):
+        self.record(f"enable link on {self.root}")
+        port = Port(self.root)
+        port.enable_link()
+        if not port.wait_link():
+            self.record(f"link on {self.root} did not come up")
+        if self.uemsk is not None:
+            port.clear_aer()
+            port.set_aer_mask(self.uemsk)
+        self.link_down = False
+
+    def reattach(self):
+        self.record("Rescanning PCI")
+        _write_sys("/sys/bus/pci/rescan", "1")
+        for d in self.devices:
+            if os.path.exists(rp(d)) and not os.path.exists(rp(d + "/driver")):
+                _write_sys("/sys/bus/pci/drivers_probe", os.path.basename(d))
+        self.detached = False
+
+    def restore_nodes(self):
+        for node, mode, rdev in self.node_modes:
+            try:
+                st = os.stat(rp(node))
+                if st.st_rdev == rdev:      # DRM nodes are recreated for the new card
+                    os.chmod(rp(node), mode)
+            except OSError:
+                pass
+        self.node_modes = []
+
+    def finish(self, code, msg):
+        if self.link_down:
+            self.link_up()
+        if self.detached:
+            self.reattach()
+        self.restore_nodes()
+        for s in self.stopped:
+            xgm_run(["systemctl", "start", s])
+        if "cardwired.service" in self.stopped:
+            xgm_sleep(1)
+            xgm_run(["cardwire", "debug", "refresh-gpu"])
+        try:
+            with open(rp(XGM_RESULT), "w") as f:
+                f.write(f"{code} {msg}\n")
+            for f in (XGM_RESULT, XGM_PROGRESS):
+                os.chmod(rp(f), 0o644)
+        except OSError:
+            pass
+        self.record(msg)
+        return code
+
+    # -- the switch
+    def run(self, mode):
+        try:
+            self.lock()                     # before touching the progress file: a refused run must not wipe it
+        except XgmAbort as e:
+            print(e.msg, flush=True)
+            return e.code
+        os.makedirs(rp(XGM_STATE_DIR), exist_ok=True)
+        with open(rp(XGM_PROGRESS), "w"):
+            pass
+        try:
+            code, msg = self.switch(mode)
+        except XgmAbort as e:
+            code, msg = e.code, e.msg
+        return self.finish(code, msg)
+
+    def switch(self, mode):
+        want = XGM_VALUES.get(mode)
+        if want is None:
+            raise XgmAbort(2, f"Unknown mode: {mode!r}")
+        on = want != "0"
+        attr = egpu_path()
+        if attr is None:
+            raise XgmAbort(1, "No egpu_enable attribute (asus-armoury or asus-nb-wmi)")
+        if on and egpu_connected() not in ("1", None):
+            raise XgmAbort(3, "XG Mobile is not connected and locked")
+        if xgm_run(["journalctl", "-k", "-b", "-q", "--no-pager", "--grep", KERNEL_LOSS_RE], timeout=60):
+            raise XgmAbort(1, "The NVIDIA driver lost a GPU in this boot - only a reboot gets out of this")
+        cur = _read(attr)
+        if (cur != "0") == on and cur is not None:
+            return self.already(on)
+        if cur != "0" and egpu_connected() == "0":
+            raise XgmAbort(1, "The XG Mobile was unlocked while in use - its GPU is being removed; reboot instead")
+        if _read(f"{XGM_ATTR}/gpu_mux_mode/current_value") == "0" or _read(f"{XGM_NB_WMI}/gpu_mux_mode") == "0":
+            raise XgmAbort(1, "MUX mode is active (the dGPU drives the panel) - switch with a reboot")
+
+        self.devices = nvidia_functions()
+        if not self.devices:
+            # No NVIDIA card on the bus (an AMD-only laptop or handheld turning the XG Mobile on): nothing is
+            # bound that the firmware could pull away, so the plain firmware switch is what G-Helper does.
+            if not on:
+                raise XgmAbort(1, "No NVIDIA card found - the XG Mobile's GPU is not NVIDIA; not supported live")
+            self.step(f"egpu_enable -> {want} (no NVIDIA card bound)")
+            if not _write_sys(attr, want):
+                raise XgmAbort(6, "Writing egpu_enable failed")
+            self.pause(2)
+            _write_sys("/sys/bus/pci/rescan", "1")
+            return 0, f"XG Mobile {'on' if on else 'off'} without a reboot"
+        if xgm_run(["setpci", "--version"]) is None:
+            raise XgmAbort(1, "setpci (pciutils) is required for switching without a reboot")
+
+        self.step(f"XG Mobile {'on' if on else 'off'}: stopping services")
+        for s in XGM_SERVICES:
+            if xgm_run(["systemctl", "-q", "is-active", s]) is not None and \
+                    xgm_run(["systemctl", "stop", s]) is not None:
+                self.stopped.append(s)
+        self.check()
+
+        self.devices = nvidia_functions()
+        parents = {os.path.dirname(os.path.realpath(rp(d))) for d in self.devices}
+        if not self.devices:
+            raise XgmAbort(1, "No NVIDIA card found")
+        if len(parents) != 1:
+            raise XgmAbort(1, "NVIDIA functions sit behind different ports - not supported")
+        self.root = os.path.basename(parents.pop())
+        if not BDF_RE.fullmatch(self.root):
+            raise XgmAbort(1, "Could not find the PCIe port of the NVIDIA card")
+        try:
+            os.makedirs(os.path.dirname(rp(XGM_ROOT_PORT)), exist_ok=True)
+            with open(rp(XGM_ROOT_PORT), "w") as f:
+                f.write(self.root + "\n")
+        except OSError:
+            pass
+        reset = f"{PCI}/{self.root}/reset_subordinate"
+        if not os.path.exists(rp(reset)):
+            raise XgmAbort(1, f"The kernel cannot reset the bus below {self.root} (no reset_subordinate) - "
+                              "switch with a reboot")
+        port = Port(self.root)
+        if not port.controllable():
+            raise XgmAbort(1, f"Port {self.root} has no PCIe capability that can be controlled - "
+                              "switch with a reboot")
+        self.uemsk = port.aer_mask()
+
+        # keep new processes away from the card, then make sure nobody holds it
+        nodes = nvidia_nodes()
+        import stat as _stat
+        for n in sorted(nodes):
+            try:
+                st = os.stat(rp(n))
+            except OSError:
+                continue
+            if not (_stat.S_ISCHR(st.st_mode) or (root() and _stat.S_ISREG(st.st_mode))):
+                continue
+            self.node_modes.append((n, st.st_mode & 0o7777, st.st_rdev))
+            try:
+                os.chmod(rp(n), 0)
+            except OSError:
+                pass
+        holders = node_holders(nodes)
+        if holders:
+            raise XgmAbort(4, "Aborted, the NVIDIA card is still in use by: " + ", ".join(holders))
+
+        # unplug the card
+        self.step("Nobody holds the card; unbinding drivers")
+        self.detached = True
+        for d in list(self.devices):
+            if not os.path.exists(rp(d + "/driver")):
+                continue
+            addr = os.path.basename(d)
+            self.step(f"unbind {addr} from {pci_driver(d)}")
+            if not _write_sys(d + "/driver/unbind", addr):
+                raise XgmAbort(5, f"Unbind of {addr} failed")
+        self.step(f"secondary bus reset below {self.root}")
+        if not _write_sys(reset, "1"):
+            raise XgmAbort(8, f"The bus reset below {self.root} failed - aborted before the firmware switch")
+        self.pause(1)
+        for d in list(self.devices):
+            self.step(f"remove {os.path.basename(d)}")
+            _write_sys(d + "/remove", "1")
+
+        self.link_down = True
+        masked = "no AER on the port"
+        if self.uemsk is not None:
+            port.set_aer_mask("00000020:00000020")
+            try:
+                masked = ("Surprise Down masked" if int(port.aer_mask() or "0", 16) & 0x20
+                          else "Surprise Down mask not supported")
+            except ValueError:
+                masked = "Surprise Down mask not supported"
+        port.disable_link()
+        self.step(f"link down/up cycle on {self.root} ({masked})")
+        self.pause(0.5)
+
+        # the firmware switch (~25 s on a GV601RE)
+        self.step(f"egpu_enable -> {want}")
+        if not _write_sys(attr, want):
+            self.record("writing egpu_enable failed")
+        dgpu_disable = f"{XGM_ATTR}/dgpu_disable/current_value"
+        if not on and os.path.exists(rp(dgpu_disable)):
+            _write_sys(dgpu_disable, "0")     # as in the tested sequence, also when already 0
+        now = _read(attr)
+        self.pause(2)
+
+        self.link_up()
+        self.reattach()
+        bound = None
+        for _ in range(40):
+            bound = nvidia_bound()
+            if bound:
+                break
+            self.pause(0.5)
+        if (now != "0") != on:
+            raise XgmAbort(6, f"The firmware did not switch (egpu_enable is still {now})")
+        for m in egpu_power():
+            print(m, flush=True)
+        if bound is None:
+            raise XgmAbort(6, f"Switched egpu_enable to {want}, but no NVIDIA card got the driver - reboot")
+        return 0, f"XG Mobile {'on' if on else 'off'} without a reboot ({os.path.basename(bound)})"
+
+    def already(self, on):
+        """Already there. When the XG Mobile is unlocked while nothing holds its GPU, the firmware switches back
+        to the built-in dGPU by itself, but the root port's link stays disabled: bring it up and rescan."""
+        saved = (_read(XGM_ROOT_PORT) or "").strip()
+        if (not on and not nvidia_functions() and _read(f"{XGM_ATTR}/dgpu_disable/current_value") != "1"
+                and BDF_RE.fullmatch(saved) and xgm_run(["setpci", "--version"]) is not None):
+            self.root = saved
+            self.step(f"XG Mobile already off, but the built-in dGPU is missing - bringing the link on "
+                      f"{self.root} back")
+            self.link_up()
+            self.reattach()
+            for _ in range(40):
+                d = nvidia_bound()
+                if d:
+                    return 0, f"Built-in dGPU is back ({os.path.basename(d)})"
+                self.pause(0.5)
+            raise XgmAbort(6, "The built-in dGPU did not come back - reboot")
+        return 0, f"XG Mobile already {'on' if on else 'off'}"
+
+
+def egpu_power():
+    """d3cold_allowed = 0 on every NVIDIA function while the XG Mobile is on. Waking the XG Mobile's GPU from
+    D3cold failed on a GV601RE (Xid 79, 'Unable to change power state from D3cold to D0') and it stayed lost until
+    a reboot. D3hot still works, and the dock has its own power supply."""
+    attr = egpu_path()
+    if attr is None or _read(attr) in (None, "0"):
+        return []
+    out = []
+    for d in nvidia_functions():
+        knob = d + "/d3cold_allowed"
+        if _read(knob) not in (None, "0") and _write_sys(knob, "0"):
+            out.append(f"XG Mobile: D3cold disabled for {os.path.basename(d)}")
+    return out
+
+
+def xgm_start(mode):
+    """pkexec entry: run the switch as a systemd unit, so it finishes even if the app goes away, then report."""
+    if mode not in XGM_VALUES:
+        die(__doc__, 2)
+    def mtime():
+        try:
+            return os.stat(rp(XGM_RESULT)).st_mtime_ns
+        except OSError:
+            return 0
+    before = mtime()
+    xgm_run(["systemctl", "reset-failed", XGM_UNIT.format(mode)])
+    xgm_run(["systemctl", "start", XGM_UNIT.format(mode)], timeout=330)
+    res = _read(XGM_RESULT) if mtime() != before else None
+    if not res:
+        # the unit refuses without a result only when the lock is taken (ours or Asus GPU Tray's)
+        die("Another GPU switch is already running, or the switch did not start "
+            "(journalctl -u 'ghelper-linux-xgm@*')")
+    code, _, msg = res.partition(" ")
+    print(msg)
+    sys.exit(int(code) if code.isdigit() else 1)
+
+
 def main(argv):
     if os.geteuid() != 0:
         die("must run as root (pkexec)")
@@ -348,6 +862,16 @@ def main(argv):
         sys.stdout.write(r.stdout)
         sys.stderr.write(r.stderr)
         sys.exit(r.returncode)
+    elif len(argv) == 2 and argv[0] == "xgm":
+        xgm_start(argv[1])
+    elif len(argv) == 2 and argv[0] == "xgm-switch":
+        import signal
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, _on_signal)
+        sys.exit(XgmSwitch().run(argv[1]))
+    elif argv == ["egpu-power"]:
+        for m in egpu_power():
+            print(m)
     elif argv == ["serial"]:  # Updates window shows the serial (root-only in sysfs)
         with open("/sys/class/dmi/id/product_serial") as f:
             print(f.read().strip())

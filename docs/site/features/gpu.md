@@ -65,10 +65,27 @@ The command prints the next step (`nothing`, `logout` or `reboot`). The tray men
 
 While an XG Mobile dock is plugged in (firmware attribute `egpu_connected`), an **XG Mobile** button joins the GPU modes, as in G-Helper on Windows. On the ROG Ally it is the only button in the GPU panel.
 
-- **Turning it on** sets `egpu_enable`, sends the dock its start-up handshake and light state, and 15 seconds later, once the eGPU is up, the current mode's XG Mobile fan curve (if **Apply Fan Curve** is on for the mode).
-- **Turning it off** first asks whether you closed every app running on the XG Mobile. It then gives the dock back its own fan curve, stops apps still using the GPU and clears `egpu_enable`.
+- **Turning it on** switches the eGPU on (see below), sends the dock its start-up handshake and light state, and 15 seconds later the current mode's XG Mobile fan curve (if **Apply Fan Curve** is on for the mode).
+- **Turning it off** first asks whether you closed every app running on the XG Mobile. It then gives the dock back its own fan curve, stops apps still using the GPU and switches the eGPU off.
+- While it is on, the panel title reads **XG Mobile** and the label next to it shows the dock GPU's temperature. The dock's fan speed has no Linux interface (Windows G-Helper doesn't read it either), so no fan value is shown.
 - While it is on, the GPU mode buttons are locked. It can't be turned on in Eco, except on models with an AMD iGPU.
 - The 2022 dock with a Radeon RX 6850M XT needs a different activation value (0x101), as on Windows. The app recognises that dock from its USB name (GC32) before switching it on, or learns it the first time it sees its GPU, and sends that value (on kernels with asus-armoury). If the firmware still switches only partly, the app says a reboot is needed.
+
+#### Switching without a reboot
+
+Writing `egpu_enable` while the NVIDIA driver is bound to the card, the way G-Helper does on Windows, fails on Linux. On a ROG Flow X16 (GV601RE) it reset the machine on kernel 7.2, and on kernel 7.3 it left the NVIDIA driver stuck ("Attempting to remove device with non-zero usage count") until a reboot. So the root helper unplugs the card in software first. It runs as the `ghelper-linux-xgm@on|off.service` unit, so it finishes even if the app is closed, and takes about 45 seconds, most of it inside the firmware call:
+
+1. Stops the services that hold the card (`cardwired`, `nvidia-powerd`, `nvidia-persistenced`, `supergfxd`).
+2. Makes the card's device nodes inaccessible and gives up, changing nothing, if any process still has one open. The tip shows which.
+3. Unbinds the drivers, resets the bus below the card's PCIe root port, removes the PCI functions and disables the port's link.
+4. Writes `egpu_enable`.
+5. Enables the link, waits for it to come up (the XG Mobile cable needs about 8 seconds), rescans PCI and lets the NVIDIA driver bind to the new card. Then it starts the services again.
+
+The sequence is ported from [Asus GPU Tray](https://github.com/jkocon/Asus_GPU_Tray), where it is tested on the GV601RE with an XG Mobile GC31 (RTX 3070), in both directions. It needs `setpci` (pciutils). If Asus GPU Tray is installed too, the two never switch at the same time: both take its lock.
+
+The desktop must not use the NVIDIA card either. On KDE Plasma, `bash install.sh --xgm-kde` keeps KWin on the integrated GPU (log in again after it). Don't use it on a laptop whose external ports are wired to the dGPU: displays on those ports stay dark. Without the helper the app falls back to G-Helper's plain firmware write.
+
+While the XG Mobile is on, a udev rule keeps its GPU out of D3cold. Waking it from D3cold lost the GPU on the GV601RE ("Unable to change power state from D3cold to D0") until a reboot.
 
 The dock's own controls go over USB HID (vendor 0x0B05, feature report 0x5E), ported from G-Helper: its fan curve in [Fans + Power](features/fans-and-power.md), and its light under **XG Mobile light** in Extra, which follows the keyboard's colour and effect. The app sends the handshake again after sleep and a shutdown notice when it quits.
 
@@ -141,7 +158,7 @@ Only the GU605CW (Intel and NVIDIA) was available for development. These paths a
 
 - AMD dGPU controls.
 - How `nv_tgp` maps to watts on models other than the GU605CW (see the note above).
-- Everything XG Mobile: nobody on the project owns one, so it has only been checked against simulated hardware. Reports are welcome.
+- XG Mobile on anything but a ROG Flow X16 GV601RE with the GC31 dock (RTX 3070), and every AMD (6850M) dock. Reports are welcome.
 
 ## Not available on Linux
 

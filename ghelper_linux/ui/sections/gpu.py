@@ -88,6 +88,7 @@ class GpuSection(Section):
         # buttonStopGPU: stands in for Eco where the dGPU can't be switched off; buttonXGM: the Ally's XG Mobile
         self.b_stop = RButton("Stop GPU Applications", "icons8-leaf-48.png", height=px(120))
         self.b_stop.clicked.connect(self.stop_apps)
+        self._xgm_busy = False
         self.b_xgm = RButton("XG Mobile", "icons8-video-card-32.png", accent="turbo", checkable=True, height=px(120))
         self.b_xgm.clicked.connect(self.toggle_xgm)
         self.b_xgm.enterEvent = lambda _e: self.tip.setText(XGM_TIP)
@@ -116,6 +117,8 @@ class GpuSection(Section):
             self.grid.addWidget(b, 0, c)
 
     def refresh(self):
+        if self._xgm_busy:                  # the firmware attributes block during the XG Mobile switch
+            return
         modes, stop, xg = gpu_modes(self.ctl), show_stop_button(self.ctl), xg_mobile_panel(self.ctl)
         xg_btn = xg_mobile_button(self.ctl)
         if not (modes or stop or xg or xg_btn):
@@ -160,6 +163,7 @@ class GpuSection(Section):
         on = screenpad.xg_active()
         if on:
             self._learn_special()
+            self.lab_title.setText("GPU Mode: XG Mobile")
         self.b_xgm.setChecked(on)
         self.b_xgm.setEnabled(on or self.ctl.model.is_amd_igpu or gpu_mode != "eco")
         for b in self.buttons.values():
@@ -167,10 +171,18 @@ class GpuSection(Section):
 
     def toggle_xgm(self):
         """GPUModeControl.ToggleXGM. Off: ask, hand the dock its own fan curve, stop the apps on the eGPU,
-        switch off. On: switch on, handshake and light, then after the eGPU settles the mode's dock curve."""
+        switch off. On: switch on, handshake and light, then after the eGPU settles the mode's dock curve.
+        The switch itself goes through the root helper's live sequence (backend/xgm_live) when it is installed;
+        the plain firmware write below is G-Helper's own way, kept for setups without the helper."""
         from PySide6.QtCore import QTimer
 
-        from ...backend import screenpad, xgm
+        from ...backend import screenpad, xgm, xgm_live
+        if self._xgm_busy:
+            return
+        if xgm_live.available():
+            self._toggle_xgm_live()
+            return
+        pending_before = screenpad.pending_reboot()
         try:
             if screenpad.xg_active():
                 if QMessageBox.question(self, "Disabling XG Mobile",
@@ -187,9 +199,53 @@ class GpuSection(Section):
         except Exception as e:  # noqa: BLE001
             self.win.err("XG Mobile", e)
         self.refresh()
-        if screenpad.pending_reboot():
+        if screenpad.pending_reboot() and not pending_before:     # set by this switch, not an older one
             QMessageBox.information(self, "XG Mobile", "The firmware switched the XG Mobile only partly. "
                                     "Reboot to finish the switch.")
+
+    def _toggle_xgm_live(self):
+        """The switch on a worker thread (~40 s, most of it in the firmware call); the button shows the helper's
+        progress. Nothing here reads the firmware attributes meanwhile: they block while the call runs."""
+        from PySide6.QtCore import QTimer
+
+        from ...backend import screenpad, xgm, xgm_live
+        from ..peripherals_widgets import Background
+        on = not screenpad.xg_active()
+        if not on:
+            if QMessageBox.question(self, "Disabling XG Mobile",
+                                    "Did you close all applications running on XG Mobile?") != QMessageBox.Yes:
+                self.refresh()
+                return
+            xgm.reset_fan()
+        gfx.stop_gpu_apps()        # the helper refuses while anything holds the card; the session is never stopped
+        self._xgm_busy = True
+        self.b_xgm.setEnabled(False)
+        self.b_xgm.setChecked(on)
+        for b in self.buttons.values():
+            b.setEnabled(False)
+        self.tip.setText(f"{'Enabling' if on else 'Disabling'} XG Mobile (~45 s)...")
+        self._xgm_timer = QTimer(self)
+        self._xgm_timer.timeout.connect(lambda: self.tip.setText(xgm_live.progress()[:90] or self.tip.text()))
+        self._xgm_timer.start(1000)
+        self._xgm_job = Background()
+        self._xgm_job.done.connect(lambda res, on=on: self._xgm_live_done(on, res))
+        value = screenpad.xg_enable_value(self.ctl.cfg) if on else 0
+        self._xgm_job.run(lambda: xgm_live.switch(on, value))
+
+    def _xgm_live_done(self, on, res):
+        from PySide6.QtCore import QTimer
+
+        from ...backend import xgm
+        self._xgm_timer.stop()
+        self._xgm_busy = False
+        ok, msg = res if isinstance(res, tuple) else (False, str(res))
+        self.tip.setText(msg[:90])
+        if ok and on:
+            xgm.init(bool(self.ctl.cfg.get("xmg_light", 1)))
+            QTimer.singleShot(XGM_SETTLE_MS, self._xgm_settled)
+        elif not ok:
+            QMessageBox.warning(self, "XG Mobile", msg)
+        self.refresh()
 
     def _learn_special(self):
         """HardwareControl: once the 6850M dock's GPU has been seen, activate it with 0x101 from then on."""
@@ -212,7 +268,11 @@ class GpuSection(Section):
 
     def sensors(self, s):
         gpu = f": {s.gpu_temp}°C" if s.gpu_temp is not None else ""
-        self.lab_gpu.setText(f"GPU{gpu}  Fan: {self.win.fan_text(s.gpu_fan_rpm)}")
+        if getattr(s, "xg_mobile", False):
+            # the dock's GPU; its fan speed has no Linux interface, and the laptop's GPU fan is idle meanwhile
+            self.lab_gpu.setText(f"XG Mobile{gpu}")
+        else:
+            self.lab_gpu.setText(f"GPU{gpu}  Fan: {self.win.fan_text(s.gpu_fan_rpm)}")
 
     def set_gpu(self, m):
         if m == "ultimate" and QMessageBox.question(
