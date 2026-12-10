@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import actions, cli_ops, hotkeys, kwin, osd, tray
 from .autostart import Autostart
-from .backend import asusd, gfx
+from .backend import asusd, gfx, gpu_switch, xgm_live
 from .backend.sensors import Sensors
 from .controller import Controller
 from .events import events
@@ -52,6 +52,7 @@ class App:
         self.qapp = qapp
         from . import config
         self.first_start = not config.PATH.exists()          # before anything saves: never run on this account
+        self._gpu_job = None                                 # the GPU switch running on a worker, if any
         self.ctl = Controller()
         self.autostart = Autostart()
         from .ui.settings import SettingsWindow
@@ -117,6 +118,7 @@ class App:
             self.ctl.apply_mode_settings(self.ctl.mode())
         except asusd.AsusdError as e:
             log.warning("startup apply: %s", e)
+        self.optimized_check()
 
     # ------------------------------------------------------------ windows
     @property
@@ -128,6 +130,7 @@ class App:
 
     def on_power_change(self, on_battery: bool):
         self.ctl.on_power_change(on_battery)
+        self.optimized_check()
         self.run_quiet(self.charge.auto)
         self.update_tray()
         if self.main.isVisible():
@@ -140,6 +143,7 @@ class App:
             self.ctl.apply_mode_settings(self.ctl.mode())
         except Exception as e:  # noqa: BLE001
             log.warning("resume apply: %s", e)
+        self.optimized_check()
 
     def show_main(self):
         if not self.main.isVisible():
@@ -197,6 +201,8 @@ class App:
     def rebuild_menu(self):
         """Settings.SetContextMenu: Performance Mode, GPU Mode (where the laptop has them), tray icon options,
         Overlay, Open, Quit (rows from tray.menu_spec)."""
+        if xgm_live.busy:               # the firmware attributes block (~25 s) while the XG Mobile switches
+            return
         from .ui.sections.gpu import gpu_modes
         m = self.menu
         m.clear()
@@ -261,6 +267,8 @@ class App:
 
     def update_tray(self):
         """VisualiseIcon + the tray text: icon by GPU mode (or performance mode), B/W set for light/dark panels."""
+        if xgm_live.busy:
+            return
         try:
             mode = self.ctl.mode()
             real = gfx.mode() if gfx.available()[0] else "standard"
@@ -283,28 +291,50 @@ class App:
             if QMessageBox.question(None, "G-Helper Linux", "Switching to Ultimate needs a reboot. Continue?") \
                     != QMessageBox.Yes:
                 return
-        def go():
-            on_bat = Sensors().read().on_battery
-            target = self.ctl.optimized_target(on_bat) if name == "optimized" else name
-            # cardwire blocks the dGPU first and the apps are stopped after (see GpuSection.set_gpu)
-            stop_after = gfx.backend() == "cardwire"
-            if target == "eco" and gfx.gpu_processes():
-                from PySide6.QtWidgets import QMessageBox
-                names = ", ".join(sorted({n for _, n in gfx.gpu_processes()}))
-                if not self.ctl.cfg.get("gpu_stop_apps", True) and QMessageBox.question(
-                        None, "Eco mode", f"These apps use the NVIDIA GPU and block Eco mode:\n{names}\n\nStop them?"
-                ) != QMessageBox.Yes:
-                    return
-                if not stop_after:
-                    gfx.stop_gpu_apps()
-            act = self.ctl.set_gpu_mode(name, on_bat)
-            if stop_after and gfx.mode() == "eco" and gfx.gpu_processes():
-                gfx.stop_gpu_apps()
-            if act in ("logout", "reboot"):
-                osd.show(f"GPU {name.capitalize()}: {act} to finish", "video-display")
+        on_bat = Sensors().read().on_battery
+        p = gpu_switch.plan(self.ctl, name, on_bat)
+        confirmed = False
+        if gpu_switch.needs_confirm(self.ctl, p):
+            from PySide6.QtWidgets import QMessageBox
+            vm = "\n\nA virtual machine is among them: save its work first." if p.vms else ""
+            if QMessageBox.question(None, "Eco mode", f"These apps use the NVIDIA GPU and block Eco mode:\n"
+                                    f"{p.names()}{vm}\n\nStop them?") != QMessageBox.Yes:
+                return
+            confirmed = True
+        self.switch_gpu(lambda: gpu_switch.run(self.ctl, name, on_bat, confirmed=confirmed))
+
+    def switch_gpu(self, job, quiet: bool = False):
+        """A GPU switch on a worker thread (pkexec and the firmware can take minutes); one at a time."""
+        from .ui.peripherals_widgets import Background
+        if self._gpu_job is not None:
+            return
+        self._gpu_job = Background()
+        self._gpu_job.done.connect(lambda res: self._gpu_done(res, quiet))
+        self._gpu_job.run(job)
+
+    def _gpu_done(self, res, quiet: bool):
+        self._gpu_job = None
+        if isinstance(res, Exception):
+            log.warning("gpu switch: %s", res)
+            if not quiet:
+                self.tray.showMessage("G-Helper Linux", str(res), QSystemTrayIcon.Warning, 4000)
+        elif res.error or res.skipped:
+            log.info("gpu switch: %s", gpu_switch.describe(res))
+            if res.error and not quiet:
+                self.tray.showMessage("G-Helper Linux", res.error, QSystemTrayIcon.Warning, 4000)
+        elif res.action != "nothing" or not quiet:
+            osd.show(gpu_switch.describe(res), "video-display")
+        self.update_tray()
+        if self.main.isVisible():
             self.main.refresh()
-            self.update_tray()
-        self.run(go)
+
+    def optimized_check(self):
+        """Optimized: Eco on battery, Standard on the charger. On a charger change, at start and after resume
+        (upstream re-checks there too: booting on battery must not leave the dGPU on)."""
+        if not self.ctl.cfg.get("gpu_auto"):
+            return
+        on_bat = Sensors().read().on_battery
+        self.switch_gpu(lambda: gpu_switch.run(self.ctl, "optimized", on_bat, auto=True), quiet=True)
 
     def run(self, fn):
         try:

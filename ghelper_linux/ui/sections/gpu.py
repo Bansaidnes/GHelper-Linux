@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QMessageBox
 
-from ...backend import gfx, pci
+from ...backend import gfx, gpu_switch, pci
 from ..theme import RButton, px, tip, title_row, unavailable
 from .base import Section, cell, panel, table
 
@@ -102,6 +102,7 @@ class GpuSection(Section):
         self.b_cardwire.enterEvent = lambda _e: self.tip.setText("supergfxd is archived and undoes GPU modes")
         self.b_cardwire.leaveEvent = lambda _e: self.tip.setText("")
         self._cw_busy = False
+        self._gpu_busy = False
         self.cw_box = cell(self.b_cardwire, px(6), px(2), px(6), 0)
         self.cw_box.hide()
         lay.addWidget(self.cw_box)
@@ -126,7 +127,7 @@ class GpuSection(Section):
             self.grid.addWidget(b, 0, c)
 
     def refresh(self):
-        if self._xgm_busy:                  # the firmware attributes block during the XG Mobile switch
+        if self._xgm_busy or self._gpu_busy:    # the firmware attributes block during a switch
             return
         modes, stop, xg = gpu_modes(self.ctl), show_stop_button(self.ctl), xg_mobile_panel(self.ctl)
         xg_btn = xg_mobile_button(self.ctl)
@@ -229,7 +230,20 @@ class GpuSection(Section):
                 self.refresh()
                 return
             xgm.reset_fan()
-        gfx.stop_gpu_apps()        # the helper refuses while anything holds the card; the session is never stopped
+        # the helper refuses while anything holds the card (the session itself is never stopped). Switching on asks
+        # like Eco does: VMs, or apps when automatic stopping is off; switching off was confirmed just above.
+        try:
+            procs = gfx.gpu_processes()
+        except Exception:  # noqa: BLE001
+            procs = []
+        vms = any(gfx.is_vm(n) for _, n in procs)
+        if on and procs and (vms or not self.ctl.cfg.get("gpu_stop_apps", True)):
+            names = ", ".join(sorted({n for _, n in procs}))
+            if QMessageBox.question(self, "Enabling XG Mobile", f"These apps are using the dedicated GPU and must "
+                                    f"stop for the switch:\n{names}\n\nStop them?") != QMessageBox.Yes:
+                self.refresh()
+                return
+        gfx.stop_gpu_apps(include_vms=on and vms)
         self._xgm_busy = True
         self.b_xgm.setEnabled(False)
         self.b_xgm.setChecked(on)
@@ -325,7 +339,9 @@ class GpuSection(Section):
 
     def stop_apps(self):
         names = gfx.stop_gpu_apps()
-        self.tip.setText(f"Stopped: {', '.join(sorted(set(names)))}" if names else "No apps were using the dGPU")
+        vms = sorted({n for _, n in gfx.gpu_processes() if gfx.is_vm(n)})
+        text = f"Stopped: {', '.join(sorted(set(names)))}" if names else "No apps were using the dGPU"
+        self.tip.setText(text + (f"; left running: {', '.join(vms)}" if vms else ""))
 
     def sensors(self, s):
         gpu = f": {s.gpu_temp}°C" if s.gpu_temp is not None else ""
@@ -336,42 +352,43 @@ class GpuSection(Section):
             self.lab_gpu.setText(f"GPU{gpu}  Fan: {self.win.fan_text(s.gpu_fan_rpm)}")
 
     def set_gpu(self, m):
+        """Confirmation here, on the GUI thread; the switch on a worker (the firmware path asks for the password
+        and can take minutes)."""
+        if self._gpu_busy:
+            return
         if m == "ultimate" and QMessageBox.question(
                 self, "Ultimate mode", "Ultimate routes the laptop screen to the dedicated GPU and needs a reboot. "
                                        "Continue?") != QMessageBox.Yes:
             self.refresh()
             return
-        # cardwire blocks the dGPU first and the apps are stopped after; elsewhere they must be gone before
-        stop_after = gfx.backend() == "cardwire"
-        if m in ("eco", "optimized") and not self.stop_gpu_apps(m, kill=not stop_after):
-            self.refresh()
-            return
-        try:
-            action = self.ctl.set_gpu_mode(m, bool(self.win.on_battery))
-            if stop_after and gfx.mode() == "eco" and gfx.gpu_processes():
-                gfx.stop_gpu_apps()
-            if action in ("logout", "reboot"):
-                QMessageBox.information(self, "GPU Mode", f"GPU mode change will finish after you {action}.")
-        except Exception as e:  # noqa: BLE001
-            self.win.err("Changing GPU mode", e)
-        self.refresh()
+        on_bat = bool(self.win.on_battery)
+        p = gpu_switch.plan(self.ctl, m, on_bat)
+        confirmed = False
+        if gpu_switch.needs_confirm(self.ctl, p):
+            vm = ("\n\nA virtual machine is among them: save its work first." if p.vms else "")
+            if QMessageBox.question(self, "Eco mode", f"These apps are using the dedicated GPU and block Eco mode:\n"
+                                    f"{p.names()}{vm}\n\nStop them?") != QMessageBox.Yes:
+                self.refresh()
+                return
+            confirmed = True
+        from ..peripherals_widgets import Background
+        self._gpu_busy = True
+        for b in (*self.buttons.values(), self.b_stop):
+            b.setEnabled(False)
+        self.tip.setText(f"Switching to {m.capitalize()}...")
+        self._gpu_job = Background()
+        self._gpu_job.done.connect(self._gpu_done)
+        self._gpu_job.run(lambda: gpu_switch.run(self.ctl, m, on_bat, confirmed=confirmed))
 
-    def stop_gpu_apps(self, m, kill: bool = True) -> bool:
-        """Apps holding the dGPU block Eco (G-Helper: 'Stop GPU applications'). False = user cancelled.
-        kill=False only asks: the caller stops them after the switch."""
-        if m == "optimized" and self.ctl.optimized_target(bool(self.win.on_battery)) != "eco":
-            return True
-        try:
-            procs = gfx.gpu_processes()
-        except Exception:  # noqa: BLE001
-            return True
-        if not procs:
-            return True
-        names = ", ".join(sorted({n for _, n in procs}))
-        if not self.ctl.cfg.get("gpu_stop_apps", True) and QMessageBox.question(
-                self, "Eco mode", f"These apps are using the dedicated GPU and block Eco mode:\n{names}\n\nStop them?"
-        ) != QMessageBox.Yes:
-            return False
-        if kill:
-            gfx.stop_gpu_apps()
-        return True
+    def _gpu_done(self, res):
+        self._gpu_busy = False
+        for b in (*self.buttons.values(), self.b_stop):
+            b.setEnabled(True)
+        if isinstance(res, Exception) or res.error:
+            self.tip.setText("")
+            self.win.err("Changing GPU mode", res if isinstance(res, Exception) else res.error)
+        else:
+            self.tip.setText(gpu_switch.describe(res)[:90])
+            if res.action in ("logout", "reboot"):
+                QMessageBox.information(self, "GPU Mode", f"GPU mode change will finish after you {res.action}.")
+        self.refresh()

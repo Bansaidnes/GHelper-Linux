@@ -7,6 +7,14 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+### Changed
+
+- GPU mode switches (panel, tray, GPU hotkey, Optimized) run in the background, so the window no longer freezes while the password prompt and the firmware switch take their time. All of them stop the apps on the dGPU in the same order.
+- Optimized also applies at start and after waking from sleep, not only when the charger is plugged or unplugged. It leaves the GPU alone while an XG Mobile or a display on the dGPU's own ports is connected.
+- After the dGPU wakes (Eco to Standard), the mode's power limits are applied again: NVIDIA power limits and Dynamic Boost don't survive the power-off.
+- Virtual machines using the dGPU are never stopped without asking; Eco lists them and asks first.
+- Choosing Optimized turns cardwire's own battery auto-switch off, so the two don't fight. Leaving Eco returns to cardwire's Smart mode if that was on before.
+
 ### Fixed
 
 - The ROG/M4 key crashed instead of starting the app when it wasn't running.

@@ -648,3 +648,29 @@ def test_self_update_knows_every_system_file():
     for f in appimage.SYSTEM_FILES:
         assert f.startswith(self_update.system_files())
     assert "packaging/ghelper-linux-xgm@.service".startswith(self_update.system_files())
+
+
+def test_optimized_switches_on_a_worker_not_the_gui_thread():
+    """A charger change with Optimized on: the switch goes to a worker (it can take minutes on the firmware path);
+    the GUI thread never calls gfx.set_mode itself."""
+    code = """
+        from unittest import mock
+        from ghelper_linux import app as appmod, hotkeys, kwin, services
+        from ghelper_linux.backend import gfx
+        from ghelper_linux.ui import peripherals_widgets as pw
+        appmod.SOCKET = "ghelper-linux-test-%d" % __import__("os").getpid()
+        jobs = []
+        with mock.patch.object(hotkeys.HotkeyReader, "start", return_value=False), \\
+                mock.patch.object(kwin, "load"), mock.patch.object(kwin, "unload"), \\
+                mock.patch.object(services, "start_all"), mock.patch.object(services, "stop_all"), \\
+                mock.patch.object(pw.Background, "run", lambda self, fn: jobs.append(fn)), \\
+                mock.patch.object(gfx, "set_mode", side_effect=AssertionError("GUI thread")):
+            a = appmod.App(app)
+            n = len(jobs)
+            a.ctl.cfg["gpu_auto"] = True
+            a._gpu_job = None
+            a.on_power_change(True)
+            print(len(jobs) - n)
+            a.quit()
+    """
+    assert sim("gu605cw", code).split()[-1] == "1"

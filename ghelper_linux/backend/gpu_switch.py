@@ -1,0 +1,166 @@
+"""One GPU mode switch for the GPU panel, the tray menu and Optimized (G-Helper's GPUModeControl.SetGPUMode /
+AutoGPUMode).
+
+- plan(): what a switch would do (target mode, apps and VMs holding the dGPU), cheap, for the confirmation
+  dialog on the GUI thread.
+- run(): the switch itself. Blocking (pkexec, the root helper, up to minutes on the firmware path): call it from a
+  worker thread, never the GUI thread.
+
+Order: cardwire blocks new opens of the dGPU, so it switches first and the apps are stopped after (an app that
+restarts its GPU process, like Chrome, then lands on the iGPU). The firmware path needs the apps gone first.
+Virtual machines are never stopped without the user's confirmation. After waking the dGPU (Eco -> Standard) the
+mode's settings are applied again: NVIDIA power limits and Dynamic Boost don't survive the power-off (upstream
+SetGPUEco -> AutoPerformance)."""
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+
+from .. import sysfs
+from . import gfx, pci
+
+log = logging.getLogger(__name__)
+REAPPLY_DELAY_S = 1.0
+
+
+@dataclass
+class Plan:
+    target: str
+    apps: list[tuple[int, str]] = field(default_factory=list)     # stopped without asking when gpu_stop_apps is on
+    vms: list[tuple[int, str]] = field(default_factory=list)      # only after a confirmation
+
+    def names(self) -> str:
+        return ", ".join(sorted({n for _, n in self.apps + self.vms}))
+
+
+@dataclass
+class Result:
+    target: str = ""
+    action: str = "nothing"         # nothing / reboot (what the user must do)
+    stopped: list[str] = field(default_factory=list)
+    error: str = ""
+    skipped: str = ""               # why nothing was done (Optimized guards, confirmation missing)
+
+
+def target_for(ctl, name: str, on_battery: bool) -> str:
+    return ctl.optimized_target(on_battery) if name == "optimized" else name
+
+
+def plan(ctl, name: str, on_battery: bool) -> Plan:
+    p = Plan(target_for(ctl, name, on_battery))
+    if p.target != "eco":
+        return p
+    try:
+        procs = gfx.gpu_processes()
+    except Exception:  # noqa: BLE001 - no /proc access: the switch reports what holds the card
+        return p
+    p.apps = [x for x in procs if not gfx.is_vm(x[1])]
+    p.vms = [x for x in procs if gfx.is_vm(x[1])]
+    return p
+
+
+def needs_confirm(ctl, p: Plan) -> bool:
+    """Ask first: a VM holds the dGPU, or apps do and automatic stopping is off (Extra)."""
+    return bool(p.vms) or (bool(p.apps) and not ctl.cfg.get("gpu_stop_apps", True))
+
+
+def dgpu_display_connected() -> bool:
+    """A monitor on one of the dGPU's own outputs (HDMI/DP wired to it). Reads the connector state the driver
+    already has (no probe, so a sleeping dGPU stays asleep)."""
+    g = pci.dgpu()
+    if not g or not g.card:
+        return False
+    for st in sysfs.glob(f"/sys/class/drm/{g.card}-*/status"):
+        if (sysfs.read(st) or "").strip() == "connected":
+            return True
+    return False
+
+
+def auto_skip_reason() -> str:
+    """Optimized leaves the GPU alone (upstream AutoGPUMode guards)."""
+    from . import xgm
+    try:
+        if xgm.connected():
+            return "an XG Mobile is connected"
+    except Exception:  # noqa: BLE001
+        pass
+    if dgpu_display_connected():
+        return "a display is connected to the dGPU"
+    try:
+        if gfx.pending_action() != "nothing":
+            return "a GPU switch is waiting for a reboot"
+    except gfx.GfxError as e:
+        return str(e)
+    return ""
+
+
+def _stop(res: Result, include_vms: bool):
+    res.stopped += gfx.stop_gpu_apps(include_vms=include_vms)
+
+
+def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = False) -> Result:
+    """Switch to `name` (eco / standard / ultimate / optimized). confirmed: the user agreed to stop what plan()
+    listed (VMs included). auto: an Optimized trigger (charger, start, resume): never asks, so it skips instead of
+    stopping VMs or apps the user wants to be asked about, and the config's GPU mode isn't touched."""
+    p = plan(ctl, name, on_battery)
+    res = Result(target=p.target)
+    try:
+        before = gfx.mode()
+    except gfx.GfxError as e:
+        res.error = str(e)
+        return res
+    if auto:
+        if before == p.target:
+            return res
+        why = auto_skip_reason()
+        if why:
+            res.skipped = why
+            return res
+        if needs_confirm(ctl, p):
+            res.skipped = f"apps use the dGPU: {p.names()}"
+            return res
+    elif needs_confirm(ctl, p) and not confirmed:
+        res.skipped = f"{p.names()} use the dGPU (switch from the GPU panel to stop them)"
+        return res
+    if name == "optimized" and not auto:
+        try:
+            if gfx.backend() == "cardwire" and gfx.cardwire_battery_auto():
+                gfx.disable_cardwire_battery_auto()     # two auto-switchers would fight on every charger change
+        except Exception as e:  # noqa: BLE001
+            log.info("cardwire battery auto-switch: %s", e)
+    stop_after = gfx.backend() == "cardwire"
+    if p.target == "eco" and not stop_after and (p.apps or p.vms):
+        _stop(res, include_vms=confirmed)
+    try:
+        res.action = gfx.set_mode(p.target) if auto else ctl.set_gpu_mode(name, on_battery)
+    except Exception as e:  # noqa: BLE001
+        res.error = str(e)
+        return res
+    if stop_after and p.target == "eco" and (p.apps or p.vms):
+        try:
+            if gfx.mode() == "eco" and gfx.gpu_processes():
+                _stop(res, include_vms=confirmed)
+        except gfx.GfxError:
+            pass
+    if before == "eco" and p.target == "standard" and res.action == "nothing" and ctl.model.is_mode_reapply():
+        time.sleep(REAPPLY_DELAY_S)
+        try:
+            ctl.apply_mode_settings(ctl.mode())
+        except Exception as e:  # noqa: BLE001
+            log.warning("re-apply after the dGPU woke: %s", e)
+    return res
+
+
+def describe(res: Result) -> str:
+    """One line for the tip / tray message."""
+    if res.error:
+        return res.error
+    if res.skipped:
+        return f"GPU mode unchanged: {res.skipped}"
+    out = f"GPU {res.target.capitalize()}"
+    if res.stopped:
+        out += f" (stopped {', '.join(sorted(set(res.stopped)))})"
+    if res.action in ("logout", "reboot"):
+        out += f": {res.action} to finish"
+    return out

@@ -120,6 +120,31 @@ def switch_to_cardwire() -> str:
     return "GPU modes now use cardwire" + (" (installed)" if cmd else "")
 
 
+def _cardwire_cli(*args: str) -> str | None:
+    """`cardwire <args>` output, None when it fails or cardwire isn't there."""
+    if os.environ.get("GHELPER_OFFLINE") or sysfs.ROOT:
+        return None
+    try:
+        r = subprocess.run(["cardwire", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def cardwire_battery_auto() -> bool:
+    """cardwire's own AC/battery switching (Config BatteryAutoSwitch), which would fight Optimized."""
+    out = _cardwire_cli("config", "battery-auto-switch")
+    return bool(out and out.strip().lower().endswith("true"))
+
+
+def disable_cardwire_battery_auto() -> bool:
+    """Turn cardwire's battery auto-switch off and save its config (any user may: cardwire has no polkit)."""
+    if _cardwire_cli("config", "battery-auto-switch", "false") is None:
+        return False
+    _cardwire_cli("config", "save")
+    return True
+
+
 def _need() -> str:
     b = backend()
     if not b:
@@ -194,7 +219,7 @@ def _sysfs_supported() -> list[str]:
     return out
 
 
-def _sysfs_mode() -> str:
+def _sysfs_mode_fw() -> str:
     mux = _attr("gpu_mux_mode")
     if mux and sysfs.read_int(mux) == 0:
         return "ultimate"
@@ -202,6 +227,15 @@ def _sysfs_mode() -> str:
     if eco and sysfs.read_int(eco) == 1:
         return "eco"
     return "standard"
+
+
+def _sysfs_mode() -> str:
+    """The firmware mode; with cardwired running but used only for its block (no Integrated offered, see
+    backend()), an Integrated block left over counts as Eco: the dGPU is unusable either way."""
+    m = _sysfs_mode_fw()
+    if m == "standard" and _cardwire() == CW_INTEGRATED:
+        return "eco"
+    return m
 
 
 def _write(path: str, value):
@@ -232,16 +266,24 @@ def _mux_switch(name: str) -> str:
     return "reboot"
 
 
+_cw_memory: dict = {}              # "smart": cardwire was in Smart before Eco, so Standard goes back to it
+
+
 def _cardwire_set_mode(name: str) -> str:
     cur = mode()
     if name == cur:
         return "nothing"
     if name == "ultimate" or cur == "ultimate":
         return _mux_switch(name)
+    target = MODE_TO_CW[name]
+    if name == "eco":
+        _cw_memory["smart"] = _cardwire() == CW_SMART
+    elif _cw_memory.pop("smart", False):
+        target = "smart"            # Optimized/Standard after Eco must not drop a Smart user into Hybrid
     # No refusal while apps hold the dGPU: cardwire blocks new opens, so the caller stops them *after* the switch
     # (an app that restarts its GPU process, like Chrome, then lands on the iGPU instead of grabbing the dGPU again).
     try:
-        r = subprocess.run(["cardwire", "set", MODE_TO_CW[name]], stdin=subprocess.DEVNULL, capture_output=True,
+        r = subprocess.run(["cardwire", "set", target], stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise GfxError(f"cardwire: {e}") from e
@@ -262,6 +304,8 @@ def _sysfs_set_mode(name: str) -> str:
         raise GfxError("This laptop can't turn the dGPU off")
     if supergfxd_active():
         raise GfxError(SUPERGFXD_MSG)
+    if _cardwire() == CW_INTEGRATED:  # cardwire's own block would keep the dGPU unusable after the firmware switch
+        _cardwire_cli("set", "hybrid")
     if name == "eco" and gpu_processes():
         raise GfxError("Apps are still using the dGPU")
     flag_before = _reboot_flag()
@@ -301,6 +345,13 @@ def _dgpu_helper(state: str):
 
 # ---------------------------------------------------------------- apps holding the dGPU
 # Compositors/X servers keep every GPU's DRI node open; never offer to kill them.
+VM_PREFIXES = ("qemu-system", "VBoxHeadless", "VirtualBoxVM")   # virtual machines: never stopped without asking
+
+
+def is_vm(comm: str) -> bool:
+    return comm.startswith(VM_PREFIXES)
+
+
 SESSION_COMMS = {"kwin_wayland", "kwin_x11", "Xorg", "Xwayland", "gnome-shell", "mutter", "sway", "Hyprland",
                  "plasmashell", "labwc", "weston", "cosmic-comp", "gnome-shell-wayland", "niri", "river"}
 
@@ -337,11 +388,12 @@ def gpu_processes() -> list[tuple[int, str]]:
     return out
 
 
-def stop_gpu_apps(timeout: float = 3.0) -> list[str]:
-    """SIGTERM (then SIGKILL) this user's apps using the dGPU, like G-Helper's 'Stop GPU applications'."""
+def stop_gpu_apps(timeout: float = 3.0, include_vms: bool = False) -> list[str]:
+    """SIGTERM (then SIGKILL) this user's apps using the dGPU, like G-Helper's 'Stop GPU applications'.
+    Virtual machines only with include_vms (after the user confirmed): killing one loses its guest's work."""
     import signal
     import time
-    procs = gpu_processes()
+    procs = [p for p in gpu_processes() if include_vms or not is_vm(p[1])]
     for pid, _ in procs:
         try:
             os.kill(pid, signal.SIGTERM)

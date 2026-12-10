@@ -708,13 +708,7 @@ class Controller:
                 mode_applied = True
             except asusd.AsusdError as e:
                 log.warning("auto mode: %s", e)
-        if self.cfg.get("gpu_auto"):
-            try:
-                target = self.optimized_target(on_battery)
-                if gfx.mode() != target and gfx.pending_action() == "nothing":
-                    gfx.set_mode(target)
-            except Exception as e:  # noqa: BLE001 - no GPU switching, or it refused
-                log.warning("optimized gpu: %s", e)
+        # Optimized (gpu_auto) is switched by the app on a worker thread: backend/gpu_switch, App.optimized_check
         if self.cfg.get("screen_auto"):
             try:
                 self.set_refresh("auto", on_battery)

@@ -869,6 +869,9 @@ class DgpuSwitch(XgmSwitch):
             self.reattach()
             for _ in range(40):
                 if dgpu_functions():
+                    # cardwired scanned the GPUs at its start: without a refresh it doesn't know this one is back
+                    if xgm_run(["systemctl", "-q", "is-active", "cardwired.service"]) is not None:
+                        xgm_run(["cardwire", "debug", "refresh-gpu"], timeout=30)
                     return 0, "dGPU on"
                 self.pause(0.5)
             raise XgmAbort(6, "dgpu_disable is 0, but the dGPU did not appear - reboot")

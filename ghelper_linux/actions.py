@@ -1,6 +1,8 @@
 """Quick actions shared by hotkeys, the tray and the CLI (no Qt)."""
 from __future__ import annotations
 
+import threading
+
 from . import osd
 from .backend import asusd, display
 from .backend.sensors import Sensors
@@ -93,9 +95,12 @@ def run(ctl, action: str):
             osd.show(f"{min(d['rates']) if which == 'low' else max(d['rates'])}Hz", "video-display")
     elif action == "gpu":
         target = "standard" if ctl.gpu_mode() == "eco" else "eco"
-        act = ctl.set_gpu_mode(target, _on_battery())
-        osd.show(f"GPU {target.capitalize()}" + (f": {act} to finish" if act in ("logout", "reboot") else ""),
-                 "video-display")
+        on_bat = _on_battery()
+
+        def switch():               # off the hotkey's thread: the firmware path can take minutes
+            from .backend import gpu_switch
+            osd.show(gpu_switch.describe(gpu_switch.run(ctl, target, on_bat)), "video-display")
+        threading.Thread(target=switch, daemon=True).start()
     elif action in ("kbd_up", "backlight_up"):
         set_backlight(ctl, 1)
     elif action in ("kbd_down", "backlight_down"):
@@ -184,10 +189,12 @@ def run_ops(ctl, ops: list) -> list[str]:
                     raise ValueError(f"unknown mode {val!r} (have: {', '.join(ctl.modes())})")
                 ctl.set_mode(val, notify=osd.show)
         elif kind == "gpu":
-            act = ctl.set_gpu_mode(val, _on_battery())
-            osd.show(f"GPU {val.capitalize()}" + (f": {act} to finish" if act in ("logout", "reboot") else ""),
-                     "video-display")
-            out.append(f"GPU {val}: {act}")
+            from .backend import gpu_switch
+            res = gpu_switch.run(ctl, val, _on_battery())
+            if res.error:
+                raise RuntimeError(res.error)
+            osd.show(gpu_switch.describe(res), "video-display")
+            out.append(f"GPU {val}: {res.skipped or res.action}")
         elif kind == "refresh":
             if val == "toggle":
                 run(ctl, "screen")
