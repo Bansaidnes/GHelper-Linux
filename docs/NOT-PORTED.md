@@ -17,6 +17,8 @@ Each entry: **feature** (upstream source) — reason. *Partial* means part of it
 ## No Linux interface
 - **Splendid / GameVisual modes** (`app/Display/VisualControl.cs`): *partial*. They run `AsusSplendid.exe`. Only what an ICC profile can express (gamut, colour temperature) is ported.
 - **Flicker-free / OLED DC dimming** (`app/Display/ScreenControl.cs`): the kernel exposes no interface for it.
+  KDE's `kscreen-doctor output.<name>.dimming.N` looks close but is PowerDevil's idle-dim ratio: PowerDevil's
+  Dim Display action sets it and restores it on wake, so a slider there would be undone after every idle dim.
 - **Fan hysteresis** (ACPI `0x00110034`, `app/Fans.cs`): no kernel attribute exposes it.
 - **CPU core enable/disable** (ACPI `0x001200D2`): mainline `asus-armoury` doesn't expose it.
 - **Intel undervolt**: upstream only undervolts AMD, and the voltage MSR is locked on current Intel CPUs.
