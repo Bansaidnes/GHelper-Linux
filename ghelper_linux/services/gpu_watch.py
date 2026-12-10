@@ -45,6 +45,7 @@ class AwakeNotice(Service):
         super().__init__(ctl)
         self.told: set[str] = set()
         self.last = 0.0
+        self.was_battery = False
 
     def start(self):
         from ..events import events
@@ -59,15 +60,23 @@ class AwakeNotice(Service):
 
     def on_tick(self, snap):
         now = time.monotonic()
-        if not getattr(snap, "on_battery", False) or now - self.last < CHECK_S:
+        battery = bool(getattr(snap, "on_battery", False))
+        if battery and not self.was_battery:
+            self.last = now             # first look a minute after unplugging: Optimized's Eco may be stopping apps
+        self.was_battery = battery
+        if not battery or now - self.last < CHECK_S:
             return
         self.last = now
-        threading.Thread(target=self.check, daemon=True).start()
-
-    def check(self):
         from ..backend import gfx
         try:
-            new = [a for a in awake_apps(gfx.mode()) if a not in self.told]
+            mode = gfx.mode()           # here, on the GUI thread, like every other cardwire call
+        except Exception:  # noqa: BLE001
+            return
+        threading.Thread(target=self.check, args=(mode,), daemon=True).start()
+
+    def check(self, mode: str):
+        try:
+            new = [a for a in awake_apps(mode) if a not in self.told]
         except Exception as e:  # noqa: BLE001
             log.debug("dGPU awake check: %s", e)
             return

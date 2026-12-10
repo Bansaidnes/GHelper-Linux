@@ -14,9 +14,11 @@ from . import Service, register
 
 log = logging.getLogger("ghelper")
 CHECK_S = 5.0
+COMM_LEN = 15                       # /proc/PID/comm is cut to 15 characters
 STEAM_WRAPPERS = {"reaper", "steam-launch-wrapper", "pressure-vessel-wrap", "pv-bwrap", "pv-adverb", "srt-bwrap",
                   "steam", "steamwebhelper", "python3", "sh", "bash", "wineserver", "wine64-preloader",
                   "wine-preloader", "proton"}
+_WRAPPER_COMMS = {w[:COMM_LEN] for w in STEAM_WRAPPERS}
 WINE_PROGRAMS = {"services.exe", "explorer.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe",
                  "conhost.exe", "start.exe", "wineboot.exe", "winemenubuilder.exe", "tabtip.exe", "rundll32.exe",
                  "steam.exe", "steamwebhelper.exe", "steamerrorreporter.exe", "crashpad_handler.exe",
@@ -50,16 +52,17 @@ def game_name(pid: str, extra: set[str] = frozenset()) -> str | None:
     for var in env.split(b"\0"):
         if var.startswith(b"SteamAppId="):
             app = var[11:].decode("ascii", "replace")
-            if app and app != "0" and comm not in STEAM_WRAPPERS:
+            if app and app != "0" and comm[:COMM_LEN] not in _WRAPPER_COMMS:
                 return comm
     return None
 
 
 class Scanner:
-    """This user's running games; each pid is classified once."""
+    """This user's running games; each process is classified once (by pid and name: a launcher that execs the
+    game keeps its pid but gets a new name)."""
 
     def __init__(self):
-        self.seen: dict[str, str | None] = {}
+        self.seen: dict[str, tuple[str, str | None]] = {}
 
     def scan(self, extra: set[str] = frozenset()) -> list[str]:
         proc = sysfs.p("/proc")
@@ -70,14 +73,15 @@ class Scanner:
             return []
         for pid in pids:
             alive.add(pid)
-            if pid not in self.seen:
+            comm = _read(f"{proc}/{pid}/comm") or ""
+            if self.seen.get(pid, ("",))[0] != comm:
                 try:
                     mine = os.stat(f"{proc}/{pid}").st_uid == me
                 except OSError:
                     continue
-                self.seen[pid] = game_name(pid, extra) if mine else None
-            if self.seen[pid]:
-                found.append(self.seen[pid])
+                self.seen[pid] = (comm, game_name(pid, extra) if mine else None)
+            if self.seen[pid][1]:
+                found.append(self.seen[pid][1])
         for pid in set(self.seen) - alive:
             del self.seen[pid]
         return sorted(set(found))
@@ -88,8 +92,9 @@ class GameMode(Service):
         super().__init__(ctl)
         self.scanner = Scanner()
         self.last = 0.0
-        self.active = False
-        self.prev: str | None = None
+        # the mode before the game, kept in config so a restart of the app mid-game still returns to it
+        self.prev: str | None = ctl.cfg.get("game_mode_prev")
+        self.active = bool(self.prev)
 
     def start(self):
         from ..events import events
@@ -107,7 +112,7 @@ class GameMode(Service):
         return m if m in self.ctl.modes() else "turbo"
 
     def on_tick(self, snap):
-        if not self.ctl.cfg.get("game_mode") and not self.active:
+        if not self.ctl.cfg.get("game_mode") and not self.active:   # active: a game switch still to undo
             return
         now = time.monotonic()
         if now - self.last < CHECK_S:
@@ -125,6 +130,8 @@ class GameMode(Service):
         if games and on_ac and self.ctl.cfg.get("game_mode"):
             if not self.active:
                 self.active, self.prev = True, self.ctl.mode()
+                self.ctl.cfg["game_mode_prev"] = self.prev
+                self.ctl.save()
                 if self.prev != want:
                     remembered = self.ctl.cfg.get("mode_ac")
                     log.info("game %s: %s mode", games[0], want)
@@ -139,6 +146,8 @@ class GameMode(Service):
                 log.info("games closed: back to %s", self.prev)
                 self.ctl.set_mode(self.prev, notify=osd.show)
             self.prev = None
+            self.ctl.cfg.pop("game_mode_prev", None)
+            self.ctl.save()
 
 
 register(GameMode)

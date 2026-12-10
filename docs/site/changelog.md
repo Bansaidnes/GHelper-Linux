@@ -19,7 +19,7 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ### Fixed
 
-- G16 (GU605) and ProArt H7606: the start-up check no longer powers the dGPU back on while cardwire itself has it in Eco.
+- G16 (GU605) and ProArt H7606: the start-up check also leaves the dGPU alone while cardwire has it in Eco (a safeguard).
 - XG Mobile: a switch that outlasts the app's wait is now always followed to its end (the app's attempt to stop waiting could itself fail once the switch ran as root).
 
 ## 0.3.3 (2026-12-09)

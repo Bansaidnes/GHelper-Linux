@@ -36,6 +36,23 @@ def test_detection(root):
     assert games.Scanner().scan({"minecraft"}) == ["Celeste", "eldenring", "minecraft"]
 
 
+def test_cut_wrapper_names_are_still_wrappers(root):
+    """comm holds 15 characters: 'steam-launch-wrapper' is 'steam-launch-wr'."""
+    proc(root, 30, "steam-launch-wr", ["steam-launch-wrapper", "--"], ["SteamAppId=730"])
+    proc(root, 31, "pressure-vessel", ["pressure-vessel-wrap"], ["SteamAppId=730"])
+    assert games.Scanner().scan() == []
+
+
+def test_a_launcher_that_execs_the_game_is_seen_again(root):
+    proc(root, 40, "sh", ["sh", "-c", "exec ./game"], [])
+    s = games.Scanner()
+    assert s.scan() == []
+    d = root / "proc" / "40"
+    (d / "comm").write_text("game\n")
+    (d / "environ").write_bytes(b"SteamAppId=99\0")
+    assert s.scan() == ["game"]
+
+
 def test_exited_processes_are_forgotten(root):
     proc(root, 20, "Celeste", ["/g/Celeste"], ["SteamAppId=1"])
     s = games.Scanner()
@@ -125,3 +142,14 @@ def test_checked_every_five_seconds(monkeypatch):
     t[0] += 10
     g.on_tick(NS(on_battery=False))
     assert len(scans) == 2
+
+
+def test_restart_mid_game_still_returns_to_the_old_mode():
+    ctl = Ctl()
+    games.GameMode(ctl).step(["x"], on_ac=True)
+    assert ctl.cfg["game_mode_prev"] == "balanced"
+    g = games.GameMode(ctl)                         # the app restarted while the game ran
+    g.step(["x"], on_ac=True)
+    assert ctl.sets == ["turbo"]
+    g.step([], on_ac=True)
+    assert ctl.sets == ["turbo", "balanced"] and "game_mode_prev" not in ctl.cfg

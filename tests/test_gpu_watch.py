@@ -26,29 +26,36 @@ def test_awake_apps_only_when_powered_and_not_eco(monkeypatch):
 
 def test_each_app_is_named_once_per_session(monkeypatch, alerts):
     apps = [["chrome"], ["chrome"], ["chrome", "steam"]]
-    monkeypatch.setattr(gfx, "mode", lambda: "standard")
     monkeypatch.setattr(gw, "awake_apps", lambda mode: apps.pop(0))
     n = gw.AwakeNotice(None)
     for _ in range(3):
-        n.check()
+        n.check("standard")
     assert [t for _title, t in alerts] == [
         "chrome keeps the NVIDIA GPU awake. Eco mode, or closing it, saves battery.",
         "steam keeps the NVIDIA GPU awake. Eco mode, or closing it, saves battery."]
 
 
-def test_checked_once_a_minute_and_only_on_battery(monkeypatch):
+def test_first_look_a_minute_after_unplugging_then_once_a_minute(monkeypatch):
+    """Not in the same poll as the unplug: Optimized may be stopping those apps for Eco right then."""
     n = gw.AwakeNotice(None)
     started = []
-    monkeypatch.setattr(gw.threading, "Thread", lambda target, daemon: NS(start=lambda: started.append(1)))
+    monkeypatch.setattr(gfx, "mode", lambda: "standard")
+    monkeypatch.setattr(gw.threading, "Thread", lambda target, args, daemon: NS(start=lambda: started.append(args)))
     t = [1000.0]
     monkeypatch.setattr(gw.time, "monotonic", lambda: t[0])
     n.on_tick(NS(on_battery=False))
+    t[0] += 120
+    n.on_tick(NS(on_battery=True))                  # unplugged now
+    t[0] += 30
+    n.on_tick(NS(on_battery=True))
+    assert started == []
+    t[0] += 31
     n.on_tick(NS(on_battery=True))
     t[0] += 30
     n.on_tick(NS(on_battery=True))
     t[0] += 31
     n.on_tick(NS(on_battery=True))
-    assert len(started) == 2
+    assert started == [("standard",), ("standard",)]
 
 
 @pytest.mark.parametrize("line", [

@@ -119,6 +119,7 @@ These switches appear in the **Other** part of the window when your laptop suppo
 | Memory assigned to iGPU | Sets the integrated GPU memory (`apu_mem`). Values are in GB, or Auto. Restart to apply. |
 | Stop all apps using GPU when switching to Eco | Closes apps that hold the NVIDIA GPU, without asking. See [GPU](features/gpu.md). |
 | Keep GPU disabled on USB-C charger in Optimized mode | Treats a USB-C charger like battery in Optimized mode. |
+| Standard: NVIDIA GPU only for apps you allow (Smart) | With cardwire, Standard uses cardwire's Smart mode. **Apps on the NVIDIA GPU** lists the apps cardwire has seen; tick the ones allowed on the NVIDIA GPU. See [GPU](features/gpu.md#smart-mode-cardwire). |
 | Boot Sound | Toggles the firmware boot sound. |
 | Disable screen overdrive | Sets `panel_overdrive` to 0 and stores the choice. Shown only if the firmware has that attribute. |
 | Keep app window always on top | Window placement option (KWin only). |
@@ -128,6 +129,9 @@ These switches appear in the **Other** part of the window when your laptop suppo
 | Fn-Lock (F-keys first) | Sets Fn-Lock directly. |
 | MiniLED | Selects the MiniLED mode. |
 | Optimal display brightness | Off, On always, or On battery. |
+| While a game runs (on charger), switch to | Switches to the chosen performance mode (Turbo by default) while a game runs on AC, and back to the previous mode when it exits, unless you changed the mode meanwhile. Games are Steam and Proton games, Windows games under Wine, and the process names in `game_apps` in the [config file](reference/config.md). Checked every 5 seconds. |
+| Copy diagnostics, Report a bug | Copies a report for a GitHub issue (model, BIOS, kernel, GPU mode, audio, services, recent log; host name, user name and home folder left out), and opens a new issue in the browser. Nothing is sent by the app. |
+| Warnings about other tools | TLP, auto-cpufreq or TuneD running, envycontrol's NVIDIA blacklist, or a desktop battery limit that differs from the app's. TLP, auto-cpufreq, TuneD and the desktop limit get a button that turns them off. |
 
 Hardware options are written through asusd when it has the attribute, otherwise to sysfs through the [root helper](reference/helper.md). Fn-Lock uses `fnlock_default` of `asus-nb-wmi`, or the `fn_lock` attribute of `hid-asus`. On some models the value is inverted. The app handles that for you.
 

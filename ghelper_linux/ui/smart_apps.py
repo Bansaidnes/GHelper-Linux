@@ -18,7 +18,7 @@ class SmartApps(QDialog):
         self.setMinimumWidth(px(520))
         lay = QVBoxLayout(self)
         intro = QLabel("Ticked apps may use the NVIDIA GPU in Smart mode; the rest run on the integrated GPU. "
-                       "A change applies the next time the app starts.")
+                       "An app that is already running may need a restart to pick up a change.")
         intro.setWordWrap(True)
         lay.addWidget(intro)
         self.area = QScrollArea()

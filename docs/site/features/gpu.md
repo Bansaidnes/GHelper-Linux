@@ -67,6 +67,21 @@ ghelper-linux --gpu ultimate
 
 The command prints the next step (`nothing`, `logout` or `reboot`). The tray menu lists the GPU modes too.
 
+### Smart mode (cardwire)
+
+cardwire's Smart mode keeps the NVIDIA GPU for the apps you allow; the rest run on the integrated GPU, so the NVIDIA GPU can sleep more. Turn it on in Extra with **Standard: NVIDIA GPU only for apps you allow (Smart)**: Standard (and Optimized on AC) then uses Smart instead of Hybrid. **Apps on the NVIDIA GPU** in Extra lists the apps cardwire has seen asking for the GPU, with a box to allow each. To start one program on the NVIDIA GPU regardless:
+
+```bash
+ghelper-linux --dgpu blender
+```
+
+Without cardwire, `--dgpu` starts the program with PRIME render offload instead.
+
+### Notices
+
+- On battery, a notification names an app that keeps the NVIDIA GPU awake (once per app). The check runs a minute after unplugging and then once a minute, and doesn't wake the GPU.
+- If the kernel reports that the NVIDIA GPU fell off the bus (Xid 79), a notification says to restart: the GPU can't be used again before that.
+
 ### XG Mobile
 
 While an XG Mobile dock is plugged in (firmware attribute `egpu_connected`), an **XG Mobile** button joins the GPU modes, as in G-Helper on Windows. On the ROG Ally it is the only button in the GPU panel.

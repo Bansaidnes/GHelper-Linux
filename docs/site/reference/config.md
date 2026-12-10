@@ -88,6 +88,12 @@ This table lists the keys that matter most. Values are `0` or `1` for switches, 
 | `gpu_auto` | Optimized GPU mode is on. |
 | `gpu_stop_apps` | Close apps that hold the GPU when you switch to Eco, without asking. Default `true`; turn it off in Extra to be asked first. |
 | `gpu_usbc_eco` | Treat a USB-C charger like battery in Optimized mode. |
+| `gpu_mode` | The last GPU mode chosen in the app (`eco` or `standard`). Set again at start on models that need it. |
+| `cw_smart` | With cardwire: Standard uses cardwire's Smart mode instead of Hybrid. |
+| `game_mode` | Switch the performance mode while a game runs on AC. |
+| `game_mode_perf` | The mode used while a game runs. Default `turbo`. |
+| `game_apps` | A list of process names (as in `/proc/PID/comm`, at most 15 characters) that count as games, in addition to Steam, Proton and Wine games. |
+| `game_mode_prev` | Set by the app while a game runs: the mode to return to. |
 | `screen_auto` | Auto refresh rate is on. |
 | `min_rate`, `max_rate` | Refresh rates in Hz for the low and high choices. The app picks the nearest rate the panel offers. |
 | `overdrive`, `no_overdrive` | The last overdrive setting, and the option that keeps it off. |
