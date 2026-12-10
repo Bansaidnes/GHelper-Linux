@@ -277,6 +277,26 @@ class Notifier:
         threading.Thread(target=work, daemon=True).start()
 
 
+def alert(title: str, text: str, icon: str = "dialog-warning"):
+    """A lasting desktop notification (kept in the history, unlike the OSD toast). Worker thread; never raises."""
+    def work():
+        bus = None
+        try:
+            bus = session_bus(private=True)
+            dbus_call(bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                      "org.freedesktop.Notifications", "Notify", "G-Helper Linux", 0, icon, title, text, [],
+                      {"urgency": 1}, -1, signature="susssasa{sv}i")
+        except Exception as e:  # noqa: BLE001
+            log.info("notification failed: %s", e)
+        finally:
+            if bus is not None:
+                try:
+                    bus.close()
+                except Exception:  # noqa: BLE001
+                    pass
+    threading.Thread(target=work, daemon=True).start()
+
+
 # ---------------------------------------------------------------- Desktop
 class Desktop:
     """Generic desktop: nothing but notifications (and the Wayland idle helper, if built)."""

@@ -1,0 +1,124 @@
+"""dGPU watchers (ideas from the other Linux tools):
+- On battery, an app keeping the NVIDIA GPU awake: one notification per app per session (Eco or closing it
+  saves power). Checked once a minute, without waking the GPU (runtime_status is read, nothing is opened).
+- The dGPU "fell off the bus" (Xid 79 / "GPU has fallen off the bus"): one notification saying a restart
+  brings it back. Follows the kernel log with journalctl (the user's journal access, no root)."""
+from __future__ import annotations
+
+import logging
+import re
+import subprocess
+import threading
+import time
+
+from . import Service, register
+
+log = logging.getLogger("ghelper")
+CHECK_S = 60
+FALLEN = re.compile(r"fallen off the bus|GPU has fallen|Xid \(PCI:[^)]*\): 79\b")
+
+
+def dgpu_awake() -> bool:
+    """The dGPU is powered (runtime PM 'active'); reading this doesn't wake it."""
+    from .. import sysfs
+    from ..backend import pci
+    g = pci.dgpu()
+    if g is None:
+        return False
+    try:
+        with open(sysfs.p(f"/sys/bus/pci/devices/{g.bdf}/power/runtime_status")) as f:
+            return f.read().strip() == "active"
+    except OSError:
+        return False
+
+
+def awake_apps(gfx_mode: str) -> list[str]:
+    """Names of this user's apps holding a powered dGPU, '' list when there's nothing to say."""
+    from ..backend import gfx
+    if gfx_mode == "eco" or not dgpu_awake():
+        return []
+    return sorted({name for _pid, name in gfx.gpu_processes()})
+
+
+class AwakeNotice(Service):
+    def __init__(self, ctl):
+        super().__init__(ctl)
+        self.told: set[str] = set()
+        self.last = 0.0
+
+    def start(self):
+        from ..events import events
+        events().tick.connect(self.on_tick)
+
+    def stop(self):
+        from ..events import events
+        try:
+            events().tick.disconnect(self.on_tick)
+        except (RuntimeError, TypeError):
+            pass
+
+    def on_tick(self, snap):
+        now = time.monotonic()
+        if not getattr(snap, "on_battery", False) or now - self.last < CHECK_S:
+            return
+        self.last = now
+        threading.Thread(target=self.check, daemon=True).start()
+
+    def check(self):
+        from ..backend import gfx
+        try:
+            new = [a for a in awake_apps(gfx.mode()) if a not in self.told]
+        except Exception as e:  # noqa: BLE001
+            log.debug("dGPU awake check: %s", e)
+            return
+        if not new:
+            return
+        self.told.update(new)
+        from ..desktop.base import alert
+        who = ", ".join(new)
+        log.info("on battery, the dGPU is kept awake by %s", who)
+        alert("NVIDIA GPU awake on battery",
+              f"{who} {'keeps' if len(new) == 1 else 'keep'} the NVIDIA GPU awake. "
+              "Eco mode, or closing it, saves battery.", "battery-caution")
+
+
+class FallenWatch(Service):
+    def __init__(self, ctl):
+        super().__init__(ctl)
+        self.proc = None
+        self.told = False
+
+    def start(self):
+        import os
+        if os.environ.get("GHELPER_OFFLINE"):
+            return
+        threading.Thread(target=self.follow, daemon=True).start()
+
+    def follow(self):
+        try:
+            self.proc = subprocess.Popen(["journalctl", "-k", "-f", "-n", "0", "-o", "cat", "-q"],
+                                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL, text=True, errors="replace")
+        except OSError as e:
+            log.info("kernel log watch: %s", e)
+            return
+        for line in self.proc.stdout:
+            self.on_line(line)
+
+    def on_line(self, line: str):
+        if self.told or not FALLEN.search(line):
+            return
+        self.told = True
+        log.warning("dGPU fell off the bus: %s", line.strip())
+        from ..desktop.base import alert
+        alert("NVIDIA GPU stopped responding",
+              "The NVIDIA GPU fell off the bus and can't be used until the laptop restarts. "
+              "Save your work and restart.")
+
+    def stop(self):
+        if self.proc is not None:
+            self.proc.terminate()
+
+
+register(AwakeNotice)
+register(FallenWatch)
