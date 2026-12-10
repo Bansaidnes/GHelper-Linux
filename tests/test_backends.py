@@ -127,3 +127,72 @@ def test_sync_gpu_attrs_without_asusd_does_nothing(monkeypatch):
     monkeypatch.setattr(sysfs, "ROOT", "")
     monkeypatch.setattr(asusd, "Armoury", Gone)
     assert asusd.sync_gpu_attrs() == []
+
+
+def test_power_limit_retried_with_the_fan_curve_on_after_ebusy(monkeypatch):
+    """Linux 7.3: asus-armoury answers EBUSY to PPT writes on ~30 models unless a custom fan curve is on."""
+    from ghelper_linux.backend import platform_sysfs as ps
+    from ghelper_linux.backend.asusd import AsusdError
+    calls, state = [], {"curve": False}
+
+    def write(path, value):
+        calls.append((path.rsplit("/", 2)[-2], value))
+        if not state["curve"]:
+            raise AsusdError("write failed: [Errno 16] Device or resource busy")
+    monkeypatch.setattr(ps, "_write", write)
+    monkeypatch.setattr(ps.SysfsFanCurves, "available", lambda self: True)
+    monkeypatch.setattr(ps.SysfsFanCurves, "set_enabled", lambda self, mode, on: state.update(curve=on))
+    ps.SysfsArmoury().set("ppt_pl1_spl", 80)
+    assert calls == [("ppt_pl1_spl", 80), ("ppt_pl1_spl", 80)] and state["curve"]
+    # other attributes and other errors are not retried
+    state["curve"] = False
+    with pytest.raises(AsusdError):
+        ps.SysfsArmoury().set("nv_dynamic_boost", 5)
+    assert not state["curve"]
+
+
+def test_power_limit_still_refused_says_what_to_do(monkeypatch):
+    from ghelper_linux.backend import platform_sysfs as ps
+    from ghelper_linux.backend.asusd import AsusdError
+    monkeypatch.setattr(ps, "_write", lambda p, v: (_ for _ in ()).throw(AsusdError("[Errno 16] busy")))
+    monkeypatch.setattr(ps.SysfsFanCurves, "available", lambda self: True)
+    monkeypatch.setattr(ps.SysfsFanCurves, "set_enabled", lambda self, mode, on: None)
+    with pytest.raises(AsusdError, match="Apply Fan Curve"):
+        ps.SysfsArmoury().set("ppt_pl2_sppt", 90)
+
+
+def test_charge_limit_checked_again_after_a_full_charge(monkeypatch):
+    """asusd may restore a reset limit of its own after its one-shot: ours wins for a while after."""
+    from ghelper_linux.backend import battery
+
+    class Platform:
+        lim = 80
+        def charge_limit(self):
+            return self.lim
+        def set_charge_limit(self, v):
+            self.lim = v
+        def full_charge_once(self):
+            self.lim = 100
+
+    class Model:
+        def snap_charge_limit(self, v):
+            return v
+
+    class Ctl:
+        cfg = {"charge_limit": 80}
+        platform, model = Platform(), Model()
+        def save(self):
+            pass
+
+    fc = battery.FullCharge(Ctl())
+    fc.toggle()
+    assert Ctl.platform.lim == 100
+    fc.tick(100)                        # full: back to 80
+    assert Ctl.platform.lim == 80
+    Ctl.platform.lim = 100              # asusd's own restore
+    fc.tick(100)
+    assert Ctl.platform.lim == 80
+    fc._verify_until = 1.0              # window over: left alone
+    Ctl.platform.lim = 60
+    fc.tick(90)
+    assert Ctl.platform.lim == 60

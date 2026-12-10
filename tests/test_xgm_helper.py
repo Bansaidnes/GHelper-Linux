@@ -427,3 +427,19 @@ def test_use_cardwire_refuses_when_cardwire_is_missing(helper, x16):
     with pytest.raises(helper.XgmAbort, match="not installed"):
         helper.use_cardwire()
     assert not any("disable" in c for c in m.calls)
+
+
+def test_eco_waits_while_the_kernel_answers_ebusy(helper, x16, monkeypatch):
+    """Linux 7.4: dgpu_disable answers EBUSY until the dGPU has left D0."""
+    root, _m = x16
+    eco_ready(root)
+    real, tries = helper._write_sys, {"n": 0}
+
+    def busy_twice(path, value):
+        if path.endswith("dgpu_disable/current_value") and tries["n"] < 2:
+            tries["n"] += 1
+            return False
+        return real(path, value)
+    monkeypatch.setattr(helper, "_write_sys", busy_twice)
+    sw = helper.DgpuSwitch()
+    assert sw.run("off") == 0 and read_attr(root, "dgpu_disable") == "1" and tries["n"] == 2

@@ -123,7 +123,7 @@ asusd only accepts power limit writes while the current profile has a custom fan
 
 On models that need a custom curve for limits to take effect (the GU605 family included), enabling **Apply Power Limits** also writes the mode's fan curves, even when **Apply Fan Curve** is off.
 
-Without asusd, the kernel takes the limits directly and none of this applies.
+Without asusd, the kernel takes the limits directly. Since Linux 7.3 it refuses them on some models (about 30, the GU605 family among them) unless a custom fan curve is on. G-Helper Linux then switches on the fan curves already in the firmware and writes the limit again.
 
 Unchanged values are not written again. Each GPU limit write makes asusd restart `nvidia-powerd`, and too many restarts make systemd stop trying.
 

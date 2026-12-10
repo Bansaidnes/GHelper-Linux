@@ -6,6 +6,7 @@ the same numbers (capacities, cycle count, wear) for the "battery report" dialog
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 
 from .. import sysfs
@@ -94,8 +95,11 @@ class FullCharge:
     """BatteryControl.chargeFull: 'charge to 100% once'. While on, the limit is 100; it goes back to the saved limit
     when the battery is full or the button is pressed again. (asusd also restores its own limit after a one-shot.)"""
 
+    VERIFY_S = 600
+
     def __init__(self, ctl):
         self.ctl = ctl
+        self._verify_until = 0.0
 
     @property
     def on(self) -> bool:
@@ -122,15 +126,27 @@ class FullCharge:
         lim = self.saved_limit()
         if lim is not None:
             self.ctl.platform.set_charge_limit(lim)
+            self._verify_until = time.monotonic() + self.VERIFY_S
 
     def tick(self, percent: int | None):
-        """HardwareControl: capacity above 99 ends the full charge."""
+        """HardwareControl: capacity above 99 ends the full charge. asusd restores a limit of its own after its
+        one-shot, which can be a reset value (asusctl #437/#439): ours is checked again for a while after."""
         if self.on and percent is not None and percent > 99:
             log.info("Battery fully charged")
             try:
                 self.restore()
             except Exception as e:  # noqa: BLE001
                 log.warning("charge limit restore: %s", e)
+        elif self._verify_until and time.monotonic() < self._verify_until:
+            lim = self.saved_limit()
+            try:
+                if lim is not None and self.ctl.platform.charge_limit() != lim:
+                    log.info("charge limit changed after the full charge: back to %s%%", lim)
+                    self.ctl.platform.set_charge_limit(lim)
+            except Exception as e:  # noqa: BLE001
+                log.info("charge limit check: %s", e)
+        elif self._verify_until:
+            self._verify_until = 0.0
 
     def auto(self, init: bool = False):
         """BatteryControl.AutoBattery: at start and when the power source changes apply the saved limit (or the

@@ -921,7 +921,12 @@ class DgpuSwitch(XgmSwitch):
                 self.step(f"remove {os.path.basename(d)}")
                 _write_sys(d + "/remove", "1")
         self.step("dgpu_disable -> 1")
-        if not _write_sys(attr, "1") or _read(attr) != "1":
+        # Linux 7.4 answers EBUSY until the dGPU has left D0: give it a few seconds
+        for _ in range(10):
+            if _write_sys(attr, "1") and _read(attr) == "1":
+                break
+            self.pause(0.5)
+        else:
             raise XgmAbort(6, "The firmware did not turn the dGPU off")
         self.detached = False           # it is meant to be off the bus now: no rescan
         return 0, "dGPU off (Eco)"

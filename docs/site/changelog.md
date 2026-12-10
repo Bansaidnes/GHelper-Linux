@@ -13,6 +13,9 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - Optimized also applies at start and after waking from sleep, not only when the charger is plugged or unplugged. It leaves the GPU alone while an XG Mobile or a display on the dGPU's own ports is connected.
 - After the dGPU wakes (Eco to Standard), the mode's power limits are applied again: NVIDIA power limits and Dynamic Boost don't survive the power-off.
 - Virtual machines using the dGPU are never stopped without asking; Eco lists them and asks first.
+- Without asusd, on Linux 7.3 and newer: when the kernel refuses a power limit (it does on about 30 models unless a custom fan curve is on), the fan curves already in the firmware are switched on and the limit written again.
+- Linux 7.4: Eco waits a few seconds when the firmware is still busy turning the dGPU off, instead of failing.
+- After a one-time full charge, the charge limit is checked again for 10 minutes, since asusd can restore a different limit of its own.
 - Choosing Optimized turns cardwire's own battery auto-switch off, so the two don't fight. Leaving Eco returns to cardwire's Smart mode if that was on before.
 
 ### Fixed

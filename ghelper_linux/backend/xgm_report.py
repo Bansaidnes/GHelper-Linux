@@ -14,7 +14,7 @@ from .. import __version__, sysfs
 ARMOURY = "/sys/class/firmware-attributes/asus-armoury/attributes"
 NB_WMI = "/sys/devices/platform/asus-nb-wmi"
 PCI = "/sys/bus/pci/devices"
-ATTRS = ("egpu_enable", "egpu_connected", "dgpu_disable", "gpu_mux_mode")
+ATTRS = ("egpu_enable", "egpu_connected", "dgpu_disable", "dgpu_power_state", "gpu_mux_mode")   # power_state: 7.4
 SERVICES = ("asusd", "asus-shutdown", "cardwired", "supergfxd", "nvidia-powerd", "nvidia-persistenced")
 KERNEL_GREP = r"egpu|xg.?mobile|NVRM|nvidia|amdgpu|pciehp|pcieport|asus.armoury|asus.wmi|AER|D3cold|fallen off"
 ASUSD_GREP = r"egpu|GPU attribute|deferred|gpu_mux|dgpu"

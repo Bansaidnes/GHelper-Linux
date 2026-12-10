@@ -8,6 +8,8 @@ for other modes are kept in the app config by the caller and written when that m
 """
 from __future__ import annotations
 
+import errno
+
 from .. import sysfs
 from .asusd import AsusdError, FanCurve, Limit
 
@@ -23,6 +25,17 @@ def _write(path: str, value):
         sysfs.write(path, value)
     except sysfs.SysfsError as e:
         raise AsusdError(str(e)) from e
+
+
+def _busy(e: Exception) -> bool:
+    """EBUSY from a direct write or through the root helper ("write failed: [Errno 16] ...")."""
+    cause = e.__cause__
+    while cause is not None:
+        if isinstance(cause, OSError) and cause.errno == errno.EBUSY:
+            return True
+        cause = cause.__cause__
+    msg = str(e)
+    return "Errno 16" in msg or "resource busy" in msg.lower()
 
 
 def available() -> bool:
@@ -120,7 +133,25 @@ class SysfsArmoury:
                      max(1, sysfs.read_int(f"{d}/scalar_increment", 1)), opts)
 
     def set(self, key: str, value: int):
-        _write(f"{ARMOURY}/{key}/current_value", int(value))
+        """Since Linux 7.3 asus-armoury refuses power limits (EBUSY) on ~30 models unless a custom fan curve is
+        active, like asusd does. Then the curves already in the firmware are switched on and the write retried."""
+        path = f"{ARMOURY}/{key}/current_value"
+        try:
+            _write(path, int(value))
+        except AsusdError as e:
+            if not (key.startswith("ppt_") and _busy(e)):
+                raise
+            curves = SysfsFanCurves()
+            if not curves.available():
+                raise
+            curves.set_enabled("", True)
+            try:
+                _write(path, int(value))
+            except AsusdError as e2:
+                if _busy(e2):
+                    raise AsusdError("The firmware refuses power limits on this model unless the custom fan curve "
+                                     "is on: turn on Apply Fan Curve") from e2
+                raise
 
     def restore_default(self, key: str):
         self.set(key, self.get(key).default)
