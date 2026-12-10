@@ -585,6 +585,17 @@ out.grown = box.frameGeometry;
 console.log(JSON.stringify(out));
 """
 
+# KWin at 1.5x scale snaps positions to a 2/3-px grid, and a second script moves the window from its own handler.
+KWIN_SNAP_HARNESS = KWIN_HARNESS.replace(
+    "set: v => { w._g = v; w._geo.forEach(f => f()); }",
+    "set: v => { const s = n => Math.floor(n * 1.5) / 1.5; "
+    "w._g = {x: s(v.x) + 0.3, y: s(v.y), width: v.width, height: v.height}; w._geo.forEach(f => f()); }").replace(
+    "const main = add(", "const main0 = 0;\nconst main = add(").replace(
+    "width: 420, height: 900}));",
+    "width: 420.6667, height: 900}));\nmain._geo.push(() => { if (main._g.x % 7 > 3) main.frameGeometry = "
+    "{x: main._g.x - 2, y: main._g.y, width: main._g.width, height: main._g.height}; });\n"
+    "main.frameGeometry = {x: 5, y: 5, width: 420.6667, height: 900};", 1)
+
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node to run the KWin script")
 def test_kwin_script_centres_dialogs_and_keeps_main_bottom_right(tmp_path):
@@ -598,3 +609,35 @@ def test_kwin_script_centres_dialogs_and_keeps_main_bottom_right(tmp_path):
     assert (g["box"]["x"], g["box"]["y"]) == (1030, 680)                             # message: middle of the screen
     assert (g["dragged"]["x"], g["dragged"]["y"]) == (10, 20)                        # a drag is not undone
     assert (g["grown"]["x"], g["grown"]["y"]) == (1030, 650)                         # a new size re-centres it
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node to run the KWin script")
+def test_kwin_script_survives_fractional_scale_and_another_script(tmp_path):
+    """KWin logged "Maximum call stack size exceeded" from this script at 1.5x scale: no endless re-placing."""
+    h = tmp_path / "harness.js"
+    h.write_text(KWIN_SNAP_HARNESS)
+    r = subprocess.run(["node", str(h), os.path.join(ROOT, "ghelper_linux", "kwin", "place.js")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    g = json.loads(r.stdout)
+    assert abs(g["main"]["x"] - (2560 - 10 - 420.6667)) < 4
+
+
+def test_key_starts_the_app_when_it_is_not_running():
+    """M4 with no app running used to crash: the messaging QCoreApplication blocked run_gui's QApplication."""
+    code = r"""
+import sys
+from unittest import mock
+from ghelper_linux import __main__ as m, app as appmod
+from PySide6.QtWidgets import QApplication
+def fake_gui(show):
+    QApplication(sys.argv)
+    print("gui", show)
+    return 0
+with mock.patch.object(appmod, "send_to_running", return_value=False), mock.patch.object(appmod, "run_gui", fake_gui):
+    print(m.main(["--key", "m4"]))
+"""
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", GHELPER_OFFLINE="1")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, env=env, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split() == ["gui", "True", "0"]

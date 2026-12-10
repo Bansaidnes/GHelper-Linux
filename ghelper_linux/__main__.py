@@ -175,10 +175,13 @@ def main(argv=None) -> int:
     if a.key:
         from PySide6.QtCore import QCoreApplication
         from .app import send_to_running
-        QCoreApplication(sys.argv)
+        core = QCoreApplication(sys.argv)
         if send_to_running("key:" + a.key):
             return 0
         a.show = True  # not running yet: M4 starts it
+        # run_gui needs a QApplication, and Qt allows one application object per process
+        core.shutdown()
+        del core
 
     from .app import run_gui
     return run_gui(show=a.show or not a.tray)

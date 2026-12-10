@@ -5,6 +5,13 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Fixed
+
+- The ROG/M4 key crashed instead of starting the app when it wasn't running.
+- KDE Plasma at a fractional scale (e.g. 150%): the window placement script could re-place a window endlessly until KWin stopped it ("Maximum call stack size exceeded"), also when another KWin script moved the same window.
+
 ## 0.3.2 (2026-12-09)
 
 ### Fixed

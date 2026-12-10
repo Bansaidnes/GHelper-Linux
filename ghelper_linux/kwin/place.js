@@ -19,6 +19,19 @@ const KINDS = [["Fans and Power", "fans"], ["Extra Settings", "extra"], ["Slash 
                ["Laptop Keyboard", "extra"], ["Overlay", "extra"]];
 const OVERLAY = "G-Helper Overlay", TOAST = "G-Helper Toast", CENTRE = "Set up asusctl";
 
+// Every move goes through setGeometry. On a fractional scale (1.5x) KWin snaps a requested position to the
+// device-pixel grid, so "is it where we want it?" must allow a pixel of slack, or each frameGeometryChanged
+// would request the same move again until the stack runs out. The busy flag also stops a ping-pong with
+// another script that moves the window from its own frameGeometryChanged handler.
+let busy = false;
+function setGeometry(w, x, y, width, height) {
+    const g = w.frameGeometry;
+    if (busy || (Math.abs(g.x - x) < 1 && Math.abs(g.y - y) < 1 && Math.abs(g.width - width) < 1
+                 && Math.abs(g.height - height) < 1)) return;
+    busy = true;
+    try { w.frameGeometry = {x: Math.round(x), y: Math.round(y), width: width, height: height}; }
+    finally { busy = false; }
+}
 function isOurs(w) {
     return w && (w.normalWindow || w.utility || w.dialog) && (w.resourceClass == "ghelper-linux" || w.resourceClass == "python3");
 }
@@ -39,19 +52,17 @@ function placeOverlay(w) {
     const m = /@(-?\d+),(-?\d+)/.exec(w.caption);
     if (!m) return;
     const g = w.frameGeometry, x = parseInt(m[1]), y = parseInt(m[2]);
-    if (g.x != x || g.y != y) w.frameGeometry = {x: x, y: y, width: g.width, height: g.height};
+    setGeometry(w, x, y, g.width, g.height);
 }
 function placeToast(w) {
     w.keepAbove = true;
     w.skipTaskbar = true; w.skipPager = true; w.skipSwitcher = true;
     const a = workspace.clientArea(KWin.FullScreenArea, w), g = w.frameGeometry;
-    w.frameGeometry = {x: a.x + (a.width - g.width) / 2, y: a.y + a.height - 300 - g.height, width: g.width,
-                       height: g.height};
+    setGeometry(w, a.x + (a.width - g.width) / 2, a.y + a.height - 300 - g.height, g.width, g.height);
 }
 function placeCentre(w) {
     const a = workspace.clientArea(KWin.MaximizeArea, w), g = w.frameGeometry;
-    const x = Math.round(a.x + (a.width - g.width) / 2), y = Math.round(a.y + (a.height - g.height) / 2);
-    if (g.x != x || g.y != y) w.frameGeometry = {x: x, y: y, width: g.width, height: g.height};
+    setGeometry(w, a.x + (a.width - g.width) / 2, a.y + (a.height - g.height) / 2, g.width, g.height);
 }
 function findMain() {
     for (const w of workspace.windowList()) if (kind(w) == "main") return w;
@@ -61,8 +72,7 @@ function placeMain(w) {
     w.keepAbove = TOPMOST;
     const a = workspace.clientArea(KWin.MaximizeArea, w);
     const g = w.frameGeometry;
-    const x = a.x + a.width - 10 - g.width, y = a.y + a.height - 10 - g.height;
-    if (g.x != x || g.y != y) w.frameGeometry = {x: x, y: y, width: g.width, height: g.height};
+    setGeometry(w, a.x + a.width - 10 - g.width, a.y + a.height - 10 - g.height, g.width, g.height);
 }
 function placeChild(w, k) {
     w.keepAbove = TOPMOST;
@@ -82,7 +92,7 @@ function placeChild(w, k) {
         y = mg.y;
         if (k == "fans") h = mg.height;
     }
-    w.frameGeometry = {x: mg.x - g.width - 5, y: y, width: g.width, height: h};
+    setGeometry(w, mg.x - g.width - 5, y, g.width, h);
 }
 function place(w) {
     const k = kind(w);
