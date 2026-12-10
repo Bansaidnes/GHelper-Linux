@@ -644,15 +644,15 @@ class Lighting:
                 gm = "standard"
             self.backend.static(P.gpu_mode_color(gm, self.cfg), fam)
         elif mode == P.BATTERY:
-            from .sensors import Sensors
-            pct = Sensors().read().battery_pct or 100
+            from .sensors import battery_pct
+            pct = battery_pct() or 100
             c = P.battery_color(pct)
             if self.ctl.model.is_ally:
                 c = P.dim(c, self.brightness_level())
             self.backend.static(c, fam)
         elif mode == P.HEATMAP:
-            from .sensors import Sensors
-            t = Sensors().read().cpu_temp or 0
+            from .sensors import cpu_temp_c
+            t = cpu_temp_c() or 0
             self.direct_one(P.heatmap_color(t, P.HeatmapConfig.from_cfg(self.cfg)), init=init)
         elif mode == P.GRADIENT:
             if not fam.is_strix:
@@ -739,9 +739,9 @@ class Lighting:
         except AsusdError:
             b = None
         if b is None:
-            from .sensors import Sensors
+            from .sensors import on_battery
             try:
-                bat = Sensors().read().on_battery
+                bat = on_battery()
             except Exception:  # noqa: BLE001
                 bat = False
             b = int(self.cfg.get("kbd_brightness_battery" if bat else "kbd_brightness_ac", 1))

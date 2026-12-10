@@ -582,3 +582,4 @@ def test_amd_dock_link_that_is_already_up_is_never_cut(helper, x16, monkeypatch)
     assert helper.XgmSwitch().run("on2") == 0
     assert _link_writes(m) == []
     assert f"link on {PORT} is up - rescanning only" in progress(root)
+    assert (root / "var/lib/ghelper-linux/xgm-dock-port").read_text() == PORT + "\n"

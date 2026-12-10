@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from . import actions, cli_ops, hotkeys, kwin, osd, tray
 from .autostart import Autostart
 from .backend import asusd, gfx, gpu_switch, xgm_live
-from .backend.sensors import Sensors
+from .backend import sensors
 from .controller import Controller
 from .events import events
 from .ui import theme
@@ -102,7 +102,7 @@ class App:
         if not self.keys.start():
             log.info("hotkeys off: %s", hotkeys.available()[1])
 
-        self.ctl.update_idle(Sensors().read().on_battery)
+        self.ctl.update_idle(sensors.on_battery())
         ev = events()                      # power source, resume and lid, for every feature
         ev.power_changed.connect(self.on_power_change)
         ev.resumed.connect(self.on_resume)
@@ -123,7 +123,7 @@ class App:
         self.hooks = model_hooks(self.ctl)
         if self.hooks.start():
             log.info("sleep/shutdown hooks on")
-        on_bat = Sensors().read().on_battery           # boot fixes for the GPU, then Optimized
+        on_bat = sensors.on_battery()           # boot fixes for the GPU, then Optimized
         self.switch_gpu(lambda: gpu_switch.startup(self.ctl, on_bat), quiet=True)
 
     # ------------------------------------------------------------ windows
@@ -316,7 +316,7 @@ class App:
             if QMessageBox.question(None, "G-Helper Linux", "Switching to Ultimate needs a reboot. Continue?") \
                     != QMessageBox.Yes:
                 return
-        on_bat = Sensors().read().on_battery
+        on_bat = sensors.on_battery()
         p = gpu_switch.plan(self.ctl, name, on_bat)
         confirmed = False
         if gpu_switch.needs_confirm(self.ctl, p):
@@ -358,7 +358,7 @@ class App:
         (upstream re-checks there too: booting on battery must not leave the dGPU on)."""
         if not self.ctl.cfg.get("gpu_auto"):
             return
-        on_bat = Sensors().read().on_battery
+        on_bat = sensors.on_battery()
         self.switch_gpu(lambda: gpu_switch.run(self.ctl, "optimized", on_bat, auto=True), quiet=True)
 
     def run(self, fn):

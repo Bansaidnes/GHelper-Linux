@@ -562,9 +562,11 @@ KWIN_HARNESS = r"""
 const fs = require("fs");
 function signal() { const fns = []; const s = f => fns.push(f); s.fire = () => fns.forEach(f => f()); return s; }
 function win(caption, kind, g) {
-    // "modal": a Qt message box as KWin sees it on Wayland (a normal window, transient and modal, not a dialog)
-    const w = {caption, resourceClass: "ghelper-linux", normalWindow: kind == "normal" || kind == "modal",
-               dialog: kind == "dialog", transient: kind == "modal", modal: kind == "modal",
+    // a Qt message box as KWin sees it on Wayland: a normal window, not a dialog, modal; "modal": with a shown
+    // parent (transient), "orphan": with no parent or a hidden one (the tray's questions)
+    const wl = kind == "modal" || kind == "orphan";
+    const w = {caption, resourceClass: "ghelper-linux", normalWindow: kind == "normal" || wl,
+               dialog: kind == "dialog", transient: kind == "modal", modal: wl,
                utility: false, frameGeometryChanged: {connect: f => w._geo.push(f)}, _geo: [],
                captionChanged: {connect: () => {}}, _g: g};
     Object.defineProperty(w, "frameGeometry", {get: () => w._g, set: v => { w._g = v; w._geo.forEach(f => f()); }});
@@ -600,7 +602,7 @@ KWIN_SNAP_HARNESS = KWIN_HARNESS.replace(
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node to run the KWin script")
-@pytest.mark.parametrize("box_kind", ["dialog", "modal"])      # X11, Wayland
+@pytest.mark.parametrize("box_kind", ["dialog", "modal", "orphan"])      # X11, Wayland, Wayland without parent
 def test_kwin_script_centres_dialogs_and_keeps_main_bottom_right(tmp_path, box_kind):
     h = tmp_path / "harness.js"
     h.write_text(KWIN_HARNESS.replace('win("G-Helper Linux", "dialog"', f'win("G-Helper Linux", "{box_kind}"'))
@@ -729,3 +731,17 @@ def test_fan_curve_checkbox_says_what_runs():
     out = sim(fixture_copy("gu605cw"), code).splitlines()
     assert out == ["BIOS Fan Curves False False False", "Fan Curves True True True",
                    "BIOS Fan Curves False False False", "Fan Curves True True True"]
+
+
+def test_hidden_start_polls_slowly():
+    """Started in the tray the window is never shown, so its hideEvent never slows the poll: it must start slow."""
+    code = """
+        from ghelper_linux.events import events
+        from ghelper_linux.ui.settings import SettingsWindow
+        from ghelper_linux.controller import Controller
+        w = SettingsWindow(Controller())
+        print(events().timer.interval())
+        w.show(); app.processEvents(); print(events().timer.interval())
+        w.hide(); app.processEvents(); print(events().timer.interval())
+    """
+    assert sim("gu605cw", code).split()[-3:] == ["10000", "2000", "10000"]

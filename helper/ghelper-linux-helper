@@ -880,12 +880,12 @@ class XgmSwitch:
     def cycle_link(self, port):
         """The link down/up cycle on the dock's empty root port, as on the NVIDIA path (no driver to unbind and no
         bus reset: nothing is below the port while the dock's link is down)."""
+        self.root = port                    # remembered on success, whichever way the link came up
         p = Port(port)
         if p.link_active():                 # it came up after all: never cut a live link, only rescan
             self.record(f"link on {port} is up - rescanning only")
             _write_sys("/sys/bus/pci/rescan", "1")
             return
-        self.root = port
         self.uemsk = p.aer_mask()
         if self.uemsk is not None:
             p.set_aer_mask("00000020:00000020")     # Surprise Down

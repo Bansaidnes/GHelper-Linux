@@ -40,16 +40,17 @@ def _bus():
         raise AsusdError(f"system bus not reachable: {e.get_dbus_message()}") from e
 
 
-def _iface(path: str, iface: str):
+def _iface(path: str, iface: str, introspect: bool = True):
     try:
-        return dbus.Interface(_bus().get_object(BUS, path), iface)
+        return dbus.Interface(_bus().get_object(BUS, path, introspect=introspect), iface)
     except dbus.DBusException as e:
         raise AsusdError(f"asusd not reachable: {e.get_dbus_message()}") from e
 
 
 def _get(path: str, iface: str, prop: str):
     try:
-        return _iface(path, PROPS).Get(iface, prop)
+        # Get takes two strings: no introspection needed (it cost a round trip and an XML parse on each read)
+        return _iface(path, PROPS, introspect=False).Get(iface, prop)
     except dbus.DBusException as e:
         raise AsusdError(f"{prop}: {e.get_dbus_message()}") from e
 

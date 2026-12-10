@@ -309,3 +309,18 @@ def test_gfx_stale_pending_reboot_flag_is_not_a_pending_reboot(tmp_path, monkeyp
 def test_gfx_cardwire_with_integrated_stays_on_cardwire(tmp_path, monkeypatch):
     _cw_root(tmp_path, monkeypatch, avail=(0, 1, 3))
     assert gfx.backend() == "cardwire"
+
+
+@pytest.mark.parametrize("name", ["tuf_fa507", "ally_rc71l", "amd_ga403", "gu605cw"])
+def test_cheap_battery_readers_match_the_snapshot_without_touching_the_gpu(model, name):
+    """on_battery()/battery_pct() answer what Sensors().read() does, without the ~25 ms NVML read."""
+    model(name)
+    s = sensors.Sensors().read()
+    with mock.patch.object(sensors, "gpu_reading", side_effect=AssertionError("GPU read")):
+        assert sensors.on_battery() == s.on_battery
+        assert sensors.battery_pct() == s.battery_pct
+
+
+def test_cheap_battery_readers_on_a_desktop(tmp_path, monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    assert sensors.on_battery() is False and sensors.battery_pct() is None

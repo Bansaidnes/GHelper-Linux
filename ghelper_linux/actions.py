@@ -5,14 +5,14 @@ import threading
 
 from . import osd
 from .backend import asusd, display
-from .backend.sensors import Sensors
+from .backend import sensors
 
 
 BACKLIGHT_NAMES = ["Off", "Low", "Mid", "Max"]       # Strings.BacklightOff/Low/Mid/Max
 
 
 def _on_battery() -> bool:
-    return Sensors().read().on_battery
+    return sensors.on_battery()
 
 
 def cycle_aura(ctl, delta: int = 1) -> str:

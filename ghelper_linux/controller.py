@@ -129,8 +129,7 @@ class Controller:
         """G-Helper keeps the last mode separately for plugged in and on battery and restores it when
         the power source changes; asusd does the switching, we keep its per-source profile current."""
         try:
-            from .backend.sensors import Sensors
-            on_battery = Sensors().read().on_battery
+            on_battery = sensors.on_battery()
             self.cfg["mode_battery" if on_battery else "mode_ac"] = mode
             self.save()
             if not getattr(self.platform, "native_auto_switch", True):
@@ -722,7 +721,7 @@ class Controller:
         AutoPerformance on launch; the firmware or asusd often boot in Balanced. Returns the mode now set."""
         if on_battery is None:                      # before the first sensor poll
             try:
-                on_battery = sensors.Sensors().read().on_battery
+                on_battery = sensors.on_battery()
             except Exception:  # noqa: BLE001
                 on_battery = None
         want = None

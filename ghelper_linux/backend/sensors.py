@@ -153,6 +153,16 @@ def batteries() -> list[str]:
             if (t == "battery" or d.rsplit("/", 1)[1].startswith("BAT")) and _read(f"{d}/scope") != "Device"]
 
 
+def on_battery() -> bool:
+    """Running on battery, as Snapshot.on_battery, without the GPU read (NVML costs ~25 ms a call)."""
+    return bool(batteries()) and not ac_online()
+
+
+def battery_pct() -> int | None:
+    bats = batteries()
+    return _int(f"{bats[0]}/capacity") if bats else None
+
+
 def ac_online() -> bool:
     """Any Mains supply, or a USB/USB_PD source, reporting online=1."""
     for d, t in _supplies():

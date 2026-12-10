@@ -9,7 +9,14 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ### Fixed
 
-- KDE Plasma (Wayland): message boxes weren't centred. KWin doesn't mark Qt's message boxes as dialogs on Wayland, so the window placement script put one titled "G-Helper Linux" (the system-files question, for example) in the main window's bottom-right corner, and others next to the main window. Every modal window is now centred.
+- KDE Plasma (Wayland): message boxes weren't centred. KWin doesn't mark Qt's message boxes as dialogs on Wayland, so the window placement script put one titled "G-Helper Linux" (the system-files question, for example) in the main window's bottom-right corner, and others next to the main window. Message boxes, questions and pickers are now centred, with or without a parent window.
+- XG Mobile (AMD dock): the dock's root port wasn't remembered when its link came up before the helper cycled it.
+
+### Performance
+
+- The app started in the tray read the sensors every 2 seconds instead of every 10 until its window was opened and closed once, because only hiding the window slowed the poll. In the tray it now uses about a tenth of the CPU it did (measured on a GU605CW: 1.6% → 0.15% of one core).
+- Battery level, charger state and CPU temperature are read directly where they're needed (the Aura battery and heatmap modes, GPU switches, mode memory), instead of through a full sensor read that also queried the NVIDIA GPU each time.
+- asusd and cardwire properties are read without D-Bus introspection, saving a round trip and an XML parse on each read.
 
 ## 0.5.2 (2026-12-10)
 

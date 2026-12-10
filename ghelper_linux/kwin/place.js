@@ -41,9 +41,9 @@ function kind(w) {
     if (w.caption.indexOf(TOAST) == 0) return "toast";
     if (w.caption.indexOf(CENTRE) == 0) return "centre";
     // QMessageBox, QInputDialog, colour/file pickers. On X11 KWin types them as dialogs; on Wayland they arrive as
-    // normal windows that are transient and modal, and a message titled "G-Helper Linux" was placed as the main
-    // window (bottom-right corner).
-    if (w.dialog || (w.transient && w.modal)) return "centre";
+    // normal windows that are only modal (transient too when their parent is shown), and a message titled
+    // "G-Helper Linux" was placed as the main window (bottom-right corner), others as child windows.
+    if (w.dialog || w.modal) return "centre";
     if (!w.normalWindow) return null;
     if (w.caption.indexOf(MAIN) == 0) return "main";
     for (const [prefix, k] of KINDS) if (w.caption.indexOf(prefix) == 0) return k;

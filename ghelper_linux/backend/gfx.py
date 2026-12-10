@@ -52,7 +52,7 @@ def _cardwire(method: str | None = None):
     if _simulated():                                            # simulation / fixtures: never the real machine
         return _sim_cardwire(method)
     try:
-        obj = dbus.SystemBus().get_object(CW_BUS, CW_PATH)
+        obj = dbus.SystemBus().get_object(CW_BUS, CW_PATH, introspect=False)   # no XML round trip each call
         if method is None:
             return int(dbus.Interface(obj, "org.freedesktop.DBus.Properties").Get(CW_MODE_IF, "Mode"))
         return getattr(dbus.Interface(obj, CW_MODE_IF), method)()

@@ -58,6 +58,7 @@ class SettingsWindow(QWidget):
             self.sections.append(sec)
 
         self.ev = events()
+        self.ev.set_interval(10000)     # starts hidden (tray): showEvent speeds it up, hideEvent never comes
         self.on_battery = self.ev.on_battery
         self.ev.tick.connect(self.on_tick)
         self.ev.power_changed.connect(lambda b: setattr(self, "on_battery", b))
