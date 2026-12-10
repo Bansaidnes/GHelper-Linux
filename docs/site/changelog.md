@@ -7,6 +7,10 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+### Fixed
+
+- KDE Plasma (Wayland): message boxes weren't centred. KWin doesn't mark Qt's message boxes as dialogs on Wayland, so the window placement script put one titled "G-Helper Linux" (the system-files question, for example) in the main window's bottom-right corner, and others next to the main window. Every modal window is now centred.
+
 ## 0.5.2 (2026-12-10)
 
 ### Fixed

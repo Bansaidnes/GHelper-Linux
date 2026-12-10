@@ -562,7 +562,9 @@ KWIN_HARNESS = r"""
 const fs = require("fs");
 function signal() { const fns = []; const s = f => fns.push(f); s.fire = () => fns.forEach(f => f()); return s; }
 function win(caption, kind, g) {
-    const w = {caption, resourceClass: "ghelper-linux", normalWindow: kind == "normal", dialog: kind == "dialog",
+    // "modal": a Qt message box as KWin sees it on Wayland (a normal window, transient and modal, not a dialog)
+    const w = {caption, resourceClass: "ghelper-linux", normalWindow: kind == "normal" || kind == "modal",
+               dialog: kind == "dialog", transient: kind == "modal", modal: kind == "modal",
                utility: false, frameGeometryChanged: {connect: f => w._geo.push(f)}, _geo: [],
                captionChanged: {connect: () => {}}, _g: g};
     Object.defineProperty(w, "frameGeometry", {get: () => w._g, set: v => { w._g = v; w._geo.forEach(f => f()); }});
@@ -598,9 +600,10 @@ KWIN_SNAP_HARNESS = KWIN_HARNESS.replace(
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node to run the KWin script")
-def test_kwin_script_centres_dialogs_and_keeps_main_bottom_right(tmp_path):
+@pytest.mark.parametrize("box_kind", ["dialog", "modal"])      # X11, Wayland
+def test_kwin_script_centres_dialogs_and_keeps_main_bottom_right(tmp_path, box_kind):
     h = tmp_path / "harness.js"
-    h.write_text(KWIN_HARNESS)
+    h.write_text(KWIN_HARNESS.replace('win("G-Helper Linux", "dialog"', f'win("G-Helper Linux", "{box_kind}"'))
     r = subprocess.run(["node", str(h), os.path.join(ROOT, "ghelper_linux", "kwin", "place.js")],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
