@@ -218,7 +218,7 @@ cd packaging/aur
 makepkg -si
 ```
 
-The package downloads the source for the version in the `PKGBUILD` (currently 0.5.2), installs the Python package system-wide, and puts the helper at `/usr/lib/ghelper-linux/ghelper-linux-helper`. It depends on `python`, `pyside6`, `python-dbus`, `polkit` and `cardwire`, and lists `asusctl`, `python-numpy`, `python-evdev`, `ryzenadj`, `mangohud`, `nvidia-utils` and `lsp-plugins-lv2` as optional dependencies.
+The package downloads the source for the version in the `PKGBUILD` (currently 0.5.3), installs the Python package system-wide, and puts the helper at `/usr/lib/ghelper-linux/ghelper-linux-helper`. It depends on `python`, `pyside6`, `python-dbus`, `polkit` and `cardwire`, and lists `asusctl`, `python-numpy`, `python-evdev`, `ryzenadj`, `mangohud`, `nvidia-utils` and `lsp-plugins-lv2` as optional dependencies.
 
 ## Run from a git checkout
 
