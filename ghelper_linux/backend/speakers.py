@@ -171,6 +171,10 @@ class FakeSys(Sys):
             return 0, self.default_sink + "\n"
         if cmd[:2] == ("pactl", "set-default-sink"):
             self.default_sink = cmd[2]
+        if cmd[:2] == ("pactl", "set-source-port"):
+            for src in self.sources:
+                if src.get("name") == cmd[2]:
+                    src["active_port"] = cmd[3]
         if cmd[:2] == ("pactl", "set-card-profile"):
             for c in self.cards:
                 if c.get("name") == cmd[2]:
@@ -251,20 +255,54 @@ def find_sink(all_sinks: list[dict]) -> Sink | None:
     return None
 
 
-def mic_port(sys_: Sys, device: str) -> str:
-    """The active port of the card's analog input (analog-input-internal-mic / -headset-mic / ...), '' if none."""
+def find_source(sys_: Sys, device: str) -> dict | None:
+    """The card's analog input as pactl lists it, None if none."""
     rc, out = sys_.run("pactl", "-f", "json", "list", "sources")
     if rc != 0:
-        return ""
+        return None
     try:
         sources = json.loads(out or "[]")
     except ValueError:
-        return ""
+        return None
     for src in sources:
         p = src.get("properties") or {}
         if str(src.get("name", "")).startswith("alsa_input.") and p.get("device.name") == device:
-            return str(src.get("active_port") or "")
-    return ""
+            return src
+    return None
+
+
+def mic_port(sys_: Sys, device: str) -> str:
+    """The active port of the card's analog input (analog-input-internal-mic / -headset-mic / ...), '' if none."""
+    src = find_source(sys_, device)
+    return str(src.get("active_port") or "") if src else ""
+
+
+INTERNAL_MIC = "analog-input-internal-mic"
+JACK_MICS = ("analog-input-headset-mic", "analog-input-mic")    # the combo jack's mic, by ACP's name for it
+# ACP input port -> the codec's capture-mux item ("Mic" is the jack's mic pin, 0x19, on the GU605 quirk)
+MUX_ITEMS = {"headset-mic": "Headset Mic", "internal-mic": "Internal Mic", "analog-input-mic": "Mic"}
+
+
+def follow_jack(sys_: Sys, sink: Sink, last: tuple | None) -> str:
+    """Move the input to the jack's mic when headphones go in, and back to the internal mic when they come out.
+    The combo jack's mic pin on the Zephyrus never reports a plug, so PipeWire lists it as unplugged and never
+    picks it itself. Only on a plug or unplug, so a manual choice in between stays. Returns the active port."""
+    src = find_source(sys_, sink.device)
+    if src is None:
+        return ""
+    port = str(src.get("active_port") or "")
+    ports = [str(x.get("name", "")) for x in src.get("ports") or []]
+    was_hp = last is not None and "headphone" in str(last[0])
+    target = ""
+    if sink.on_headphones and not was_hp and port == INTERNAL_MIC:
+        target = next((p for p in JACK_MICS if p in ports), "")
+    elif not sink.on_headphones and was_hp and port in JACK_MICS and INTERNAL_MIC in ports:
+        target = INTERNAL_MIC
+    if target:
+        sys_.run("pactl", "set-source-port", str(src["name"]), target)
+        log.info("speakers: headphones %s, mic input %s -> %s", "in" if sink.on_headphones else "out", port, target)
+        return target
+    return port
 
 
 def fix_default(sys_: Sys, sink: Sink) -> bool:
@@ -793,10 +831,9 @@ def pin_levels(sys_: Sys, sink: Sink, mic: str = ""):
     else:
         mix("Speaker", "100%", "unmute")
         mix("Bass Speaker", "unmute")
-    if "headset-mic" in mic:          # the codec's capture mux: selecting one input deselects the others
-        sys_.run("amixer", "-c", sink.card, "-q", "sset", "Headset Mic", "cap")
-    elif "internal-mic" in mic:
-        sys_.run("amixer", "-c", sink.card, "-q", "sset", "Internal Mic", "cap")
+    item = next((v for k, v in MUX_ITEMS.items() if k in mic), "")
+    if item:                          # the codec's capture mux: selecting one input deselects the others
+        sys_.run("amixer", "-c", sink.card, "-q", "sset", item, "cap")
 
 
 def set_bypass(sys_: Sys, fid: int, bypass: bool):
@@ -814,7 +851,7 @@ def daemon_step(sys_: Sys, last: tuple | None) -> tuple | None:
         return None                 # the stereo sink replaces this one: the card event brings us back
     fid = filter_id(all_sinks)
     fix_default(sys_, sink)
-    mic = mic_port(sys_, sink.device)
+    mic = follow_jack(sys_, sink, last)
     key = (sink.active_port, sink.soft_mixer, fid, mic)
     if key == last:
         return last

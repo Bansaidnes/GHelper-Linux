@@ -9,7 +9,8 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ### Fixed
 
-- Speakers (Zephyrus G14/G16): a headset's inline mic was never used. With the speaker fix's software volume, PipeWire no longer sets the codec's capture input, and the speaker daemon forced the internal mic on every port change. The daemon now selects the input PipeWire chose (internal mic or headset mic).
+- Speakers (Zephyrus G14/G16): a headset's inline mic was never used. With the speaker fix's software volume, PipeWire no longer sets the codec's capture input, and the speaker daemon forced the internal mic on every port change. The daemon now selects the input PipeWire chose (internal mic, headset mic or the jack's "Mic").
+- Speakers (Zephyrus G16 GU605): the headphone jack's mic never reports a plug, so sound settings showed it as "Microphone (unplugged)" and never used it. The speaker daemon now switches the input to the jack's mic when headphones go in, and back to the internal mic when they come out. A choice made by hand in between is kept.
 - Speakers: if the tuning filter itself ("Speakers (G-Helper tuning)") became the default output, the headphones were silent, because the filter is bypassed on the headphone jack. The daemon now sets the default back to the laptop's output.
 - Speakers: unplugging headphones could blast the speakers at the headphones' volume for a moment. The speakers stay muted while headphones are in, and are unmuted after an unplug only once the speakers' own volume is back.
 
