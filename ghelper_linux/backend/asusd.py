@@ -251,6 +251,44 @@ class Armoury:
         _call(f"{ARMOURY}/{key}", self.IF, "RestoreDefault")
 
 
+ARMOURY_SYSFS = "/sys/class/firmware-attributes/asus-armoury/attributes"
+GPU_ATTRS = ("egpu_enable", "dgpu_disable", "gpu_mux_mode")
+
+
+def sync_gpu_attrs(values: dict | None = None) -> list[str]:
+    """After G-Helper switched a GPU firmware attribute itself, give asusd the same values.
+
+    asusd 6.5 never writes egpu_enable / dgpu_disable / gpu_mux_mode on a running system: it queues them and its
+    asus-shutdown service applies the queue while the machine shuts down. A value still queued there (from an
+    earlier click in G-Helper 0.2.10, asusctl or ROG Control Center) would undo our switch at shutdown. Setting the
+    value that is already current makes asusd drop its queue ("already X, clearing any deferred queue"); setting
+    another value only queues what we wrote. `values` overrides the current value (the MUX takes effect at boot).
+    Never raises. Returns the attributes synced."""
+    from .. import sysfs
+    if os.environ.get("GHELPER_OFFLINE") or sysfs.ROOT:
+        return []
+    done = []
+    try:
+        arm = Armoury()
+        keys = set(arm.keys())
+    except Exception:  # noqa: BLE001 - no asusd, nothing queued
+        return []
+    for key in GPU_ATTRS:
+        if key not in keys:
+            continue
+        try:
+            value = (values or {}).get(key)
+            if value is None:
+                value = sysfs.read_int(f"{ARMOURY_SYSFS}/{key}/current_value")
+            if value is None:
+                continue
+            arm.set(key, int(value))
+            done.append(key)
+        except Exception:  # noqa: BLE001
+            continue
+    return done
+
+
 # ---------------------------------------------------------------- aura / slash
 # rog-aura AuraDeviceType: which asusd Aura object is the laptop keyboard
 # rog-aura AuraDeviceType: LaptopKeyboard2021=0, LaptopKeyboardPre2021=1, LaptopKeyboardTuf=2,

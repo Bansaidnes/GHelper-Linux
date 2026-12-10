@@ -202,8 +202,10 @@ class GpuSection(Section):
                 xgm.reset_fan()
                 gfx.stop_gpu_apps()
                 screenpad.XG_MOBILE.set(0)
+                gfx.sync_asusd()
             else:
                 screenpad.XG_MOBILE.set(screenpad.xg_enable_value(self.ctl.cfg))
+                gfx.sync_asusd()
                 xgm.init(bool(self.ctl.cfg.get("xmg_light", 1)))
                 QTimer.singleShot(XGM_SETTLE_MS, self._xgm_settled)
         except Exception as e:  # noqa: BLE001
@@ -240,22 +242,45 @@ class GpuSection(Section):
         self._xgm_job = Background()
         self._xgm_job.done.connect(lambda res, on=on: self._xgm_live_done(on, res))
         value = screenpad.xg_enable_value(self.ctl.cfg) if on else 0
+        self._xgm_value = value
         self._xgm_job.run(lambda: xgm_live.switch(on, value))
 
     def _xgm_live_done(self, on, res):
         from PySide6.QtCore import QTimer
 
-        from ...backend import xgm
+        from ...backend import xgm, xgm_live
         self._xgm_timer.stop()
         self._xgm_busy = False
         ok, msg = res if isinstance(res, tuple) else (False, str(res))
+        gfx.sync_asusd()                # whatever the firmware is now, asusd's shutdown step must not undo it
         self.tip.setText(msg[:90])
         if ok and on:
             xgm.init(bool(self.ctl.cfg.get("xmg_light", 1)))
             QTimer.singleShot(XGM_SETTLE_MS, self._xgm_settled)
+        elif not ok and xgm_live.last_code == xgm_live.NOT_LIVE:
+            QMessageBox.information(self, "XG Mobile", f"{msg}.")
         elif not ok:
-            QMessageBox.warning(self, "XG Mobile", msg)
+            self._offer_xgm_at_reboot(msg)
         self.refresh()
+
+    def _offer_xgm_at_reboot(self, msg):
+        """The live switch refused: asusd can still do it the safe way, while the machine shuts down."""
+        arm = self.ctl.armoury
+        try:
+            queue = hasattr(arm, "has") and type(arm).__name__ == "Armoury" and arm.has("egpu_enable")
+        except Exception:  # noqa: BLE001
+            queue = False
+        if not queue:
+            QMessageBox.warning(self, "XG Mobile", msg)
+            return
+        if QMessageBox.question(self, "XG Mobile", f"{msg}\n\nSwitch it at the next reboot instead? asusd does the "
+                                                   "switch while the laptop shuts down.") != QMessageBox.Yes:
+            return
+        try:
+            arm.set("egpu_enable", int(self._xgm_value))
+            self.tip.setText("XG Mobile: switches at the next reboot")
+        except Exception as e:  # noqa: BLE001
+            self.win.err("XG Mobile", e)
 
     def _learn_special(self):
         """HardwareControl: once the 6850M dock's GPU has been seen, activate it with 0x101 from then on."""

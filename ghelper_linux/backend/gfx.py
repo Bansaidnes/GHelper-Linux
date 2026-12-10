@@ -201,12 +201,19 @@ def _reboot_flag() -> bool:
     return sysfs.read(f"{ARMOURY}/pending_reboot") == "1"
 
 
+def sync_asusd(values: dict | None = None):
+    """Empty asusd's deferred GPU queue after a switch of ours, so its shutdown step can't undo it."""
+    from . import asusd
+    asusd.sync_gpu_attrs(values)
+
+
 def _mux_switch(name: str) -> str:
     """The firmware MUX (Ultimate): takes effect after a reboot."""
     mux = _attr("gpu_mux_mode")
     if not mux:
         raise GfxError("This laptop has no GPU MUX")
     _write(mux, 0 if name == "ultimate" else 1)
+    sync_asusd({"gpu_mux_mode": 0 if name == "ultimate" else 1})
     _pending["mode"] = name
     return "reboot"
 
@@ -226,6 +233,7 @@ def _cardwire_set_mode(name: str) -> str:
         raise GfxError(f"cardwire: {e}") from e
     if r.returncode:
         raise GfxError(f"cardwire: {(r.stderr or r.stdout).strip() or 'failed'}")
+    sync_asusd()                    # a dgpu_disable=1 still queued in asusd would cut the dGPU at shutdown
     return "nothing"
 
 
@@ -258,6 +266,7 @@ def _sysfs_set_mode(name: str) -> str:
     else:
         _write(eco, 0)
         _write("/sys/bus/pci/rescan", 1)
+    sync_asusd()
     if _reboot_flag() and not flag_before:
         _pending["flag_set"] = True
         return "reboot"

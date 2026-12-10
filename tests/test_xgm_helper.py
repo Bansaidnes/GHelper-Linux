@@ -353,13 +353,54 @@ def _amd_dock(root: Path):
     shutil.rmtree(root / "sys/devices/pci0000:00" / PORT / "0000:01:00.0")
 
 
-def test_amd_dock_switches_off_with_the_plain_firmware_write(helper, x16):
+def _bus(monkeypatch, helper, *states):
+    """display_gpus() answers: the first state before the write, then one per check (the last one repeats)."""
+    seq = list(states)
+    monkeypatch.setattr(helper, "display_gpus", lambda: set(seq.pop(0) if len(seq) > 1 else seq[0]))
+
+
+def test_amd_dock_switches_off_with_the_plain_firmware_write(helper, x16, monkeypatch):
     root, m = x16
     attr(root, "egpu_enable", "2")
     _amd_dock(root)
+    _bus(monkeypatch, helper, {"0000:00:02.0", "0000:05:00.0"}, {"0000:00:02.0", "0000:05:00.0"}, {"0000:00:02.0"})
     assert helper.XgmSwitch().run("off") == 0
     assert read_attr(root, "egpu_enable") == "0"
+    assert result(root) == "0 XG Mobile off without a reboot (0000:05:00.0)"
     assert not any(c.startswith("setpci -s") for c in m.calls)
+
+
+def test_amd_dock_on_is_checked_on_the_bus(helper, x16, monkeypatch):
+    root, _m = x16
+    _amd_dock(root)
+    _bus(monkeypatch, helper, {"0000:00:02.0"}, {"0000:00:02.0", "0000:05:00.0"})
+    assert helper.XgmSwitch().run("on2") == 0
+    assert read_attr(root, "egpu_enable") == "2"
+    assert result(root) == "0 XG Mobile on without a reboot (0000:05:00.0)"
+
+
+def test_switch_that_does_not_happen_is_reported_not_claimed(helper, x16, monkeypatch):
+    root, _m = x16
+    _amd_dock(root)
+    _bus(monkeypatch, helper, {"0000:00:02.0"})
+    assert helper.XgmSwitch().run("on2") == 8
+    assert "no GPU appeared - reboot to finish it" in result(root)
+
+
+def test_firmware_waiting_for_a_reboot_says_so(helper, x16, monkeypatch):
+    root, _m = x16
+    _amd_dock(root)
+    (root / ATTR / "pending_reboot").write_text("1\n")
+    _bus(monkeypatch, helper, {"0000:00:02.0"})
+    assert helper.XgmSwitch().run("on2") == 8
+    assert "finishes it only after a reboot" in result(root)
+
+
+def test_display_gpus_reads_the_pci_class(helper, x16):
+    root, _m = x16
+    (root / "sys/bus/pci/devices/0000:01:00.0/class").write_text("0x030000\n")
+    (root / "sys/bus/pci/devices/0000:01:00.1/class").write_text("0x040300\n")
+    assert helper.display_gpus() == {"0000:01:00.0"}
 
 
 def test_use_cardwire_disables_supergfxd_and_powers_the_dgpu_back_on(helper, x16):

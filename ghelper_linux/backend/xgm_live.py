@@ -25,6 +25,8 @@ TIMEOUT_S = 330                     # the unit's own TimeoutStartSec is 300
 COMPOSITORS = ("kwin_wayland", "Xwayland", "gnome-shell", "Xorg", "kwin_x11")
 # While a switch runs the app opens no NVIDIA device (sensors, overlay): the helper refuses while anything holds it.
 busy = False
+last_code = 0                       # the helper's exit code of the last switch (8: the firmware finishes it at reboot)
+NOT_LIVE = 8
 
 
 def available() -> bool:
@@ -46,7 +48,8 @@ def progress() -> str:
 def switch(on: bool, value: int = 1) -> tuple[bool, str]:
     """Blocking (~45 s): switch the XG Mobile, return (ok, message). Call it off the GUI thread.
     value 2 is asus-armoury's activation value for the 6850M dock (0x101)."""
-    global busy
+    global busy, last_code
+    last_code = 1
     mode = ("on2" if value == 2 else "on") if on else "off"
     busy = True
     try:
@@ -57,6 +60,7 @@ def switch(on: bool, value: int = 1) -> tuple[bool, str]:
         return False, f"XG Mobile switch: {e}"
     finally:
         busy = False
+    last_code = p.returncode
     msg = (p.stdout.strip() or p.stderr.strip()).splitlines()
     text = msg[-1] if msg else f"XG Mobile switch failed (exit {p.returncode})"
     if p.returncode == 4 and any(c in text for c in COMPOSITORS):

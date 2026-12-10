@@ -406,6 +406,15 @@ def nvidia_functions():
     return [f"{PCI}/{n}" for n in names if (_read(f"{PCI}/{n}/vendor") or "").lower() == "0x10de"]
 
 
+def display_gpus():
+    """PCI display controllers (class 0x03xxxx) on the bus, by address."""
+    try:
+        names = os.listdir(rp(PCI))
+    except OSError:
+        return set()
+    return {n for n in names if (_read(f"{PCI}/{n}/class") or "").startswith("0x03")}
+
+
 def pci_driver(dev):
     try:
         return os.path.basename(os.readlink(rp(dev + "/driver")))
@@ -655,13 +664,23 @@ class XgmSwitch:
             # No NVIDIA card on the bus (an AMD dock such as the 6850M XT, or an AMD-only laptop or handheld): the
             # NVIDIA driver hazard the live sequence avoids isn't there, so this is G-Helper's plain firmware
             # switch, both ways. Off is refused by the kernel (EBUSY) while apps still use the dock's GPU.
+            before = display_gpus()
             self.step(f"egpu_enable -> {want} (no NVIDIA card bound)")
             if not _write_sys(attr, want):
                 raise XgmAbort(6, "Writing egpu_enable failed" + ("" if on else
                                                                   " - close the apps using the XG Mobile's GPU"))
-            self.pause(2)
-            _write_sys("/sys/bus/pci/rescan", "1")
-            return 0, f"XG Mobile {'on' if on else 'off'} without a reboot"
+            # Check that it happened: a GPU appears on the bus (on) or leaves it (off) within ~20 s
+            for _ in range(10):
+                self.pause(2)
+                _write_sys("/sys/bus/pci/rescan", "1")
+                changed = (display_gpus() - before) if on else (before - display_gpus())
+                if changed:
+                    self.step(f"{'new' if on else 'gone'}: {', '.join(sorted(changed))}")
+                    return 0, f"XG Mobile {'on' if on else 'off'} without a reboot ({', '.join(sorted(changed))})"
+            if _read(f"{XGM_ATTR}/pending_reboot") == "1":
+                raise XgmAbort(8, "The firmware took the switch but finishes it only after a reboot")
+            raise XgmAbort(8, f"The firmware took the switch, but no GPU {'appeared' if on else 'went away'} "
+                              "- reboot to finish it")
         if xgm_run(["setpci", "--version"]) is None:
             raise XgmAbort(1, "setpci (pciutils) is required for switching without a reboot")
 

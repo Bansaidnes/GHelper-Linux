@@ -93,3 +93,37 @@ def test_firmware_eco_refused_while_supergfxd_runs(monkeypatch):
     monkeypatch.setattr(gfx, "supergfxd_active", lambda: True)
     with pytest.raises(gfx.GfxError, match="cardwire"):
         gfx.set_mode("eco")
+
+
+def test_sync_gpu_attrs_gives_asusd_the_current_values(monkeypatch):
+    """asusd 6.5 queues GPU switches for shutdown: after ours it gets the same values, which empties its queue."""
+    from ghelper_linux import sysfs
+    from ghelper_linux.backend import asusd
+    sent = {}
+
+    class FakeArmoury:
+        def keys(self):
+            return ["egpu_enable", "dgpu_disable", "gpu_mux_mode", "ppt_pl1_spl"]
+
+        def set(self, key, value):
+            sent[key] = value
+    monkeypatch.delenv("GHELPER_OFFLINE", raising=False)
+    monkeypatch.setattr(sysfs, "ROOT", "")
+    monkeypatch.setattr(asusd, "Armoury", FakeArmoury)
+    monkeypatch.setattr(sysfs, "read_int", lambda p: {"egpu_enable": 2, "dgpu_disable": 0, "gpu_mux_mode": 1}[
+        p.split("/")[-2]])
+    assert asusd.sync_gpu_attrs({"gpu_mux_mode": 0}) == ["egpu_enable", "dgpu_disable", "gpu_mux_mode"]
+    assert sent == {"egpu_enable": 2, "dgpu_disable": 0, "gpu_mux_mode": 0}
+
+
+def test_sync_gpu_attrs_without_asusd_does_nothing(monkeypatch):
+    from ghelper_linux import sysfs
+    from ghelper_linux.backend import asusd
+
+    class Gone:
+        def keys(self):
+            raise asusd.AsusdError("asusd not running")
+    monkeypatch.delenv("GHELPER_OFFLINE", raising=False)
+    monkeypatch.setattr(sysfs, "ROOT", "")
+    monkeypatch.setattr(asusd, "Armoury", Gone)
+    assert asusd.sync_gpu_attrs() == []
