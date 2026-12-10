@@ -56,7 +56,8 @@ class Machine:
         cmd = " ".join(args)
         self.calls.append(cmd)
         best = max((k for k in self.answers if cmd.startswith(k)), key=len, default=None)
-        return None if best is None else self.answers[best]
+        answer = None if best is None else self.answers[best]
+        return answer() if callable(answer) else answer
 
 
 @pytest.fixture
@@ -460,3 +461,124 @@ def test_dgpu_on_leaves_the_bus_alone_while_the_xg_mobile_is_on(helper, x16):
     attr(root, "egpu_enable", "1")
     sw = helper.DgpuSwitch()
     assert sw.run("on") == 0 and "XG Mobile is on" in sw.last_msg
+
+
+# -- the 6850M dock on an iGPU-only laptop (GV301RA, issue #1): the link needs ~8 s, pciehp gives up after ~1 s
+IGPU, DOCK = "0000:00:02.0", "0000:03:00.0"
+CARD_PRESENT = f"pcieport {PORT}: pciehp: Slot(0): Card present\npcieport {PORT}: pciehp: Slot(0): No link"
+JOURNAL = "journalctl -k -b -q --no-pager -o cat"
+
+
+def _empty_dock_port(root: Path):
+    """The dock is off: nothing below its root port, which is a PCI bridge."""
+    import shutil
+    for func in ("0000:01:00.0", "0000:01:00.1"):
+        (root / "sys/bus/pci/devices" / func).unlink()
+        shutil.rmtree(root / "sys/devices/pci0000:00" / PORT / func)
+    (root / "sys/devices/pci0000:00" / PORT / "class").write_text("0x060400\n")
+
+
+def _link_trains_after_enable(m):
+    """The dock's link: down after the firmware switch (pciehp gave up), up once the helper enables it."""
+    m.answers[f"setpci -s {PORT} CAP_EXP+0x12.w"] = lambda: (
+        "7103" if f"setpci -s {PORT} CAP_EXP+0x10.w=0000:0010" in m.calls else "5103")
+
+
+def _link_writes(m):
+    return [c.removeprefix(f"setpci -s {PORT} ") for c in m.calls
+            if c.startswith(f"setpci -s {PORT} ") and "=" in c]
+
+
+def test_amd_dock_on_brings_the_link_up_on_the_port_that_reported_the_card(helper, x16, monkeypatch):
+    root, m = x16
+    _empty_dock_port(root)
+    m.answers[JOURNAL] = CARD_PRESENT
+    _link_trains_after_enable(m)
+    _bus(monkeypatch, helper, {IGPU}, {IGPU}, {IGPU}, {IGPU}, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("on2") == 0
+    assert result(root) == f"0 XG Mobile on without a reboot ({DOCK})"
+    assert _link_writes(m) == ["ECAP_AER+0x08.l=00000020:00000020", "CAP_EXP+0x10.w=0010:0010",
+                               "CAP_EXP+0x10.w=0000:0010", "ECAP_AER+0x04.l=ffffffff", "ECAP_AER+0x08.l=00400000"]
+    assert (root / "var/lib/ghelper-linux/xgm-dock-port").read_text() == PORT + "\n"
+
+
+def test_amd_dock_on_uses_the_saved_port(helper, x16, monkeypatch):
+    root, m = x16
+    _empty_dock_port(root)
+    (root / "var/lib/ghelper-linux").mkdir(parents=True)
+    (root / "var/lib/ghelper-linux/xgm-dock-port").write_text(PORT + "\n")
+    _link_trains_after_enable(m)
+    _bus(monkeypatch, helper, {IGPU}, {IGPU}, {IGPU}, {IGPU}, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("on2") == 0
+    assert "CAP_EXP+0x10.w=0010:0010" in _link_writes(m)
+
+
+@pytest.mark.parametrize("prep", [
+    lambda root: (root / "sys/devices/pci0000:00" / PORT / "0000:01:00.0").mkdir(),     # something below it
+    lambda root: (root / "sys/devices/pci0000:00" / PORT / "class").write_text("0x010802\n"),  # not a bridge
+])
+def test_amd_dock_never_cycles_a_port_that_is_not_an_empty_bridge(helper, x16, monkeypatch, prep):
+    root, m = x16
+    _empty_dock_port(root)
+    prep(root)
+    m.answers[JOURNAL] = CARD_PRESENT
+    _bus(monkeypatch, helper, {IGPU})
+    assert helper.XgmSwitch().run("on2") == 8
+    assert _link_writes(m) == []
+    assert "not an empty PCI bridge" in "\n".join(progress(root))
+
+
+def test_amd_dock_without_a_known_port_keeps_the_reboot_answer(helper, x16, monkeypatch):
+    root, m = x16
+    _empty_dock_port(root)
+    (root / ATTR / "pending_reboot").write_text("1\n")
+    _bus(monkeypatch, helper, {IGPU})
+    assert helper.XgmSwitch().run("on2") == 8
+    assert "finishes it only after a reboot" in result(root)
+    assert _link_writes(m) == []
+
+
+def test_amd_dock_off_remembers_the_port_above_the_docks_switch(helper, x16, monkeypatch):
+    root, _m = x16
+    _empty_dock_port(root)
+    attr(root, "egpu_enable", "2")
+    gpu = root / "sys/devices/pci0000:00" / PORT / "0000:01:00.0/0000:02:00.0" / DOCK
+    gpu.mkdir(parents=True)
+    (root / "sys/bus/pci/devices" / DOCK).symlink_to(gpu)
+    _bus(monkeypatch, helper, {IGPU, DOCK}, {IGPU})
+    assert helper.XgmSwitch().run("off") == 0
+    assert (root / "var/lib/ghelper-linux/xgm-dock-port").read_text() == PORT + "\n"
+
+
+def test_root_port_of(helper, x16):
+    root, _m = x16
+    gpu = root / "sys/devices/pci0000:00" / PORT / "0000:01:00.0/0000:02:00.0" / DOCK
+    gpu.mkdir(parents=True)
+    (root / "sys/bus/pci/devices" / DOCK).symlink_to(gpu)
+    igpu = root / "sys/devices/pci0000:00" / IGPU
+    igpu.mkdir(parents=True)
+    (root / "sys/bus/pci/devices" / IGPU).symlink_to(igpu)
+    assert helper.root_port_of(DOCK) == PORT
+    assert helper.root_port_of(IGPU) is None
+    assert helper.root_port_of("0000:09:00.0") is None
+
+
+def test_amd_dock_that_comes_up_by_itself_is_left_alone(helper, x16, monkeypatch):
+    root, m = x16
+    _empty_dock_port(root)
+    m.answers[JOURNAL] = CARD_PRESENT
+    _link_trains_after_enable(m)
+    _bus(monkeypatch, helper, {IGPU}, {IGPU}, {IGPU}, {IGPU, DOCK})        # appears on the third check
+    assert helper.XgmSwitch().run("on2") == 0
+    assert result(root) == f"0 XG Mobile on without a reboot ({DOCK})"
+    assert _link_writes(m) == []
+
+
+def test_amd_dock_link_that_is_already_up_is_never_cut(helper, x16, monkeypatch):
+    root, m = x16
+    _empty_dock_port(root)
+    m.answers[JOURNAL] = CARD_PRESENT                       # the fake's link status says up
+    _bus(monkeypatch, helper, {IGPU}, {IGPU}, {IGPU}, {IGPU}, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("on2") == 0
+    assert _link_writes(m) == []
+    assert f"link on {PORT} is up - rescanning only" in progress(root)

@@ -7,6 +7,12 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+## 0.5.2 (2026-12-10)
+
+### Fixed
+
+- XG Mobile with the RX 6850M XT dock on laptops without an NVIDIA GPU (Flow X13 GV301RA and others): switching on ended with "finishes only after a reboot", because Linux gives the dock's PCIe link about a second to come up and it needs about 8. If the dock's GPU hasn't appeared after a few seconds, the helper now cycles the link on the dock's root port, as the NVIDIA path already does, waits up to 20 seconds and rescans. It only touches an empty PCI bridge whose link is down, and otherwise keeps the reboot answer. Not yet tested on an AMD dock: reports are welcome. Thanks to jkocon for finding the cause (issue #1).
+
 ## 0.5.1 (2026-12-10)
 
 ### Fixed
