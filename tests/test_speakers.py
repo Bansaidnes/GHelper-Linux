@@ -205,6 +205,53 @@ def test_daemon_speakers_headphones_and_dedupe(fake):
     sp.daemon_step(fake, last)
     assert ("amixer", "-c", "1", "-q", "sset", "Headphone", "100%", "unmute") in fake.calls
     assert ("pw-metadata", "-n", "filters", "77", "filter.smart.disabled", "true", "Spa:String:JSON") in fake.calls
+    # no blast on unplug: the speakers stay muted until the port has moved back to them
+    assert ("amixer", "-c", "1", "-q", "sset", "Speaker", "mute") in fake.calls
+    assert ("amixer", "-c", "1", "-q", "sset", "Bass Speaker", "mute") in fake.calls
+
+
+def _source(fake, port):
+    dev = fake.sinks[0]["properties"]["device.name"]
+    fake.sources = [{"name": "alsa_input.pci-0000_00_1f.3.analog-stereo", "active_port": port,
+                     "properties": {"device.name": dev}}]
+
+
+def test_daemon_mic_input_follows_the_port_pipewire_chose(fake):
+    """Software volume stops PipeWire from setting the capture mux; the daemon used to force the internal mic on
+    every port change, which silenced a headset's inline mic."""
+    fake.sinks = _sinks()
+    _source(fake, "analog-input-internal-mic")
+    last = sp.daemon_step(fake, None)
+    assert ("amixer", "-c", "1", "-q", "sset", "Internal Mic", "cap") in fake.calls
+    fake.calls.clear()
+    fake.sinks = _sinks(port="analog-output-headphones")
+    _source(fake, "analog-input-headset-mic")                 # headset plugged: both ports move
+    sp.daemon_step(fake, last)
+    assert ("amixer", "-c", "1", "-q", "sset", "Headset Mic", "cap") in fake.calls
+    assert ("amixer", "-c", "1", "-q", "sset", "Internal Mic", "cap") not in fake.calls
+
+
+def test_daemon_waits_before_unmuting_the_speakers_after_an_unplug(fake, monkeypatch):
+    waited = []
+    monkeypatch.setattr(sp.time, "sleep", waited.append)
+    fake.sinks = _sinks(port="analog-output-headphones")
+    last = sp.daemon_step(fake, None)
+    assert waited == []
+    fake.sinks = _sinks()
+    sp.daemon_step(fake, last)
+    assert waited == [sp.UNMUTE_DELAY_S]
+    assert ("amixer", "-c", "1", "-q", "sset", "Speaker", "100%", "unmute") in fake.calls
+
+
+def test_daemon_moves_the_default_off_the_tuning_filter(fake):
+    """Headphones bypass the filter; a default sink pointing at the filter itself then played into nothing."""
+    fake.sinks = _sinks(port="analog-output-headphones", fid=77)
+    fake.default_sink = sp.FILTER_NAME
+    sp.daemon_step(fake, None)
+    assert fake.default_sink == fake.sinks[0]["name"]
+    fake.calls.clear()
+    sp.daemon_step(fake, None)
+    assert not any(c[:2] == ("pactl", "set-default-sink") for c in fake.calls)
 
 
 def test_daemon_repins_after_card_comes_back(fake):

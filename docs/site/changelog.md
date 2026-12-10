@@ -9,6 +9,10 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ### Fixed
 
+- Speakers (Zephyrus G14/G16): a headset's inline mic was never used. With the speaker fix's software volume, PipeWire no longer sets the codec's capture input, and the speaker daemon forced the internal mic on every port change. The daemon now selects the input PipeWire chose (internal mic or headset mic).
+- Speakers: if the tuning filter itself ("Speakers (G-Helper tuning)") became the default output, the headphones were silent, because the filter is bypassed on the headphone jack. The daemon now sets the default back to the laptop's output.
+- Speakers: unplugging headphones could blast the speakers at the headphones' volume for a moment. The speakers stay muted while headphones are in, and are unmuted after an unplug only once the speakers' own volume is back.
+
 - Fan calibration: a mode change while the fans ran at full speed (game mode, the charger, a mode hotkey) replaced the full-speed curve, so the fans slowed down and a far too low maximum was measured. Mode changes now wait until the calibration ends, and the fan window locks its mode list, curves and checkboxes meanwhile. The window says what it is measuring and shows the result in RPM.
 - Clicking **Calibrate** moved the keyboard focus to **Apply Fan Curve**, which KDE draws with a focus ring.
 - On models that take power limits only with a custom fan curve (GU605 and others), **Apply Power Limits** applied the curve while **Apply Fan Curve** stayed unticked and the title said **BIOS Fan Curves**. The two checkboxes are now linked as in G-Helper: power limits tick the fan curve, and unticking the fan curve unticks the power limits, so the checkbox, the title and the chart colours always agree.

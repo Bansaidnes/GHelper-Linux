@@ -7,8 +7,8 @@ What is wrong out of the box (measured on a GU605CW, 2026-12-09):
   api.alsa.soft-mixer), with the hardware Master/Speaker/Headphone controls pinned at 0 dB.
 - **Pinned levels drift.** With software volume, nobody sets the hardware controls any more, and the card's port
   switch (speakers <-> 3.5 mm jack) turns Speaker or Headphone off. The speakers daemon
-  (`ghelper-linux --speakers-daemon`, a user unit) puts them back on every port change, and switches the internal
-  mic's capture on.
+  (`ghelper-linux --speakers-daemon`, a user unit) puts them back on every port change, and points the
+  mic input to the port PipeWire chose.
 - **Amp firmware.** Without their tuned firmware and calibration the amps run quiet and unprotected. Checked from
   the kernel log and reported (installing firmware needs the distro's linux-firmware, so it is not done here).
 
@@ -142,6 +142,8 @@ class FakeSys(Sys):
         self.calls: list[tuple[str, ...]] = []
         self.sinks: list[dict] = []
         self.cards: list[dict] = []
+        self.sources: list[dict] = []
+        self.default_sink = ""
         self.klog: str | None = None
         self.versions = {"wireplumber": "Compiled with libwireplumber 0.5.19"}
         self.present: set[str] = set()
@@ -163,6 +165,12 @@ class FakeSys(Sys):
             return 0, json.dumps(self.sinks)
         if cmd[:4] == ("pactl", "-f", "json", "list") and cmd[4] == "cards":
             return 0, json.dumps(self.cards)
+        if cmd[:4] == ("pactl", "-f", "json", "list") and cmd[4] == "sources":
+            return 0, json.dumps(self.sources)
+        if cmd[:2] == ("pactl", "get-default-sink"):
+            return 0, self.default_sink + "\n"
+        if cmd[:2] == ("pactl", "set-default-sink"):
+            self.default_sink = cmd[2]
         if cmd[:2] == ("pactl", "set-card-profile"):
             for c in self.cards:
                 if c.get("name") == cmd[2]:
@@ -241,6 +249,34 @@ def find_sink(all_sinks: list[dict]) -> Sink | None:
         return Sink(s["name"], p["device.name"], str(card), ports, s.get("active_port") or "",
                     str(p.get("api.alsa.soft-mixer", "")).lower() == "true")
     return None
+
+
+def mic_port(sys_: Sys, device: str) -> str:
+    """The active port of the card's analog input (analog-input-internal-mic / -headset-mic / ...), '' if none."""
+    rc, out = sys_.run("pactl", "-f", "json", "list", "sources")
+    if rc != 0:
+        return ""
+    try:
+        sources = json.loads(out or "[]")
+    except ValueError:
+        return ""
+    for src in sources:
+        p = src.get("properties") or {}
+        if str(src.get("name", "")).startswith("alsa_input.") and p.get("device.name") == device:
+            return str(src.get("active_port") or "")
+    return ""
+
+
+def fix_default(sys_: Sys, sink: Sink) -> bool:
+    """The tuning filter's own sink must never be the default: it is a smart filter that sits in front of the
+    speakers by itself, and on the headphone jack it is bypassed, so a default pointing at it plays into nothing
+    (sound settings list it as "Speakers (G-Helper tuning)", so it can get picked). True if corrected."""
+    rc, out = sys_.run("pactl", "get-default-sink")
+    if rc != 0 or out.strip() != FILTER_NAME:
+        return False
+    sys_.run("pactl", "set-default-sink", sink.name)
+    log.info("speakers: the default output was the tuning filter itself, set back to %s", sink.name)
+    return True
 
 
 def filter_id(all_sinks: list[dict]) -> int | None:
@@ -736,19 +772,31 @@ def fix_profile(sys_: Sys, device: str) -> str | None:
     return None
 
 
-def pin_levels(sys_: Sys, sink: Sink):
+UNMUTE_DELAY_S = 0.6        # after an unplug: time for WirePlumber to apply the speakers' saved volume
+
+
+def pin_levels(sys_: Sys, sink: Sink, mic: str = ""):
     """Hardware controls to 0 dB for the active port. Only under software volume: otherwise they *are* the volume
-    and pinning them would hold the speakers at full blast."""
+    and pinning them would hold the speakers at full blast. Software volume also stops PipeWire from setting the
+    capture mux, so the mic input follows the input port PipeWire chose (internal mic or the headset's)."""
     if not sink.soft_mixer:
         return
     mix = lambda *a: sys_.run("amixer", "-c", sink.card, "-q", "sset", *a)  # noqa: E731
     mix("Master", "100%", "unmute")
     if sink.on_headphones:
         mix("Headphone", "100%", "unmute")
+        # Unplugging moves the sound to the speakers in hardware at once, while WirePlumber swaps in the speakers'
+        # own (software) volume a moment later: in between they played at the headphones' level, a loud blast.
+        # Muted while on headphones; unmuted below once the port (and its volume) has switched to the speakers.
+        mix("Speaker", "mute")
+        mix("Bass Speaker", "mute")
     else:
         mix("Speaker", "100%", "unmute")
         mix("Bass Speaker", "unmute")
-    sys_.run("amixer", "-c", sink.card, "-q", "sset", "Internal Mic", "cap")
+    if "headset-mic" in mic:          # the codec's capture mux: selecting one input deselects the others
+        sys_.run("amixer", "-c", sink.card, "-q", "sset", "Headset Mic", "cap")
+    elif "internal-mic" in mic:
+        sys_.run("amixer", "-c", sink.card, "-q", "sset", "Internal Mic", "cap")
 
 
 def set_bypass(sys_: Sys, fid: int, bypass: bool):
@@ -765,14 +813,23 @@ def daemon_step(sys_: Sys, last: tuple | None) -> tuple | None:
     if fix_profile(sys_, sink.device):
         return None                 # the stereo sink replaces this one: the card event brings us back
     fid = filter_id(all_sinks)
-    key = (sink.active_port, sink.soft_mixer, fid)
+    fix_default(sys_, sink)
+    mic = mic_port(sys_, sink.device)
+    key = (sink.active_port, sink.soft_mixer, fid, mic)
     if key == last:
         return last
-    pin_levels(sys_, sink)
+    if last is not None and "headphone" in str(last[0]) and not sink.on_headphones:
+        # unplugged: the port event can come before the speakers' own volume is set; unmuting them at once
+        # played the headphones' level through the speakers
+        time.sleep(UNMUTE_DELAY_S)
+        all_sinks = sinks(sys_)
+        sink = find_sink(all_sinks) or sink
+    pin_levels(sys_, sink, mic)
     if fid is not None:
         set_bypass(sys_, fid, sink.on_headphones)
-    log.info("speakers: port %s, software volume %s, tuning %s", sink.active_port or "?", sink.soft_mixer,
-                "bypassed" if fid is not None and sink.on_headphones else ("on" if fid is not None else "off"))
+    log.info("speakers: port %s, mic %s, software volume %s, tuning %s", sink.active_port or "?", mic or "?",
+             sink.soft_mixer,
+             "bypassed" if fid is not None and sink.on_headphones else ("on" if fid is not None else "off"))
     return key
 
 
