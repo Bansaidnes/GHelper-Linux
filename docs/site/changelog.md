@@ -5,6 +5,14 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## 0.3.2 (2026-12-09)
+
+### Fixed
+
+- **Woofers silent, only the tweeters playing.** When the sound card was set to *Analog Surround 2.1* (in the desktop's sound settings, and remembered by WirePlumber), the woofers' amps got an empty bass channel. The speaker fix now keeps the card on *Analog Stereo*, and the tuning filter follows the speaker output when it changes.
+- **Eco replaced by "Stop GPU Applications".** cardwire only offers its Integrated mode when it recognises the dGPU as discrete, which sometimes fails after a boot. Eco then uses the firmware switch instead of disappearing.
+- "Stop GPU Applications" says what it stopped, or that no app was using the dGPU.
+
 ## 0.3.1 (2026-12-09)
 
 ### Changed
