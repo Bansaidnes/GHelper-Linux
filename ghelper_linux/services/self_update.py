@@ -21,8 +21,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]           # the folder that holds ghelper_linux/
 # files install.sh --system copies as root; a release that touches one of them needs the pkexec step
-SYSTEM_FILES = ("helper/", "packaging/70-ghelper-linux-hotkeys.rules", "packaging/70-ghelper-linux-hid.rules",
-                "packaging/ghelper-linux-gpu.service")
+def system_files() -> tuple[str, ...]:
+    """Repo paths whose change needs `install.sh --system`: the same list the AppImage installs."""
+    from .appimage import SYSTEM_FILES as installed      # imported late: appimage imports this module
+    return ("helper/", "install.sh", *installed)
 
 
 class UpdateError(RuntimeError):
@@ -49,7 +51,7 @@ class UpdateResult:
 
     @property
     def needs_system(self) -> bool:
-        return any(p.startswith(SYSTEM_FILES) for p in self.changed)
+        return any(p.startswith(system_files()) for p in self.changed)
 
 
 def git(root: Path, *args: str, timeout: float = 60) -> str:

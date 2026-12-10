@@ -325,9 +325,11 @@ def gpu_processes() -> list[tuple[int, str]]:
                 continue
             with open(f"{proc}/{pid}/comm") as f:
                 comm = f.read().strip()
+            if comm in SESSION_COMMS:       # the compositor may hold /dev/nvidia* too: killing it ends the session
+                continue
             for fd in os.listdir(f"{proc}/{pid}/fd"):
                 tgt = os.readlink(f"{proc}/{pid}/fd/{fd}")
-                if tgt.startswith("/dev/nvidia") or (tgt in nodes and comm not in SESSION_COMMS):
+                if tgt.startswith("/dev/nvidia") or tgt in nodes:
                     out.append((int(pid), comm))
                     break
         except OSError:

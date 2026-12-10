@@ -641,3 +641,10 @@ with mock.patch.object(appmod, "send_to_running", return_value=False), mock.patc
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, env=env, timeout=60)
     assert r.returncode == 0, r.stderr
     assert r.stdout.split() == ["gui", "True", "0"]
+
+
+def test_self_update_knows_every_system_file():
+    from ghelper_linux.services import appimage, self_update
+    for f in appimage.SYSTEM_FILES:
+        assert f.startswith(self_update.system_files())
+    assert "packaging/ghelper-linux-xgm@.service".startswith(self_update.system_files())

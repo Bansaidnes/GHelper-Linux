@@ -240,6 +240,7 @@ def test_gpu_processes_dri_render_node(model, tmp_path, monkeypatch):
     _fake_proc(tmp_path, 4002, "other", ["/dev/dri/renderD128"])
     _fake_proc(tmp_path, 4003, "cuda-app", ["/dev/nvidia0"])
     _fake_proc(tmp_path, 4004, "kwin_wayland", ["/dev/dri/renderD129"])
+    _fake_proc(tmp_path, 4005, "Xwayland", ["/dev/nvidiactl"])     # compositors may hold /dev/nvidia* too
     with mock.patch.object(pci, "dgpu", return_value=node):
         got = dict(gfx.gpu_processes())
     assert got == {4001: "game", 4003: "cuda-app"}
