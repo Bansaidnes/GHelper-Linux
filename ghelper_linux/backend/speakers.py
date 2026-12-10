@@ -141,6 +141,7 @@ class FakeSys(Sys):
         self.root = Path(root) if root else None
         self.calls: list[tuple[str, ...]] = []
         self.sinks: list[dict] = []
+        self.cards: list[dict] = []
         self.klog: str | None = None
         self.versions = {"wireplumber": "Compiled with libwireplumber 0.5.19"}
         self.present: set[str] = set()
@@ -160,6 +161,12 @@ class FakeSys(Sys):
         self.calls.append(tuple(cmd))
         if cmd[:4] == ("pactl", "-f", "json", "list") and cmd[4] == "sinks":
             return 0, json.dumps(self.sinks)
+        if cmd[:4] == ("pactl", "-f", "json", "list") and cmd[4] == "cards":
+            return 0, json.dumps(self.cards)
+        if cmd[:2] == ("pactl", "set-card-profile"):
+            for c in self.cards:
+                if c.get("name") == cmd[2]:
+                    c["active_profile"] = cmd[3]
         if cmd[:4] == ("systemctl", "--user", "is-active", "--quiet"):
             return (3 if cmd[4] in self.inactive else 0), ""
         # mimic what the real system would do, so simulated UIs show the applied state
@@ -624,6 +631,13 @@ class Speakers:
                 raise SpeakersError("no built-in speaker output found")
             if not self.wireplumber_ok():
                 raise SpeakersError("the speaker fix needs WirePlumber 0.5 or newer")
+            if fix_profile(self.sys, sink.device):          # 2.1 silences the woofers; the filter targets stereo
+                for _ in range(25):
+                    s2 = find_sink(sinks(self.sys))
+                    if s2 is not None and "analog-surround-21" not in s2.name:
+                        sink = s2
+                        break
+                    time.sleep(0.2)
             rule_changed = self._write(self.rule, wp_rule(sink.device))
             daemon_changed = self._write(self.units / DAEMON_UNIT, unit_daemon(self._launch()))
             lv2 = loudness_available(self.sys)
@@ -639,7 +653,10 @@ class Speakers:
             if filtered:
                 self._systemctl("enable", FILTER_UNIT)
                 new_conf = filter_conf(sink.name, mode, eq, loudness, lv2)
-                same_graph = self.conf.exists() and _topology(self.conf.read_text()) == _topology(new_conf)
+                old_conf = self.conf.read_text() if self.conf.exists() else ""
+                # a live update keeps the running filter's target: restart it when the speaker sink changed
+                same_graph = (bool(old_conf) and _topology(old_conf) == _topology(new_conf)
+                              and f'"{sink.name}"' in old_conf)
                 live = (same_graph and not filter_changed and self._active(FILTER_UNIT)
                         and self.update_live(mode, eq, loudness))
                 if not live:
@@ -691,6 +708,32 @@ class Speakers:
 
 
 # ==================================================================================== daemon
+def fix_profile(sys_: Sys, device: str) -> str | None:
+    """Analog Stereo instead of Analog Surround 2.1. On these laptops 2.1 sends the woofers' amps a bass (LFE)
+    channel that PipeWire leaves empty for stereo audio, so only the tweeters play. WirePlumber remembers a 2.1
+    pick (from the desktop's sound settings) across restarts, and the tuning filter targets the stereo sink.
+    Returns the profile switched to, or None when nothing had to change."""
+    rc, out = sys_.run("pactl", "-f", "json", "list", "cards")
+    if rc != 0:
+        return None
+    try:
+        cards = json.loads(out or "[]")
+    except ValueError:
+        return None
+    for c in cards:
+        if c.get("name") != device:
+            continue
+        active = str(c.get("active_profile") or "")
+        if "analog-surround-21" not in active:
+            return None
+        target = "output:analog-stereo" + ("+input:analog-stereo" if "input:analog-stereo" in active else "")
+        if sys_.run("pactl", "set-card-profile", device, target)[0] != 0:
+            return None
+        log.info("speakers: %s was on %s (woofers silent), switched to %s", device, active, target)
+        return target
+    return None
+
+
 def pin_levels(sys_: Sys, sink: Sink):
     """Hardware controls to 0 dB for the active port. Only under software volume: otherwise they *are* the volume
     and pinning them would hold the speakers at full blast."""
@@ -717,6 +760,8 @@ def daemon_step(sys_: Sys, last: tuple | None) -> tuple | None:
     sink = find_sink(all_sinks)
     if sink is None:                # card gone (WirePlumber restart, re-probe): re-pin when it comes back
         return None
+    if fix_profile(sys_, sink.device):
+        return None                 # the stereo sink replaces this one: the card event brings us back
     fid = filter_id(all_sinks)
     key = (sink.active_port, sink.soft_mixer, fid)
     if key == last:

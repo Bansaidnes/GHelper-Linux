@@ -335,3 +335,15 @@ def test_gfx_sysfs_eco_goes_through_the_helper(tmp_path, monkeypatch):
     with pytest.raises(gfx.GfxError, match="nvidia-smi"):
         gfx.set_mode("eco")
     assert calls == [["pkexec", sysfs.HELPER, "dgpu", "off"]]
+
+
+def test_gfx_cardwire_without_integrated_falls_back_to_the_firmware_switch(tmp_path, monkeypatch):
+    """cardwire offers no Integrated when it doesn't recognise the dGPU as discrete (its Manual type): Eco must not
+    vanish, the firmware switch takes over."""
+    att, state = _cw_root(tmp_path, monkeypatch, avail=(1, 2))
+    assert gfx.backend() == "sysfs" and "eco" in gfx.supported()
+
+
+def test_gfx_cardwire_with_integrated_stays_on_cardwire(tmp_path, monkeypatch):
+    _cw_root(tmp_path, monkeypatch, avail=(0, 1, 3))
+    assert gfx.backend() == "cardwire"

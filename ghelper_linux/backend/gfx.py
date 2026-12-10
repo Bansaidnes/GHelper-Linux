@@ -41,10 +41,24 @@ def _cardwire(method: str | None = None):
 
 
 def backend() -> str:
-    """'cardwire', 'sysfs' (ASUS firmware attributes, like G-Helper's ACPI calls) or '' (no GPU switching)."""
+    """'cardwire', 'sysfs' (ASUS firmware attributes, like G-Helper's ACPI calls) or '' (no GPU switching).
+
+    cardwire only offers Integrated (Eco) when it recognises a laptop: exactly two GPUs, the dGPU detected as
+    discrete through Vulkan/EGL. When that detection fails (seen on a GU605CW right after a boot) it falls back to
+    its Manual type without Integrated, and Eco would vanish from the panel. Then the firmware switch is used: the
+    root helper stops cardwired around dgpu_disable and starts it again after."""
+    firmware = bool(_attr("dgpu_disable") or _attr("gpu_mux_mode"))
     if _cardwire() is not None:
-        return "cardwire"
-    return "sysfs" if _attr("dgpu_disable") or _attr("gpu_mux_mode") else ""
+        if not firmware or not _attr("dgpu_disable"):
+            return "cardwire"
+        avail = _cardwire("AvailableModes")
+        try:
+            if avail is None or CW_INTEGRATED in {int(m) for m in avail}:
+                return "cardwire"
+        except (TypeError, ValueError):
+            return "cardwire"
+        return "sysfs"
+    return "sysfs" if firmware else ""
 
 
 # ---------------------------------------------------------------- supergfxd -> cardwire

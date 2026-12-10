@@ -245,3 +245,49 @@ def test_fixture_untouched():
     # the shared fixture must stay as recorded (FakeSys mutates its own copy only)
     s = json.loads((FIX / "audio/sinks.json").read_text())
     assert s[0]["properties"]["api.alsa.soft-mixer"] == "false" and copy.deepcopy(s) == s
+
+
+def _card(profile):
+    return [{"name": "alsa_card.pci-0000_00_1f.3", "active_profile": profile}]
+
+
+def test_daemon_moves_the_card_off_surround_21(fake):
+    """Analog Surround 2.1 silences the woofers (their amps get an empty LFE channel): back to stereo."""
+    fake.sinks = _sinks(fid=77)
+    fake.cards = _card("output:analog-surround-21+input:analog-stereo")
+    assert sp.daemon_step(fake, None) is None              # the stereo sink replaces this one: wait for it
+    assert ("pactl", "set-card-profile", "alsa_card.pci-0000_00_1f.3",
+            "output:analog-stereo+input:analog-stereo") in fake.calls
+    fake.calls.clear()
+    assert sp.daemon_step(fake, None) is not None          # now on stereo: pins as usual, no more switching
+    assert not any(c[:2] == ("pactl", "set-card-profile") for c in fake.calls)
+
+
+def test_output_only_21_goes_to_output_only_stereo(fake):
+    fake.cards = _card("output:analog-surround-21")
+    assert sp.fix_profile(fake, "alsa_card.pci-0000_00_1f.3") == "output:analog-stereo"
+
+
+def test_stereo_and_other_cards_are_left_alone(fake):
+    fake.cards = _card("output:analog-stereo+input:analog-stereo")
+    assert sp.fix_profile(fake, "alsa_card.pci-0000_00_1f.3") is None
+    fake.cards = [{"name": "alsa_card.pci-0000_01_00.1", "active_profile": "output:analog-surround-21"}]
+    assert sp.fix_profile(fake, "alsa_card.pci-0000_00_1f.3") is None
+
+
+def test_applying_the_fix_switches_off_surround_21(fake, tmp_path):
+    fake.cards = _card("output:analog-surround-21+input:analog-stereo")
+    sp.Speakers("ROG Zephyrus G16 GU605CW", fake, tmp_path, "x").apply("bass", [0.0] * 9, False)
+    assert fake.cards[0]["active_profile"] == "output:analog-stereo+input:analog-stereo"
+
+
+def test_filter_restarts_when_its_target_sink_changed(fake, tmp_path):
+    """A live EQ update keeps the running filter's target, so a conf still aimed at another sink (e.g. the 2.1
+    one) must restart the filter instead."""
+    spk = sp.Speakers("ROG Zephyrus G16 GU605CW", fake, tmp_path, "x")
+    spk.apply("tuned", [0.0] * 9, False)
+    spk.conf.write_text(spk.conf.read_text().replace(sp.find_sink(fake.sinks).name, "alsa_output.x.analog-surround-21"))
+    fake.calls.clear()
+    spk.apply("tuned", [0.0] * 9, False)
+    assert ("systemctl", "--user", "restart", sp.FILTER_UNIT) in fake.calls
+    assert sp.find_sink(fake.sinks).name in spk.conf.read_text()

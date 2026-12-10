@@ -324,7 +324,8 @@ class GpuSection(Section):
         self.refresh()
 
     def stop_apps(self):
-        gfx.stop_gpu_apps()
+        names = gfx.stop_gpu_apps()
+        self.tip.setText(f"Stopped: {', '.join(sorted(set(names)))}" if names else "No apps were using the dGPU")
 
     def sensors(self, s):
         gpu = f": {s.gpu_temp}°C" if s.gpu_temp is not None else ""
