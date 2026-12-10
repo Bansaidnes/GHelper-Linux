@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.3.0 (2026-12-09)
 
 ### Added
 
