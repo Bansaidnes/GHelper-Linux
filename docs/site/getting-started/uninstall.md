@@ -51,7 +51,7 @@ It then reloads systemd and udev.
 
 - Your settings in the config folder. See below.
 - The checkout folder you ran the script from, or the AppImage file. Delete it yourself if you no longer need it.
-- Dependencies such as PySide6, `asusctl` or `supergfxctl`.
+- Dependencies such as PySide6, `asusctl` or `cardwire`.
 
 ## Delete your settings
 

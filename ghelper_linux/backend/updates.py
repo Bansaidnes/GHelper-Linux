@@ -2,7 +2,7 @@
 
 The BIOS list comes from the same ROG support API as G-Helper (app/Updates.cs, UpdatesController.cs). G-Helper's
 driver table lists ASUS Windows drivers matched against the Windows driver store; the Linux counterpart here is a
-short list of the components a Linux user cares about (kernel, GPU driver, firmware, asusctl, supergfxctl), read
+short list of the components a Linux user cares about (kernel, GPU driver, firmware, asusctl, cardwire), read
 from the running system without touching a package manager's database for anything distro specific."""
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ def firmware_version() -> str | None:
 
 
 def tool_version(binary: str) -> str | None:
-    """`asusctl --version` / `supergfxctl --version` -> '6.1.12'."""
+    """`asusctl --version` / `cardwire --version` -> '6.1.12'."""
     if not shutil.which(binary):
         return None
     m = re.search(r"(\d+\.\d+(?:\.\d+)?)", _run(binary, "--version"))
@@ -157,7 +157,7 @@ def linux_software(latest_app: str | None = None, app_version: str | None = None
     for cat, title, ver, url in (("Firmware", "linux-firmware", firmware_version(),
                                   "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git"),
                                  ("ASUS", "asusctl (asusd)", tool_version("asusctl"), "https://asus-linux.org/"),
-                                 ("ASUS", "supergfxctl", tool_version("supergfxctl"), "https://asus-linux.org/")):
+                                 ("Graphics", "cardwire", tool_version("cardwire"), "https://github.com/OpenGamingCollective/cardwire")):
         if ver:
             rows.append({"category": cat, "title": title, "version": ver, "status": UNKNOWN, "url": url,
                          "installed": ver})

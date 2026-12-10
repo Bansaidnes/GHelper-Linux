@@ -73,7 +73,7 @@ The line length is 120. The rules are a short list that catches real errors: syn
 The simulation:
 
 - Sets `GHELPER_SYSFS_ROOT` to the fixture, so every sysfs read comes from the fixture.
-- Goes offline (`GHELPER_OFFLINE=1`): no asusd, no supergfxd, no network.
+- Goes offline (`GHELPER_OFFLINE=1`): no asusd, no cardwired, no network.
 - Uses the generic desktop backend.
 - Uses a throwaway config directory.
 - Never calls the root helper. Writes that need it fail safely.

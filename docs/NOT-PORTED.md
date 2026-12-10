@@ -327,7 +327,7 @@ Upstream: `app/Display/*` (ScreenControl, VisualControl, ScreenCCD, ColorProfile
 - **Donate button, Armoury/Smart Display handling** (Settings.cs) - Windows-only.
 - **SetAsusChargeLimit registry and ASUS service** (Battery/BatteryControl.cs) - Windows registry; asusd or sysfs is used instead.
 - **powercfg battery HTML report** (Battery/*.cs) - replaced by an in-app dialog.
-- **Windows driver store and driver table in Updates** (Updates.cs) - replaced by a Linux software table (NVIDIA, amdgpu, firmware, kernel, asusctl, supergfxctl).
+- **Windows driver store and driver table in Updates** (Updates.cs) - replaced by a Linux software table (NVIDIA, amdgpu, firmware, kernel, asusctl, cardwire).
 - **MCU and firmware version comparison** (Updates.cs) - no equivalent source on Linux.
 - **Task Scheduler startup** (Helpers/Startup.cs) - replaced by an XDG autostart entry plus a systemd user unit for the charge limit.
 - **Per-monitor toast DPI, narrator** (ToastForm.cs) - Windows-only.
@@ -394,12 +394,12 @@ What each desktop lacks in the desktop abstraction layer (`ghelper_linux/desktop
 - **Process detection for Eco switching** only checks `/dev/nvidia*` and the dGPU *render* node.
   Compositors and X servers (kwin, Xorg, gnome-shell ...) are excluded from the DRI match so the app
   can never offer to kill the session; they can still hold the card node and block a switch, which
-  supergfxd then reports. Other users' processes are invisible without root.
+  the root helper's `dgpu off` then reports by name. Other users' processes are invisible without root.
 - **`ryzenadj`** is passed through with integer-only allowlisted flags; no range checks per CPU
   generation (RyzenAdj itself rejects unsupported values). Hex values and `--info`-style read flags are
   refused. Per-model limits belong to the model layer.
 - **`asus-nb-wmi` attributes**: `dgpu_disable`, `egpu_enable` and `gpu_mux_mode` are writable through the
-  helper as requested; supergfxd normally owns them, so writing them from the app is discouraged.
+  helper as requested; Eco and Standard use the helper's `dgpu off|on`, which stops the services holding the card first.
 - **Helper `write`** only handles single-attribute writes; the `asus_custom_fan_curve` hwmon is
   matched by *name* of the resolved directory, and the `pwm*_enable` of the plain `asus` hwmon is
   deliberately not writable.

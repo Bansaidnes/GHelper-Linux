@@ -1,103 +1,102 @@
-"""supergfxd GPU modes, named like G-Helper: Eco / Standard / Ultimate (+ Optimized, done in the app)."""
+"""GPU modes, named like G-Helper: Eco / Standard / Ultimate (+ Optimized, done in the app).
+
+Backends, first that works: cardwire (cardwired over D-Bus: Eco = Integrated, Standard = Hybrid, both without a
+reboot, the dGPU is blocked with eBPF; Ultimate stays the firmware MUX); the ASUS firmware attributes
+(dgpu_disable / gpu_mux_mode, like G-Helper's ACPI calls). supergfxd is not used: archived upstream."""
 from __future__ import annotations
 
 import os
+import subprocess
 
 import dbus
 
 from .. import sysfs
 from . import pci
 
-BUS, PATH, IF = "org.supergfxctl.Daemon", "/org/supergfxctl/Gfx", "org.supergfxctl.Daemon"
-HYBRID, INTEGRATED, ASUS_MUX_DGPU = 0, 1, 5
-MODE_TO_GFX = {"eco": INTEGRATED, "standard": HYBRID, "ultimate": ASUS_MUX_DGPU}
-GFX_TO_MODE = {v: k for k, v in MODE_TO_GFX.items()}
-# supergfxd UserActionRequired
-ACTIONS = {0: "logout", 1: "reboot", 2: "switch_to_integrated", 3: "asus_egpu_disable", 4: "nothing"}
+MODES = ("eco", "standard", "ultimate")
+CW_BUS, CW_PATH = "org.opengamingcollective.cardwire", "/org/opengamingcollective/cardwire"
+CW_MODE_IF = "org.opengamingcollective.cardwire.Mode"
+CW_INTEGRATED, CW_HYBRID, CW_SMART = 0, 1, 3
+CW_TO_MODE = {CW_INTEGRATED: "eco", CW_HYBRID: "standard", CW_SMART: "standard"}   # smart: dGPU on demand
+MODE_TO_CW = {"eco": "integrated", "standard": "hybrid"}
+DGPU_TIMEOUT_S = 330
+NONE_MSG = "No GPU switching on this laptop (no cardwire and no dgpu_disable/gpu_mux_mode firmware attribute)"
 
 
 class GfxError(RuntimeError):
     pass
 
 
-def _msg(e: dbus.DBusException) -> str:
-    return e.get_dbus_message() or str(e)
-
-
-def _d():
+def _cardwire(method: str | None = None):
+    """cardwired's Mode: the property (method None) or a method's result; None when cardwired isn't there."""
+    if os.environ.get("GHELPER_OFFLINE") or sysfs.ROOT:        # simulation / fixtures: never the real machine
+        return None
     try:
-        return dbus.Interface(dbus.SystemBus().get_object(BUS, PATH), IF)
-    except dbus.DBusException as e:
-        raise GfxError(f"supergfxd not reachable: {_msg(e)}") from e
-
-
-def _call(method: str, *args):
-    """Call a supergfxd method; only GfxError escapes."""
-    if os.environ.get("GHELPER_OFFLINE"):
-        raise GfxError("supergfxd is not running (simulation)")
-    try:
-        return getattr(_d(), method)(*args)
-    except dbus.DBusException as e:
-        raise GfxError(f"supergfxd {method}: {_msg(e)}") from e
-
-
-def _supergfxd() -> bool:
-    if os.environ.get("GHELPER_OFFLINE"):
-        return False
-    try:
-        _call("Version")
-        return True
-    except GfxError:
-        return False
+        obj = dbus.SystemBus().get_object(CW_BUS, CW_PATH)
+        if method is None:
+            return int(dbus.Interface(obj, "org.freedesktop.DBus.Properties").Get(CW_MODE_IF, "Mode"))
+        return getattr(dbus.Interface(obj, CW_MODE_IF), method)()
+    except (dbus.DBusException, TypeError, ValueError):
+        return None
 
 
 def backend() -> str:
-    """'supergfxd', 'sysfs' (ASUS firmware attributes, like G-Helper's ACPI calls) or '' (no GPU switching)."""
-    if _supergfxd():
-        return "supergfxd"
+    """'cardwire', 'sysfs' (ASUS firmware attributes, like G-Helper's ACPI calls) or '' (no GPU switching)."""
+    if _cardwire() is not None:
+        return "cardwire"
     return "sysfs" if _attr("dgpu_disable") or _attr("gpu_mux_mode") else ""
 
 
+def _need() -> str:
+    b = backend()
+    if not b:
+        raise GfxError(NONE_MSG)
+    return b
+
+
 def available() -> tuple[bool, str]:
-    if backend():
-        return True, ""
-    return False, "No GPU switching on this laptop (no supergfxd and no dgpu_disable/gpu_mux_mode firmware attribute)"
+    return (True, "") if backend() else (False, NONE_MSG)
 
 
 def supported() -> list[str]:
-    if backend() == "sysfs":
+    if _need() == "sysfs":
         return _sysfs_supported()
-    return [GFX_TO_MODE[int(m)] for m in _call("Supported") if int(m) in GFX_TO_MODE]
+    avail = {int(m) for m in (_cardwire("AvailableModes") or [])}
+    out = (["eco"] if CW_INTEGRATED in avail else []) + ["standard"]
+    return out + (["ultimate"] if _attr("gpu_mux_mode") else [])
 
 
 def mode() -> str:
-    if backend() == "sysfs":
+    if _need() == "sysfs":
         return _sysfs_mode()
-    return GFX_TO_MODE.get(int(_call("Mode")), "standard")
+    mux = _attr("gpu_mux_mode")
+    if mux and sysfs.read_int(mux) == 0:
+        return "ultimate"
+    return CW_TO_MODE.get(_cardwire(), "standard")
 
 
 def pending_mode() -> str | None:
-    if backend() == "sysfs":
-        return _pending.get("mode")
-    return GFX_TO_MODE.get(int(_call("PendingMode")))
+    _need()
+    return _pending.get("mode")
 
 
 def pending_action() -> str:
-    if backend() == "sysfs":
-        return "reboot" if sysfs.read(f"{ARMOURY}/pending_reboot") == "1" or _pending.get("mode") else "nothing"
-    return ACTIONS.get(int(_call("PendingUserAction")), "nothing")
+    """nothing / reboot. asus-armoury's pending_reboot stays 1 after every XG Mobile switch on some models
+    (GV601RE) although nothing is pending: it only counts when a switch of ours set it."""
+    _need()
+    return "reboot" if _pending.get("mode") or (_pending.get("flag_set") and _reboot_flag()) else "nothing"
 
 
 def set_mode(name: str) -> str:
-    """Switch GPU mode. Returns what the user must do next: nothing / logout / reboot."""
-    if name not in MODE_TO_GFX:
+    """Switch GPU mode. Returns what the user must do next: nothing / reboot."""
+    if name not in MODES:
         raise GfxError(f"unknown GPU mode {name!r}")
-    if backend() == "sysfs":
+    if _need() == "sysfs":
         return _sysfs_set_mode(name)
-    return ACTIONS.get(int(_call("SetMode", dbus.UInt32(MODE_TO_GFX[name]))), "nothing")
+    return _cardwire_set_mode(name)
 
 
-# ---------------------------------------------------------------- without supergfxd
+# ---------------------------------------------------------------- firmware attributes
 # G-Helper flips the same firmware switches through ACPI (GPUEco 0x00090020, GPUMux 0x00090016).
 # Linux also needs the dGPU detached from PCI before it is powered off, and a rescan after.
 ARMOURY = "/sys/class/firmware-attributes/asus-armoury/attributes"
@@ -139,25 +138,58 @@ def _write(path: str, value):
         raise GfxError(str(e)) from e
 
 
+def _reboot_flag() -> bool:
+    return sysfs.read(f"{ARMOURY}/pending_reboot") == "1"
+
+
+def _mux_switch(name: str) -> str:
+    """The firmware MUX (Ultimate): takes effect after a reboot."""
+    mux = _attr("gpu_mux_mode")
+    if not mux:
+        raise GfxError("This laptop has no GPU MUX")
+    _write(mux, 0 if name == "ultimate" else 1)
+    _pending["mode"] = name
+    return "reboot"
+
+
+def _cardwire_set_mode(name: str) -> str:
+    cur = mode()
+    if name == cur:
+        return "nothing"
+    if name == "ultimate" or cur == "ultimate":
+        return _mux_switch(name)
+    if name == "eco" and gpu_processes():
+        raise GfxError("Apps are still using the dGPU")
+    try:
+        r = subprocess.run(["cardwire", "set", MODE_TO_CW[name]], stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise GfxError(f"cardwire: {e}") from e
+    if r.returncode:
+        raise GfxError(f"cardwire: {(r.stderr or r.stdout).strip() or 'failed'}")
+    return "nothing"
+
+
 def _sysfs_set_mode(name: str) -> str:
     cur = _sysfs_mode()
     if name == cur:
         return "nothing"
-    mux = _attr("gpu_mux_mode")
-    if name == "ultimate" or cur == "ultimate":     # MUX switch: takes effect after a reboot
-        if not mux:
-            raise GfxError("This laptop has no GPU MUX")
-        _write(mux, 0 if name == "ultimate" else 1)
-        _pending["mode"] = name
-        return "reboot"
+    if name == "ultimate" or cur == "ultimate":
+        return _mux_switch(name)
     eco = _attr("dgpu_disable")
     if not eco:
         raise GfxError("This laptop can't turn the dGPU off")
-    if name == "eco":
-        if gpu_processes():
-            raise GfxError("Apps are still using the dGPU")
+    if name == "eco" and gpu_processes():
+        raise GfxError("Apps are still using the dGPU")
+    flag_before = _reboot_flag()
+    ok, _why = sysfs.helper_available()
+    if ok and not sysfs.ROOT:
+        _dgpu_helper("off" if name == "eco" else "on")
+    elif name == "eco":
+        # no root helper (fake root in the tests): G-Helper's plain way. With the NVIDIA driver bound and a root
+        # service holding the card, `remove` waits forever in the driver: the helper's `dgpu off` refuses instead.
         g = pci.dgpu()
-        if g:   # detach every function of the dGPU slot (GPU + HDMI audio), like supergfxd
+        if g:   # detach every function of the dGPU slot (GPU + HDMI audio)
             slot = g.bdf.rsplit(".", 1)[0]
             for fn in sysfs.glob(f"/sys/bus/pci/devices/{slot}.*"):
                 _write(f"{fn}/remove", 1)
@@ -165,7 +197,22 @@ def _sysfs_set_mode(name: str) -> str:
     else:
         _write(eco, 0)
         _write("/sys/bus/pci/rescan", 1)
+    if _reboot_flag() and not flag_before:
+        _pending["flag_set"] = True
+        return "reboot"
     return "nothing"
+
+
+def _dgpu_helper(state: str):
+    """`ghelper-linux-helper dgpu off|on`: services stopped and the card checked for holders around dgpu_disable."""
+    try:
+        r = subprocess.run(["pkexec", sysfs.HELPER, "dgpu", state], stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, timeout=DGPU_TIMEOUT_S)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise GfxError(f"dGPU {state}: {e}") from e
+    if r.returncode:
+        lines = (r.stdout.strip() or r.stderr.strip()).splitlines()
+        raise GfxError(lines[-1] if lines else f"dGPU {state} failed (exit {r.returncode})")
 
 
 # ---------------------------------------------------------------- apps holding the dGPU

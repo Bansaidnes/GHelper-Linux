@@ -3,7 +3,7 @@
     ghelper-linux --simulate amd_ga403            # open the main window for a GA403
     ghelper-linux --simulate ally_rc71l --shots DIR   # save PNGs of every window and exit
 
-The simulation is fully offline: no asusd/supergfxd, the generic desktop backend, a throwaway
+The simulation is fully offline: no asusd/cardwired, the generic desktop backend, a throwaway
 config directory, and every write fails safely (the root helper is never called under a fake root).
 """
 from __future__ import annotations

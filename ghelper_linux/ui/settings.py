@@ -186,7 +186,7 @@ class SettingsWindow(QWidget):
     def fit(self):
         """Height follows the sections (G-Helper's AutoSize form). The fixed width stops Qt from enforcing the
         layout's minimum height, so a section that appears after the window was sized (the Screen panel once
-        the desktop reports its displays, a GPU panel once supergfxd is up) would otherwise squash the rest."""
+        the desktop reports its displays, a GPU panel once cardwired is up) would otherwise squash the rest."""
         h = self.sizeHint().height()
         if h > 0 and h != self.height():
             self.setFixedHeight(h)

@@ -4,6 +4,8 @@
 #   bash install.sh --uninstall
 #   bash install.sh --user     only the user files (no root): launcher, desktop entries, idle helper, shortcuts
 #   bash install.sh --system   only the root files (run as root, e.g. through pkexec by the in-app updater)
+#   bash install.sh --xgm-kde  KDE Plasma: keep KWin on the integrated GPU, so the XG Mobile can be switched without a
+#                              reboot (log in again after it). Not on laptops whose external ports are wired to the dGPU.
 # The AppImage runs this same script from inside itself with GHELPER_APPIMAGE (its own file) and GHELPER_PYTHON (its
 # bundled Python): the launcher then starts the AppImage, and the Python checks use the bundled Python. (Not the
 # runtime's APPIMAGE: a terminal inside some other AppImage app has that set too.)
@@ -17,13 +19,20 @@ POLICY=/usr/share/polkit-1/actions/org.ghelperlinux.helper.policy
 UDEV=/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules
 UDEV_HID=/etc/udev/rules.d/70-ghelper-linux-hid.rules
 UNIT=/etc/systemd/system/ghelper-linux-gpu.service
+XGM_UNIT=/etc/systemd/system/ghelper-linux-xgm@.service
+UDEV_EGPU=/etc/udev/rules.d/72-ghelper-linux-egpu.rules
+UDEV_IGPU=/etc/udev/rules.d/70-ghelper-linux-igpu.rules
+KWIN_ENV="$HOME/.config/plasma-workspace/env/ghelper-linux-kwin.sh"
+KWIN_DROPIN="$HOME/.config/systemd/user/plasma-kwin_wayland.service.d/ghelper-linux.conf"
+EGPU_ARMOURY=/sys/class/firmware-attributes/asus-armoury/attributes/egpu_enable
+EGPU_NB_WMI=/sys/devices/platform/asus-nb-wmi/egpu_enable
 CHARGE_UNIT="$HOME/.config/systemd/user/ghelper-linux-charge.service"
 PY="${GHELPER_PYTHON:-python3}"
 APPIMAGE="${GHELPER_APPIMAGE:-}"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 MODE=all
-case "${1:-}" in --user) MODE=user ;; --system) MODE=system ;; esac
+case "${1:-}" in --user) MODE=user ;; --system) MODE=system ;; --xgm-kde) MODE=xgm-kde ;; esac
 SUDO=sudo; [[ $EUID -eq 0 ]] && SUDO=""
 
 # Package names for the python dependencies, by package manager (hints only: nothing is installed for you).
@@ -43,7 +52,7 @@ dep_hints() {
     echo "  required: PySide6 (Qt for Python 6) and dbus-python (pip: pip install --user PySide6 dbus-python)"
     echo "  optional: numpy, evdev, ryzenadj, MangoHud"
   fi
-  echo "  also needed for the full feature set: asusctl (asusd) and supergfxctl from https://asus-linux.org"
+  echo "  also needed for the full feature set: asusctl (asusd) from https://asus-linux.org and cardwire (GPU modes)"
 }
 
 if [[ "${1:-}" == "--uninstall" ]]; then
@@ -51,6 +60,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.shortcuts --remove 2>/dev/null || true   # GNOME custom keybindings
   rm -rf "$HOME/.local/lib/ghelper-linux"
   rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$HOME/.config/autostart/ghelper-linux.desktop"
+  rm -f "$KWIN_ENV" "$KWIN_DROPIN"
   systemctl --user disable ghelper-linux-charge.service 2>/dev/null || true
   rm -f "$CHARGE_UNIT"
   systemctl --user disable --now ghelper-linux-speakers.service ghelper-linux-speakers-filter.service 2>/dev/null || true
@@ -61,7 +71,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   systemctl --user daemon-reload 2>/dev/null || true
   (( had_spk )) && { systemctl --user restart wireplumber.service 2>/dev/null || true; }
   $SUDO systemctl disable ghelper-linux-gpu.service 2>/dev/null || true
-  $SUDO rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT"
+  $SUDO rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT" "$XGM_UNIT" "$UDEV_EGPU" "$UDEV_IGPU"
   $SUDO systemctl daemon-reload; $SUDO udevadm control --reload
   if have kwriteconfig6; then
     for key in _launch mode m4; do
@@ -69,6 +79,18 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     done
   fi
   echo "Uninstalled (settings kept in ~/.config/ghelper-linux)."
+  exit 0
+fi
+
+if [[ $MODE == xgm-kde ]]; then
+  # XG Mobile without a reboot needs KWin off the NVIDIA card (packaging/kde/ghelper-linux-kwin.sh). Opt-in: with KWin
+  # on the iGPU, outputs wired to the dGPU (HDMI on many ROG laptops) stay dark.
+  [[ -e $EGPU_ARMOURY || -e $EGPU_NB_WMI ]] || { echo "This laptop has no XG Mobile port (no egpu_enable)."; exit 1; }
+  [[ -e /usr/lib/systemd/user/plasma-kwin_wayland.service ]] || { echo "Only for KDE Plasma (Wayland)."; exit 1; }
+  install -Dm644 "$ROOT/packaging/kde/ghelper-linux-kwin.sh" "$KWIN_ENV"
+  install -Dm644 "$ROOT/packaging/kde/ghelper-linux.conf" "$KWIN_DROPIN"
+  echo "KWin stays on the integrated GPU from the next login (log out and in again)."
+  echo "Undo: rm $KWIN_ENV $KWIN_DROPIN, then log in again."
   exit 0
 fi
 
@@ -149,11 +171,16 @@ $SUDO install -Dm644 "$ROOT/helper/org.ghelperlinux.helper.policy" "$POLICY"
 $SUDO install -Dm644 "$ROOT/packaging/70-ghelper-linux-hotkeys.rules" "$UDEV"
 $SUDO install -Dm644 "$ROOT/packaging/70-ghelper-linux-hid.rules" "$UDEV_HID"
 $SUDO install -Dm644 "$ROOT/packaging/ghelper-linux-gpu.service" "$UNIT"
+$SUDO install -Dm644 "$ROOT/packaging/ghelper-linux-xgm@.service" "$XGM_UNIT"
+$SUDO install -Dm644 "$ROOT/packaging/72-ghelper-linux-egpu.rules" "$UDEV_EGPU"
+$SUDO install -Dm644 "$ROOT/packaging/70-ghelper-linux-igpu.rules" "$UDEV_IGPU"
+have setpci || echo "note: setpci (pciutils) not found: the XG Mobile can't be switched without a reboot"
 $SUDO systemctl daemon-reload
 $SUDO systemctl enable ghelper-linux-gpu.service
 $SUDO udevadm control --reload
 $SUDO udevadm trigger --action=change --subsystem-match=input
 $SUDO udevadm trigger --action=change --subsystem-match=hidraw
+$SUDO udevadm trigger --action=change --subsystem-match=drm --sysname-match='card[0-9]*' 2>/dev/null || true
 fi
 [[ $MODE != all ]] && exit 0
 echo

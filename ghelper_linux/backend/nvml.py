@@ -65,15 +65,21 @@ class Nvml:
             raise NvmlError(9, "load libnvidia-ml") from e
         self._call("nvmlInit_v2")
         self._dev = ctypes.c_void_p()
-        if bus_id is None and index == 0:
-            from . import pci
-            g = pci.nvidia()
-            bus_id = g.bus_id if g else None
-        if bus_id is not None:
-            self._call("nvmlDeviceGetHandleByPciBusId_v2", ctypes.c_char_p(bus_id.encode()),
-                       ctypes.byref(self._dev))
-        else:
-            self._call("nvmlDeviceGetHandleByIndex_v2", ctypes.c_uint(index), ctypes.byref(self._dev))
+        try:
+            if bus_id is None and index == 0:
+                from . import pci
+                g = pci.nvidia()
+                bus_id = g.bus_id if g else None
+            if bus_id is not None:
+                self._call("nvmlDeviceGetHandleByPciBusId_v2", ctypes.c_char_p(bus_id.encode()),
+                           ctypes.byref(self._dev))
+            else:
+                self._call("nvmlDeviceGetHandleByIndex_v2", ctypes.c_uint(index), ctypes.byref(self._dev))
+        except BaseException:
+            # nvmlInit is reference counted: without this shutdown the init leaks and keeps /dev/nvidiactl and
+            # /dev/nvidia-caps open for the life of the app, which blocks unplugging the card (XG Mobile switch)
+            self.close()
+            raise
 
     def _call(self, func: str, *args):
         fn = getattr(self._lib, func, None)

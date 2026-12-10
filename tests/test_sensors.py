@@ -1,9 +1,9 @@
 """Sensors / PCI discovery / sysfs / gfx against fake sysfs trees (tests/fixtures/sysfs/<model>)."""
 import os
+import subprocess
 from pathlib import Path
 from unittest import mock
 
-import dbus
 import pytest
 
 from ghelper_linux import sysfs
@@ -211,17 +211,14 @@ def test_nvml_selects_by_bus_id(model):
 
 
 # ---------------------------------------------------------------- gfx
-def test_gfx_only_gfxerror_escapes():
-    d = mock.Mock()
-    for m in ("Supported", "Mode", "PendingMode", "PendingUserAction", "SetMode", "Version"):
-        getattr(d, m).side_effect = dbus.DBusException("boom")
-    # no firmware GPU switches either, so there is no fallback: every call must raise GfxError only
-    with mock.patch.object(gfx, "_d", return_value=d), mock.patch.object(gfx, "_attr", return_value=None):
-        for fn in (gfx.supported, gfx.mode, gfx.pending_mode, gfx.pending_action, lambda: gfx.set_mode("eco")):
-            with pytest.raises(gfx.GfxError):
-                fn()
-        ok, why = gfx.available()
-        assert not ok and "supergfxd" in why
+def test_gfx_only_gfxerror_escapes(monkeypatch):
+    # no cardwired and no firmware GPU switches: every call must raise GfxError only
+    monkeypatch.setattr(gfx, "_attr", lambda n: None)
+    for fn in (gfx.supported, gfx.mode, gfx.pending_mode, gfx.pending_action, lambda: gfx.set_mode("eco")):
+        with pytest.raises(gfx.GfxError):
+            fn()
+    ok, why = gfx.available()
+    assert not ok and "cardwire" in why
     with pytest.raises(gfx.GfxError):
         gfx.set_mode("bogus")
 
@@ -249,7 +246,7 @@ def test_gpu_processes_dri_render_node(model, tmp_path, monkeypatch):
 
 
 def test_gfx_sysfs_fallback(tmp_path, monkeypatch):
-    """Without supergfxd the firmware attributes drive GPU modes (G-Helper's ACPI GPUEco / GPUMux)."""
+    """Without cardwired the firmware attributes drive GPU modes (G-Helper's ACPI GPUEco / GPUMux)."""
     att = tmp_path / "sys/class/firmware-attributes/asus-armoury/attributes"
     for name, val in (("dgpu_disable", "1"), ("gpu_mux_mode", "1")):
         (att / name).mkdir(parents=True)
@@ -257,10 +254,79 @@ def test_gfx_sysfs_fallback(tmp_path, monkeypatch):
     (tmp_path / "sys/bus/pci").mkdir(parents=True)
     (tmp_path / "sys/bus/pci/rescan").write_text("")
     monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
-    monkeypatch.setattr(gfx, "_supergfxd", lambda: False)
     monkeypatch.setattr(gfx, "gpu_processes", lambda: [])
     assert gfx.backend() == "sysfs" and gfx.mode() == "eco"
     assert gfx.supported() == ["eco", "standard", "ultimate"]
     assert gfx.set_mode("standard") == "nothing" and gfx.mode() == "standard"
     assert gfx.set_mode("ultimate") == "reboot" and gfx.pending_action() == "reboot"
     gfx._pending.clear()
+
+
+def _cw_root(tmp_path, monkeypatch, cw_mode=1, avail=(0, 1, 3), flag="0"):
+    att = tmp_path / "sys/class/firmware-attributes/asus-armoury/attributes"
+    for name, val in (("dgpu_disable", "0"), ("gpu_mux_mode", "1")):
+        (att / name).mkdir(parents=True)
+        (att / name / "current_value").write_text(val + "\n")
+    (att / "pending_reboot").write_text(flag + "\n")
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(gfx, "gpu_processes", lambda: [])
+    state = {"mode": cw_mode}
+    monkeypatch.setattr(gfx, "_cardwire", lambda method=None: list(avail) if method else state["mode"])
+    gfx._pending.clear()
+    return att, state
+
+
+def test_gfx_cardwire_switches_without_a_reboot(tmp_path, monkeypatch):
+    """cardwired: Eco/Standard live through `cardwire set`, Ultimate stays the firmware MUX."""
+    _att, state = _cw_root(tmp_path, monkeypatch)
+    calls = []
+
+    def run(cmd, **_kw):
+        calls.append(cmd)
+        state["mode"] = {"integrated": 0, "hybrid": 1}[cmd[-1]]
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(subprocess, "run", run)
+    assert gfx.backend() == "cardwire" and gfx.supported() == ["eco", "standard", "ultimate"]
+    assert gfx.mode() == "standard"
+    assert gfx.set_mode("eco") == "nothing" and calls == [["cardwire", "set", "integrated"]]
+    assert gfx.mode() == "eco" and gfx.pending_action() == "nothing"
+    assert gfx.set_mode("standard") == "nothing" and calls[-1] == ["cardwire", "set", "hybrid"]
+    state["mode"] = 3
+    assert gfx.mode() == "standard"                         # smart: the dGPU on demand
+    assert gfx.set_mode("ultimate") == "reboot" and gfx.pending_action() == "reboot"
+    gfx._pending.clear()
+
+
+def test_gfx_cardwire_refuses_eco_while_apps_use_the_dgpu(tmp_path, monkeypatch):
+    _cw_root(tmp_path, monkeypatch)
+    monkeypatch.setattr(gfx, "gpu_processes", lambda: [(1, "game")])
+    with pytest.raises(gfx.GfxError, match="Apps are still using"):
+        gfx.set_mode("eco")
+
+
+def test_gfx_stale_pending_reboot_flag_is_not_a_pending_reboot(tmp_path, monkeypatch):
+    """asus-armoury's pending_reboot stays 1 after XG Mobile switches (GV601RE): Optimized must keep switching."""
+    _cw_root(tmp_path, monkeypatch, flag="1")
+    assert gfx.pending_action() == "nothing"
+
+
+def test_gfx_sysfs_eco_goes_through_the_helper(tmp_path, monkeypatch):
+    att = tmp_path / "sys/class/firmware-attributes/asus-armoury/attributes"
+    (att / "dgpu_disable").mkdir(parents=True)
+    (att / "dgpu_disable/current_value").write_text("0\n")
+    monkeypatch.setattr(gfx, "_cardwire", lambda method=None: None)
+    monkeypatch.setattr(gfx, "gpu_processes", lambda: [])
+    monkeypatch.setattr(gfx, "_attr", lambda n: str(att / n / "current_value") if n == "dgpu_disable" else None)
+    monkeypatch.setattr(gfx, "_sysfs_mode", lambda: "standard")
+    monkeypatch.setattr(gfx, "_reboot_flag", lambda: False)
+    monkeypatch.setattr(sysfs, "ROOT", "")
+    monkeypatch.setattr(sysfs, "helper_available", lambda: (True, ""))
+    calls = []
+
+    def run(cmd, **_kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 4, "Aborted, the dGPU is still in use by: nvidia-smi (9)\n", "")
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(gfx.GfxError, match="nvidia-smi"):
+        gfx.set_mode("eco")
+    assert calls == [["pkexec", sysfs.HELPER, "dgpu", "off"]]
