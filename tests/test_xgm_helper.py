@@ -343,3 +343,46 @@ def test_eco_back_on_rescans(helper, x16):
     assert (root / "sys/bus/pci/rescan").read_text() == "1"
     again = helper.DgpuSwitch()                           # a new helper process each time
     assert again.run("on") == 0 and again.last_msg == "dGPU already on"
+
+
+def _amd_dock(root: Path):
+    """The 6850M XT dock: its GPU is AMD, so no NVIDIA function is on the bus."""
+    import shutil
+    for func in ("0000:01:00.0", "0000:01:00.1"):
+        (root / "sys/bus/pci/devices" / func).unlink()
+    shutil.rmtree(root / "sys/devices/pci0000:00" / PORT / "0000:01:00.0")
+
+
+def test_amd_dock_switches_off_with_the_plain_firmware_write(helper, x16):
+    root, m = x16
+    attr(root, "egpu_enable", "2")
+    _amd_dock(root)
+    assert helper.XgmSwitch().run("off") == 0
+    assert read_attr(root, "egpu_enable") == "0"
+    assert not any(c.startswith("setpci -s") for c in m.calls)
+
+
+def test_use_cardwire_disables_supergfxd_and_powers_the_dgpu_back_on(helper, x16):
+    root, m = x16
+    m.answers.update({"systemctl cat": "", "systemctl disable": "", "systemctl enable": ""})
+    attr(root, "dgpu_disable", "1")
+    assert helper.use_cardwire() == ["supergfxd stopped and disabled", "dGPU powered back on", "cardwired enabled"]
+    assert read_attr(root, "dgpu_disable") == "0"
+    assert (root / "sys/bus/pci/rescan").read_text() == "1"
+    assert m.calls.index("systemctl disable --now supergfxd.service") < \
+        m.calls.index("systemctl enable --now cardwired.service")
+
+
+def test_use_cardwire_without_supergfxd_only_starts_cardwired(helper, x16):
+    root, m = x16
+    m.answers.update({"systemctl cat cardwired.service": "", "systemctl enable": ""})
+    assert helper.use_cardwire() == ["cardwired enabled"]
+    assert read_attr(root, "dgpu_disable") == "0"
+
+
+def test_use_cardwire_refuses_when_cardwire_is_missing(helper, x16):
+    root, m = x16
+    m.answers.update({"systemctl cat supergfxd.service": "", "systemctl disable": ""})
+    with pytest.raises(helper.XgmAbort, match="not installed"):
+        helper.use_cardwire()
+    assert not any("disable" in c for c in m.calls)

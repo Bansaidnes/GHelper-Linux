@@ -1,4 +1,5 @@
 """Unit tests with D-Bus / sysfs / network mocked out. Run: python3 -m unittest -v"""
+import pytest
 import io
 import json
 import struct
@@ -80,3 +81,15 @@ class HotkeyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_firmware_eco_refused_while_supergfxd_runs(monkeypatch):
+    """supergfxd switches the dGPU back on when it restarts: the app points to cardwire instead of fighting it."""
+    from ghelper_linux.backend import gfx
+    monkeypatch.setattr(gfx, "backend", lambda: "sysfs")
+    monkeypatch.setattr(gfx, "_sysfs_mode", lambda: "standard")
+    monkeypatch.setattr(gfx, "_attr", lambda name: f"/fake/{name}")
+    monkeypatch.setattr(gfx, "gpu_processes", lambda: [])
+    monkeypatch.setattr(gfx, "supergfxd_active", lambda: True)
+    with pytest.raises(gfx.GfxError, match="cardwire"):
+        gfx.set_mode("eco")

@@ -16,6 +16,8 @@ the unprivileged app sends is trusted.
   ghelper-linux-helper egpu-power                        keep the XG Mobile's NVIDIA GPU out of D3cold (udev)
   ghelper-linux-helper dgpu <off|on>                     GPU Eco without cardwire: dgpu_disable, with the
       services that hold the card stopped and the card checked for holders first
+  ghelper-linux-helper use-cardwire                      GPU modes from supergfxd (archived) to cardwire:
+      supergfxd disabled, the dGPU powered back on if supergfxd had cut it, cardwired enabled
 """
 import ctypes
 import glob
@@ -650,13 +652,13 @@ class XgmSwitch:
 
         self.devices = nvidia_functions()
         if not self.devices:
-            # No NVIDIA card on the bus (an AMD-only laptop or handheld turning the XG Mobile on): nothing is
-            # bound that the firmware could pull away, so the plain firmware switch is what G-Helper does.
-            if not on:
-                raise XgmAbort(1, "No NVIDIA card found - the XG Mobile's GPU is not NVIDIA; not supported live")
+            # No NVIDIA card on the bus (an AMD dock such as the 6850M XT, or an AMD-only laptop or handheld): the
+            # NVIDIA driver hazard the live sequence avoids isn't there, so this is G-Helper's plain firmware
+            # switch, both ways. Off is refused by the kernel (EBUSY) while apps still use the dock's GPU.
             self.step(f"egpu_enable -> {want} (no NVIDIA card bound)")
             if not _write_sys(attr, want):
-                raise XgmAbort(6, "Writing egpu_enable failed")
+                raise XgmAbort(6, "Writing egpu_enable failed" + ("" if on else
+                                                                  " - close the apps using the XG Mobile's GPU"))
             self.pause(2)
             _write_sys("/sys/bus/pci/rescan", "1")
             return 0, f"XG Mobile {'on' if on else 'off'} without a reboot"
@@ -918,6 +920,34 @@ def egpu_power():
     return out
 
 
+SUPERGFXD_UNIT, CARDWIRE_UNIT = "supergfxd.service", "cardwired.service"
+
+
+def use_cardwire():
+    """supergfxd -> cardwire. supergfxd undoes outside GPU switches whenever it starts (it turns a dGPU that
+    dgpu_disable powered off back on), so it is disabled for good. cardwire only manages a GPU it can see: if
+    supergfxd's Integrated mode had powered the dGPU off, it is powered back on first. Returns the steps done."""
+    if xgm_run(["systemctl", "cat", CARDWIRE_UNIT]) is None:
+        raise XgmAbort(4, "cardwire is not installed")
+    done = []
+    if xgm_run(["systemctl", "cat", SUPERGFXD_UNIT]) is not None:
+        if xgm_run(["systemctl", "disable", "--now", SUPERGFXD_UNIT], timeout=120) is None:
+            raise XgmAbort(1, "Could not stop supergfxd (journalctl -u supergfxd)")
+        done.append("supergfxd stopped and disabled")
+    for eco in (f"{XGM_ATTR}/dgpu_disable/current_value", f"{XGM_NB_WMI}/dgpu_disable"):
+        if _read(eco) is not None:
+            if _read(eco) == "1":
+                if not _write_sys(eco, "0"):
+                    raise XgmAbort(6, "Could not power the dGPU back on (dgpu_disable)")
+                _write_sys("/sys/bus/pci/rescan", "1")
+                done.append("dGPU powered back on")
+            break
+    if xgm_run(["systemctl", "enable", "--now", CARDWIRE_UNIT], timeout=120) is None:
+        raise XgmAbort(1, "Could not start cardwired (journalctl -u cardwired)")
+    done.append("cardwired enabled")
+    return done
+
+
 def xgm_start(mode):
     """pkexec entry: run the switch as a systemd unit, so it finishes even if the app goes away, then report."""
     if mode not in XGM_VALUES:
@@ -997,6 +1027,12 @@ def main(argv):
         code = ds.run(argv[1])
         if code:
             die(ds.last_msg or "dGPU switch failed", code)
+    elif argv == ["use-cardwire"]:
+        try:
+            for m in use_cardwire():
+                print(m)
+        except XgmAbort as e:
+            die(e.msg, e.code)
     elif argv == ["egpu-power"]:
         for m in egpu_power():
             print(m)

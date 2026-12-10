@@ -47,6 +47,65 @@ def backend() -> str:
     return "sysfs" if _attr("dgpu_disable") or _attr("gpu_mux_mode") else ""
 
 
+# ---------------------------------------------------------------- supergfxd -> cardwire
+SUPERGFXD_MSG = ("supergfxd is running: it is archived upstream and undoes GPU mode switches when it restarts. "
+                 "Use 'Switch to cardwire' in the GPU panel.")
+_sgfx_cache: list = [0.0, False]
+
+
+def supergfxd_active() -> bool:
+    """supergfxd.service running (cached 5 s: the GPU panel asks on every refresh)."""
+    import time
+    if os.environ.get("GHELPER_OFFLINE") or sysfs.ROOT:
+        return False
+    if time.monotonic() - _sgfx_cache[0] > 5:
+        try:
+            r = subprocess.run(["systemctl", "-q", "is-active", "supergfxd.service"], stdin=subprocess.DEVNULL,
+                               capture_output=True, timeout=5)
+            _sgfx_cache[1] = r.returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            _sgfx_cache[1] = False
+        _sgfx_cache[0] = time.monotonic()
+    return _sgfx_cache[1]
+
+
+def cardwire_install_cmd() -> list[str] | None:
+    """How to install cardwire from this distro's own repositories (CachyOS has it), else None."""
+    import shutil
+    if shutil.which("cardwire"):
+        return []
+    if shutil.which("pacman") and subprocess.run(["pacman", "-Si", "cardwire"], stdin=subprocess.DEVNULL,
+                                                 capture_output=True, timeout=30).returncode == 0:
+        return ["pacman", "-S", "--needed", "--noconfirm", "cardwire"]
+    return None
+
+
+def switch_to_cardwire() -> str:
+    """Install cardwire if the distro packages it (pkexec asks for the password), then the root helper disables
+    supergfxd and enables cardwired. Blocking (a package download): run it off the UI thread."""
+    import time
+    cmd = cardwire_install_cmd()
+    if cmd is None:
+        raise GfxError("cardwire isn't in this distro's repositories. Install it (AUR: cardwire-bin, or see "
+                       "github.com/OpenGamingCollective/cardwire), then press this button again.")
+    if cmd:
+        r = subprocess.run(["pkexec", *cmd], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=900)
+        if r.returncode:
+            lines = (r.stderr.strip() or r.stdout.strip()).splitlines()
+            raise GfxError(f"Installing cardwire failed: {lines[-1] if lines else r.returncode}")
+    r = subprocess.run(["pkexec", sysfs.HELPER, "use-cardwire"], stdin=subprocess.DEVNULL, capture_output=True,
+                       text=True, timeout=300)
+    if r.returncode:
+        lines = (r.stderr.strip() or r.stdout.strip()).splitlines()
+        raise GfxError(lines[-1] if lines else f"Switching to cardwire failed (exit {r.returncode})")
+    _sgfx_cache[0] = 0.0
+    for _ in range(20):                         # cardwired takes a moment to claim its D-Bus name
+        if _cardwire() is not None:
+            break
+        time.sleep(0.5)
+    return "GPU modes now use cardwire" + (" (installed)" if cmd else "")
+
+
 def _need() -> str:
     b = backend()
     if not b:
@@ -179,6 +238,8 @@ def _sysfs_set_mode(name: str) -> str:
     eco = _attr("dgpu_disable")
     if not eco:
         raise GfxError("This laptop can't turn the dGPU off")
+    if supergfxd_active():
+        raise GfxError(SUPERGFXD_MSG)
     if name == "eco" and gpu_processes():
         raise GfxError("Apps are still using the dGPU")
     flag_before = _reboot_flag()

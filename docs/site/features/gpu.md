@@ -27,6 +27,8 @@ G-Helper Linux uses the first of these that works:
 
 supergfxd is not used: its repository was archived upstream and it is no longer supported. Get [cardwire](https://github.com/OpenGamingCollective/cardwire) instead.
 
+While supergfxd still runs, the GPU panel shows **Switch to cardwire**, and Eco and Standard are refused: supergfxd switches the dGPU back on whenever it restarts, which would undo Eco. The button installs cardwire where the distro packages it (CachyOS does; it asks for your password), stops and disables supergfxd, powers the dGPU back on if supergfxd had cut it, and starts `cardwired`. Elsewhere, install cardwire yourself (AUR: `cardwire-bin`) and press the button again.
+
 Some models (the GV601RE) leave asus-armoury's `pending_reboot` at 1 after every XG Mobile switch. The app only asks for a reboot when its own switch set the flag.
 
 If neither exists, the app reports that there is no GPU switching on this laptop. See [Backends](hardware/backends.md).
