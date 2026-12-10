@@ -12,6 +12,7 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - **XG Mobile on and off without a reboot** for NVIDIA docks, by [jkocon](https://github.com/jkocon) ([#2](https://github.com/Bansaidnes/GHelper-Linux/pull/2)): the root helper unplugs the card in software around the firmware call, which used to crash or wedge the NVIDIA driver.
 - **GPU modes use cardwire**, switching Eco and Standard instantly. supergfxd (archived upstream) is no longer used.
 - Eco stops the apps holding the dGPU without asking by default (the toggle stays in Extra).
+- **Copy XG Mobile report** in Extra (and `ghelper-linux --xgm-report`): the firmware switches, PCI GPUs with their drivers, the services involved, the live switch's steps and the related kernel and asusd lines, ready to paste into an issue. Read-only.
 - **Switch to cardwire** button in the GPU panel while supergfxd runs: installs cardwire, turns supergfxd off and starts cardwire.
 
 ### Fixed
@@ -19,6 +20,9 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - Eco no longer hangs when a service still holds the dGPU.
 - With cardwire, Eco no longer fails while Chrome (or another app that restarts its GPU process) is open: the dGPU is blocked first, then the apps are stopped, and they come back on the iGPU.
 - The XG Mobile toggle no longer goes through asusd, which queued the switch until the next reboot ([#1](https://github.com/Bansaidnes/GHelper-Linux/issues/1)): it writes the firmware directly, through the live switch or the root helper.
+- asusd 6.5 holds GPU firmware switches back and applies them at shutdown, which could undo a switch made in G-Helper. After every GPU or XG Mobile switch, asusd now gets the same values, which empties that queue.
+- An XG Mobile switch that the firmware only finishes at a reboot is reported as such, not as done. When the live switch refuses, the app offers to switch at the next reboot through asusd.
+- The Updates window shows the asusctl version again (asusctl 6.5 dropped `--version`).
 - The RX 6850M XT XG Mobile switches off again (the live switch only handles NVIDIA docks; AMD docks use the firmware switch both ways).
 - Eco and Standard are refused while supergfxd runs, since it switched the dGPU back on whenever it restarted.
 

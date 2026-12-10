@@ -95,6 +95,8 @@ While the XG Mobile is on, a udev rule keeps its GPU out of D3cold. Waking it fr
 
 The dock's own controls go over USB HID (vendor 0x0B05, feature report 0x5E), ported from G-Helper: its fan curve in [Fans + Power](features/fans-and-power.md), and its light under **XG Mobile light** in Extra, which follows the keyboard's colour and effect. The app sends the handshake again after sleep and a shutdown notice when it quits.
 
+If a switch doesn't behave, use **Copy XG Mobile report** in Extra (or run `ghelper-linux --xgm-report`) and paste the result into a GitHub issue. It only reads: the firmware switches, the GPUs on the PCI bus and their drivers, the services that take part, the live switch's steps and the related kernel and asusd log lines.
+
 ## GPU settings
 
 The **GPU** tab of the Fans and Power window is shown when an NVIDIA GPU is on the PCI bus, or when the firmware exposes the ASUS GPU power attributes. All values are stored per [performance mode](features/performance-modes.md) and applied when the mode is applied.

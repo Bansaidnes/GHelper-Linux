@@ -138,6 +138,8 @@ def tool_version(binary: str) -> str | None:
     if not shutil.which(binary):
         return None
     m = re.search(r"(\d+\.\d+(?:\.\d+)?)", _run(binary, "--version"))
+    if not m and binary == "asusctl":           # asusctl 6.5 dropped --version: `asusctl info` -> "asusctl v6.5.0"
+        m = re.search(r"asusctl v(\d+\.\d+(?:\.\d+)?)", _run(binary, "info"))
     return m.group(1) if m else None
 
 

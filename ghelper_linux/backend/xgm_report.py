@@ -1,0 +1,151 @@
+"""XG Mobile diagnostics: one block of text a tester pastes into a GitHub issue.
+
+Everything here is read-only and works without root. No serial numbers, MAC addresses or user names: only the
+firmware switches, the PCI GPUs and their drivers, the services that take part in a switch, the helper's step log
+and the kernel lines about GPUs."""
+from __future__ import annotations
+
+import os
+import platform
+import subprocess
+
+from .. import __version__, sysfs
+
+ARMOURY = "/sys/class/firmware-attributes/asus-armoury/attributes"
+NB_WMI = "/sys/devices/platform/asus-nb-wmi"
+PCI = "/sys/bus/pci/devices"
+ATTRS = ("egpu_enable", "egpu_connected", "dgpu_disable", "gpu_mux_mode")
+SERVICES = ("asusd", "asus-shutdown", "cardwired", "supergfxd", "nvidia-powerd", "nvidia-persistenced")
+KERNEL_GREP = r"egpu|xg.?mobile|NVRM|nvidia|amdgpu|pciehp|pcieport|asus.armoury|asus.wmi|AER|D3cold|fallen off"
+ASUSD_GREP = r"egpu|GPU attribute|deferred|gpu_mux|dgpu"
+# harmless NVIDIA driver chatter that would push the useful lines out
+NOISE = ("nvAssertOkFailedNoLog", "GetNumTpcsForGpc", "Enabling HDA controller")
+
+
+def _run(*cmd, timeout=10) -> str:
+    try:
+        r = subprocess.run(list(cmd), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"({cmd[0]}: {e})"
+    return (r.stdout or r.stderr).strip()
+
+
+def _read(path: str) -> str:
+    v = sysfs.read(path)
+    return "-" if v is None else v
+
+
+def _attrs() -> list[str]:
+    out = []
+    for name in ATTRS:
+        for path in (f"{ARMOURY}/{name}/current_value", f"{NB_WMI}/{name}"):
+            if sysfs.exists(path):
+                extra = ""
+                opts = f"{ARMOURY}/{name}/possible_values"
+                if path.startswith(ARMOURY) and sysfs.exists(opts):
+                    extra = f"  (possible: {_read(opts)})"
+                out.append(f"{name} = {_read(path)}  [{'asus-armoury' if path.startswith(ARMOURY) else 'asus-nb-wmi'}]"
+                           + extra)
+                break
+        else:
+            out.append(f"{name}: not present")
+    out.append(f"pending_reboot = {_read(f'{ARMOURY}/pending_reboot')}")
+    return out
+
+
+def _pci() -> list[str]:
+    """Display (0x03) and audio (0x0403) functions with ids, driver, power state and the port above them."""
+    out = []
+    base = sysfs.p(PCI)
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return ["(no PCI bus)"]
+    for n in names:
+        cls = _read(f"{PCI}/{n}/class")
+        if not (cls.startswith("0x03") or cls.startswith("0x0403")):
+            continue
+        ids = f"{_read(f'{PCI}/{n}/vendor')[2:]}:{_read(f'{PCI}/{n}/device')[2:]}"
+        sub = f"{_read(f'{PCI}/{n}/subsystem_vendor')[2:]}:{_read(f'{PCI}/{n}/subsystem_device')[2:]}"
+        drv = os.path.basename(os.path.realpath(f"{base}/{n}/driver")) if os.path.exists(f"{base}/{n}/driver") else "-"
+        port = os.path.basename(os.path.dirname(os.path.realpath(f"{base}/{n}")))
+        out.append(f"{n}  class {cls}  {ids} (sub {sub})  driver {drv}  power {_read(f'{PCI}/{n}/power_state')}"
+                   f"  d3cold_allowed {_read(f'{PCI}/{n}/d3cold_allowed')}  port {port}")
+    return out or ["(no GPU on the PCI bus)"]
+
+
+def _services() -> list[str]:
+    out = []
+    for s in SERVICES:
+        active = _run("systemctl", "is-active", f"{s}.service")
+        enabled = _run("systemctl", "is-enabled", f"{s}.service")
+        if "could not be found" in enabled or enabled in ("", "not-found"):
+            continue
+        out.append(f"{s}: {active}, {enabled}")
+    return out or ["(none of them installed)"]
+
+
+def _dock() -> list[str]:
+    try:
+        from . import xgm
+        d = xgm.device()
+    except Exception as e:  # noqa: BLE001
+        return [f"(USB check failed: {e})"]
+    if d is None:
+        return ["no XG Mobile on USB"]
+    return [f"USB: {d.name} (pid {d.pid:#06x})" if hasattr(d, "pid") else f"USB: {d.name}"]
+
+
+def _helper() -> list[str]:
+    from . import xgm_live
+    out = [f"root helper: {'installed' if os.path.exists(sysfs.HELPER) else 'missing'} ({sysfs.HELPER})",
+           f"live switch unit: {'installed' if any(os.path.exists(u) for u in xgm_live.UNITS) else 'missing'}",
+           f"iGPU link for KWin: {'yes' if os.path.exists('/dev/dri/ghelper-igpu-card') else 'no'}"]
+    for name, path in (("last result", "/run/ghelper-linux/xgm-result"), ("steps", xgm_live.PROGRESS)):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read().strip()
+        except OSError:
+            text = "(none this boot)"
+        out.append(f"{name}:")
+        out += ["  " + line for line in text.splitlines()[-40:]] or ["  (empty)"]
+    return out
+
+
+def _holders() -> list[str]:
+    from . import gfx
+    try:
+        procs = gfx.gpu_processes()
+    except Exception as e:  # noqa: BLE001
+        return [f"(failed: {e})"]
+    return [f"{pid} {name}" for pid, name in procs] or ["none of your apps"]
+
+
+def _journal(*args, lines=60) -> list[str]:
+    text = _run("journalctl", "-b", "-q", "--no-pager", "-o", "short-monotonic", *args, timeout=20)
+    rows = [r for r in text.splitlines() if not any(n in r for n in NOISE)][-lines:]
+    return rows or ["(nothing, or no permission to read the journal)"]
+
+
+def build() -> str:
+    """The whole report as Markdown, ready to paste into a GitHub issue."""
+    model = f"{_read('/sys/class/dmi/id/product_name')} (BIOS {_read('/sys/class/dmi/id/bios_version')})"
+    from .updates import tool_version
+    asusd = [tool_version("asusctl") or "-"]
+    sections = [
+        ("System", [f"G-Helper Linux {__version__}", f"kernel {platform.release()}", f"model {model}",
+                    f"asusctl {asusd[-1] if asusd else '-'}",
+                    f"session {os.environ.get('XDG_CURRENT_DESKTOP', '-')} / {os.environ.get('XDG_SESSION_TYPE', '-')}"]),
+        ("Firmware switches", _attrs()),
+        ("XG Mobile dock", _dock()),
+        ("PCI GPUs", _pci()),
+        ("Services", _services()),
+        ("Your apps using the dGPU", _holders()),
+        ("Live switch", _helper()),
+        ("asusd (this boot)", _journal("-u", "asusd", "--grep", ASUSD_GREP, lines=30)),
+        ("Kernel (this boot)", _journal("-k", "--grep", KERNEL_GREP)),
+    ]
+    out = ["### XG Mobile report", ""]
+    for title, rows in sections:
+        out += [f"**{title}**", "```", *rows, "```", ""]
+    return "\n".join(out).rstrip() + "\n"

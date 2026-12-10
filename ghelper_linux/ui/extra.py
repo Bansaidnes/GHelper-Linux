@@ -96,6 +96,13 @@ class ExtraWindow(QWidget):
             check("XG Mobile light", ctl.cfg.get("xmg_light", 1), self.set_xgm_light,
                   "The XG Mobile's light. Its colour and effect follow the keyboard's. "
                   "Turn the eGPU itself on or off with the XG Mobile button under GPU Mode")
+        if screenpad.XG_MOBILE.available() or xgm.connected():
+            rep = RButton("Copy XG Mobile report", secondary=True, height=px(41))
+            rep.setFixedWidth(px(300))
+            rep.setToolTip("Copies the XG Mobile state, PCI GPUs, services and recent kernel lines, to paste "
+                           "into a GitHub issue. Read-only: changes nothing")
+            rep.clicked.connect(self.copy_xgm_report)
+            lay.addWidget(rep)
         if toggles.fnlock_supported():
             check("Fn-Lock (F-keys first)", ctl.cfg.get("fn_lock"), self.set_fnlock)
         if screenpad.MINI_LED.available():
@@ -301,6 +308,19 @@ class ExtraWindow(QWidget):
     def set_cfg(self, key, v):
         self.ctl.cfg[key] = bool(v)
         self.ctl.save()
+
+    def copy_xgm_report(self):
+        from PySide6.QtGui import QGuiApplication
+
+        from ..backend import xgm_report
+        try:
+            text = xgm_report.build()
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "XG Mobile report", str(e))
+            return
+        QGuiApplication.clipboard().setText(text)
+        QMessageBox.information(self, "XG Mobile report", "Copied. Paste it into the GitHub issue.\n\n"
+                                "From a terminal: ghelper-linux --xgm-report")
 
     def set_xgm_light(self, v):
         """CheckXGM_CheckedChanged."""

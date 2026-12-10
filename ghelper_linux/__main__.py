@@ -59,6 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--uninstall", action="store_true", help="AppImage: remove what it installed (asks for sudo)")
     p.add_argument("--install", action="store_true",
                    help="AppImage: set up the menu entry, autostart and shortcuts, then the root files (asks for sudo)")
+    p.add_argument("--xgm-report", action="store_true", dest="xgm_report",
+                   help="print an XG Mobile diagnostics report to paste into a GitHub issue (read-only)")
     p.add_argument("--version", action="version", version=f"G-Helper Linux {__version__}")
     p.add_argument("-v", "--verbose", action="store_true")
     return p
@@ -97,6 +99,10 @@ def appimage_install(arg: str) -> int:
 
 def main(argv=None) -> int:
     a = build_parser().parse_args(argv)
+    if a.xgm_report:
+        from .backend import xgm_report
+        sys.stdout.write(xgm_report.build())
+        return 0
     if a.setup_system or a.uninstall or a.install:
         return appimage_install("--system" if a.setup_system else "--uninstall" if a.uninstall else "--install")
     if a.simulate:
