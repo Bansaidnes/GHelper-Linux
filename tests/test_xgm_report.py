@@ -53,13 +53,20 @@ def test_asusctl_version_from_info(monkeypatch):
     assert updates.tool_version("asusctl") == "6.5.0"
 
 
-def test_report_shows_kwins_gpus(tmp_path):
+def test_report_shows_kwins_gpus(tmp_path, monkeypatch):
+    import subprocess
     from ghelper_linux.backend import xgm_report
-    assert xgm_report._kwin_drm_devices(str(tmp_path)) == "no KWin running"
-    for pid, comm, env in (("10", "plasmashell", b"KWIN_DRM_DEVICES=/x\0"), ("20", "kwin_wayland", b"A=1\0")):
-        (tmp_path / pid).mkdir()
-        (tmp_path / pid / "comm").write_text(comm + "\n")
-        (tmp_path / pid / "environ").write_bytes(env)
-    assert xgm_report._kwin_drm_devices(str(tmp_path)) == "not set (every GPU)"
-    (tmp_path / "20" / "environ").write_bytes(b"A=1\0KWIN_DRM_DEVICES=/dev/dri/card2\0")
-    assert xgm_report._kwin_drm_devices(str(tmp_path)) == "/dev/dri/card2"
+    proc, home = tmp_path / "proc", tmp_path / "home"
+    proc.mkdir()
+    env = {"out": "HOME=/x\n"}
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, env["out"], ""))
+    k = lambda: xgm_report._kwin_drm_devices(str(proc), str(home))  # noqa: E731
+    assert k() == "--xgm-kde not installed; KWIN_DRM_DEVICES not set (KWin uses every GPU)"
+    (home / ".config/plasma-workspace/env").mkdir(parents=True)
+    (home / ".config/plasma-workspace/env/ghelper-linux-kwin.sh").write_text("")
+    env["out"] = "KWIN_DRM_DEVICES=/dev/dri/card2\n"          # KWin's own environ is root-only
+    assert k() == "--xgm-kde installed; KWIN_DRM_DEVICES /dev/dri/card2"
+    (proc / "20").mkdir()
+    (proc / "20" / "comm").write_text("kwin_wayland\n")
+    (proc / "20" / "environ").write_bytes(b"A=1\0KWIN_DRM_DEVICES=/dev/dri/card1\0")
+    assert k() == "--xgm-kde installed; KWIN_DRM_DEVICES /dev/dri/card1"   # where it is readable, KWin's own

@@ -731,7 +731,7 @@ def test_dock_off_releases_a_gpu_only_the_desktop_holds(helper, x16, monkeypatch
     assert result(root) == f"0 XG Mobile off without a reboot ({DOCK})"
     steps = _steps(root)
     assert ("only the desktop has the XG Mobile's GPU open (systemd (1), systemd-logind (902), kwin_wayland (1597), "
-            "Xwayland (1763)): releasing it anyway") in steps
+            "Xwayland (1763)): releasing it anyway (") in steps
     assert f"unbind {DOCK} from amdgpu" in steps and f"link down on {PORT}" in steps
 
 

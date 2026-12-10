@@ -962,7 +962,7 @@ class XgmSwitch:
                 raise XgmAbort(4, "Switching off failed, and the XG Mobile's GPU is still in use by: "
                                   + ", ".join(holders))
             self.record("only the desktop has the XG Mobile's GPU open (" + ", ".join(holders)
-                        + "): releasing it anyway, as the kernel does when the dock was on since boot")
+                        + "): releasing it anyway (a dock on since boot is removed under the desktop too)")
 
         self.step(f"retrying with the XG Mobile's GPU released (below {port})")
         self.root, self.uemsk, self.devices = port, port_obj.aer_mask(), ends
