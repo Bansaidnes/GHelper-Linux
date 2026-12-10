@@ -97,7 +97,7 @@ class GpuSection(Section):
             b.hide()
         lay.addLayout(self.grid)
         # supergfxd (archived) undoes GPU switches when it restarts: offer the move to cardwire
-        self.b_cardwire = RButton("Switch to cardwire", "icons8-video-card-32.png", layout="before", height=px(48))
+        self.b_cardwire = RButton("Switch to cardwire (fixes Eco switching)", "icons8-video-card-32.png", layout="before", height=px(48))
         self.b_cardwire.clicked.connect(self.switch_to_cardwire)
         self.b_cardwire.enterEvent = lambda _e: self.tip.setText("supergfxd is archived and undoes GPU modes")
         self.b_cardwire.leaveEvent = lambda _e: self.tip.setText("")
