@@ -236,14 +236,15 @@ def test_gpu_processes_dri_render_node(model, tmp_path, monkeypatch):
     # under the fixture-independent tmp root and point pci at the fixture through mocks.
     monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
     node = pci.GPU("0000:03:00.0", pci.AMD, False, False, "active", "card0", "renderD129")
-    _fake_proc(tmp_path, 4001, "game", ["/dev/dri/renderD129"])
-    _fake_proc(tmp_path, 4002, "other", ["/dev/dri/renderD128"])
-    _fake_proc(tmp_path, 4003, "cuda-app", ["/dev/nvidia0"])
-    _fake_proc(tmp_path, 4004, "kwin_wayland", ["/dev/dri/renderD129"])
-    _fake_proc(tmp_path, 4005, "Xwayland", ["/dev/nvidiactl"])     # compositors may hold /dev/nvidia* too
+    P = 9_000_000     # above the kernel's pid_max: never this test's own pid, which gpu_processes skips
+    _fake_proc(tmp_path, P+1, "game", ["/dev/dri/renderD129"])
+    _fake_proc(tmp_path, P+2, "other", ["/dev/dri/renderD128"])
+    _fake_proc(tmp_path, P+3, "cuda-app", ["/dev/nvidia0"])
+    _fake_proc(tmp_path, P+4, "kwin_wayland", ["/dev/dri/renderD129"])
+    _fake_proc(tmp_path, P+5, "Xwayland", ["/dev/nvidiactl"])     # compositors may hold /dev/nvidia* too
     with mock.patch.object(pci, "dgpu", return_value=node):
         got = dict(gfx.gpu_processes())
-    assert got == {4001: "game", 4003: "cuda-app"}
+    assert got == {P+1: "game", P+3: "cuda-app"}
 
 
 

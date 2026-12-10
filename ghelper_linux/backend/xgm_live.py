@@ -85,6 +85,9 @@ def _unit_active(mode: str) -> bool:
         return False
 
 
+MTIME_SLACK_S = 1.0
+
+
 def _after_timeout(mode: str, started: float) -> tuple[bool, str]:
     """The unit's own result once it has finished (waited for up to WAIT_S)."""
     global busy, last_code
@@ -94,7 +97,9 @@ def _after_timeout(mode: str, started: float) -> tuple[bool, str]:
         while _unit_active(mode) and time.time() < end:
             time.sleep(2)
         try:
-            if os.stat(RESULT).st_mtime >= started:
+            # file times come from the kernel's coarse clock, a few ms behind time.time(): a result written
+            # right after the start could otherwise look older than the switch and be ignored
+            if os.stat(RESULT).st_mtime >= started - MTIME_SLACK_S:
                 with open(RESULT, encoding="utf-8", errors="replace") as f:
                     code, _, msg = f.read().strip().partition(" ")
                 last_code = int(code) if code.isdigit() else 1

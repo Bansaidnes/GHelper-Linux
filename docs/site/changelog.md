@@ -9,6 +9,8 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ### Fixed
 
+- XG Mobile: when the password prompt timed out, a switch that finished right away could be reported as failed, because file times lag the clock by a few milliseconds.
+
 - Speakers (Zephyrus G14/G16): a headset's inline mic was never used. With the speaker fix's software volume, PipeWire no longer sets the codec's capture input, and the speaker daemon forced the internal mic on every port change. The daemon now selects the input PipeWire chose (internal mic, headset mic or the jack's "Mic").
 - Speakers: if the tuning filter itself ("Speakers (G-Helper tuning)") became the default output, the headphones were silent, because the filter is bypassed on the headphone jack. The daemon now sets the default back to the laptop's output.
 - Speakers: unplugging headphones could blast the speakers at the headphones' volume for a moment. The speakers stay muted while headphones are in, and are unmuted after an unplug only once the speakers' own volume is back.
