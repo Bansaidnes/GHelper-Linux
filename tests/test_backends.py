@@ -37,12 +37,14 @@ class PlatformTest(unittest.TestCase):
 
 class GfxTest(unittest.TestCase):
     def test_mode_names(self):
-        d = mock.Mock()
-        d.Mode.return_value = dbus.UInt32(1)
-        d.Supported.return_value = [dbus.UInt32(0), dbus.UInt32(1), dbus.UInt32(5)]
-        with mock.patch.object(gfx, "_d", return_value=d):
+        # cardwired modes: 0 integrated, 1 hybrid, 3 smart (dGPU on demand)
+        modes = {"mode": 0}
+        with mock.patch.object(gfx, "_cardwire", side_effect=lambda m=None: [0, 1, 3] if m else modes["mode"]), \
+                mock.patch.object(gfx, "_attr", return_value=None):
             self.assertEqual(gfx.mode(), "eco")
-            self.assertEqual(gfx.supported(), ["standard", "eco", "ultimate"])
+            modes["mode"] = 3
+            self.assertEqual(gfx.mode(), "standard")
+            self.assertEqual(gfx.supported(), ["eco", "standard"])
 
 
 class ConfigTest(unittest.TestCase):

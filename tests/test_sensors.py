@@ -4,7 +4,6 @@ import subprocess
 from pathlib import Path
 from unittest import mock
 
-import dbus
 import pytest
 
 from ghelper_linux import sysfs
@@ -212,17 +211,14 @@ def test_nvml_selects_by_bus_id(model):
 
 
 # ---------------------------------------------------------------- gfx
-def test_gfx_only_gfxerror_escapes():
-    d = mock.Mock()
-    for m in ("Supported", "Mode", "PendingMode", "PendingUserAction", "SetMode", "Version"):
-        getattr(d, m).side_effect = dbus.DBusException("boom")
-    # no firmware GPU switches either, so there is no fallback: every call must raise GfxError only
-    with mock.patch.object(gfx, "_d", return_value=d), mock.patch.object(gfx, "_attr", return_value=None):
-        for fn in (gfx.supported, gfx.mode, gfx.pending_mode, gfx.pending_action, lambda: gfx.set_mode("eco")):
-            with pytest.raises(gfx.GfxError):
-                fn()
-        ok, why = gfx.available()
-        assert not ok and "supergfxd" in why
+def test_gfx_only_gfxerror_escapes(monkeypatch):
+    # no cardwired and no firmware GPU switches: every call must raise GfxError only
+    monkeypatch.setattr(gfx, "_attr", lambda n: None)
+    for fn in (gfx.supported, gfx.mode, gfx.pending_mode, gfx.pending_action, lambda: gfx.set_mode("eco")):
+        with pytest.raises(gfx.GfxError):
+            fn()
+    ok, why = gfx.available()
+    assert not ok and "cardwire" in why
     with pytest.raises(gfx.GfxError):
         gfx.set_mode("bogus")
 
@@ -250,7 +246,7 @@ def test_gpu_processes_dri_render_node(model, tmp_path, monkeypatch):
 
 
 def test_gfx_sysfs_fallback(tmp_path, monkeypatch):
-    """Without supergfxd the firmware attributes drive GPU modes (G-Helper's ACPI GPUEco / GPUMux)."""
+    """Without cardwired the firmware attributes drive GPU modes (G-Helper's ACPI GPUEco / GPUMux)."""
     att = tmp_path / "sys/class/firmware-attributes/asus-armoury/attributes"
     for name, val in (("dgpu_disable", "1"), ("gpu_mux_mode", "1")):
         (att / name).mkdir(parents=True)
@@ -258,7 +254,6 @@ def test_gfx_sysfs_fallback(tmp_path, monkeypatch):
     (tmp_path / "sys/bus/pci").mkdir(parents=True)
     (tmp_path / "sys/bus/pci/rescan").write_text("")
     monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
-    monkeypatch.setattr(gfx, "_supergfxd", lambda: False)
     monkeypatch.setattr(gfx, "gpu_processes", lambda: [])
     assert gfx.backend() == "sysfs" and gfx.mode() == "eco"
     assert gfx.supported() == ["eco", "standard", "ultimate"]
@@ -274,7 +269,6 @@ def _cw_root(tmp_path, monkeypatch, cw_mode=1, avail=(0, 1, 3), flag="0"):
         (att / name / "current_value").write_text(val + "\n")
     (att / "pending_reboot").write_text(flag + "\n")
     monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
-    monkeypatch.setattr(gfx, "_supergfxd", lambda: False)
     monkeypatch.setattr(gfx, "gpu_processes", lambda: [])
     state = {"mode": cw_mode}
     monkeypatch.setattr(gfx, "_cardwire", lambda method=None: list(avail) if method else state["mode"])
@@ -283,7 +277,7 @@ def _cw_root(tmp_path, monkeypatch, cw_mode=1, avail=(0, 1, 3), flag="0"):
 
 
 def test_gfx_cardwire_switches_without_a_reboot(tmp_path, monkeypatch):
-    """cardwired (supergfxd's successor): Eco/Standard live through `cardwire set`, Ultimate stays the firmware MUX."""
+    """cardwired: Eco/Standard live through `cardwire set`, Ultimate stays the firmware MUX."""
     _att, state = _cw_root(tmp_path, monkeypatch)
     calls = []
 
@@ -320,7 +314,6 @@ def test_gfx_sysfs_eco_goes_through_the_helper(tmp_path, monkeypatch):
     att = tmp_path / "sys/class/firmware-attributes/asus-armoury/attributes"
     (att / "dgpu_disable").mkdir(parents=True)
     (att / "dgpu_disable/current_value").write_text("0\n")
-    monkeypatch.setattr(gfx, "_supergfxd", lambda: False)
     monkeypatch.setattr(gfx, "_cardwire", lambda method=None: None)
     monkeypatch.setattr(gfx, "gpu_processes", lambda: [])
     monkeypatch.setattr(gfx, "_attr", lambda n: str(att / n / "current_value") if n == "dgpu_disable" else None)

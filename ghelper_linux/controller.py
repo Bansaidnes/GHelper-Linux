@@ -713,7 +713,7 @@ class Controller:
                 target = self.optimized_target(on_battery)
                 if gfx.mode() != target and gfx.pending_action() == "nothing":
                     gfx.set_mode(target)
-            except Exception as e:  # noqa: BLE001 - supergfxd missing or refusing
+            except Exception as e:  # noqa: BLE001 - no GPU switching, or it refused
                 log.warning("optimized gpu: %s", e)
         if self.cfg.get("screen_auto"):
             try:

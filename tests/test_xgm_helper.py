@@ -281,7 +281,7 @@ def test_egpu_power_only_in_xg_mode(helper, x16):
     assert helper.egpu_power() == []
 
 
-# ---------------------------------------------------------------- GPU Eco without supergfxd / cardwire
+# ---------------------------------------------------------------- GPU Eco without cardwire
 def eco_ready(root):
     pci = root / "sys/bus/pci/devices"
     (pci / "0000:01:00.0/class").write_text("0x030000\n")

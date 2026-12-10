@@ -22,7 +22,7 @@ def gpu_modes(ctl) -> list[str]:
 
     - no dGPU (NoGpu) and the Ally (it has no mode switch): none
     - no GPU switching at all: none
-    - Eco is only offered where the firmware/supergfxd can turn the dGPU off, and then so is Optimized
+    - Eco is only offered where the firmware/cardwire can turn the dGPU off, and then so is Optimized
     - Ultimate only on models with a MUX switch
     Standard is shown whenever the panel has any mode."""
     if ctl.model.no_gpu or ctl.model.is_ally:

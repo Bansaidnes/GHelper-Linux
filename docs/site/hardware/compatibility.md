@@ -30,7 +30,7 @@ The app targets the same families as upstream G-Helper. Detection is done by sub
 A control appears only when both checks pass:
 
 1. **The model says the feature can exist.** The app reads the DMI product name and BIOS version from `/sys/class/dmi/id`. Predicates such as "has a Slash bar", "has an AniMe Matrix", "is a TUF" or "has no dGPU" pick the layout, power-limit ranges and quirks for your model. The family checks live in `ghelper_linux/model.py`.
-2. **A backend can reach the hardware.** The app probes for `asusd`, `supergfxd`, kernel sysfs files and HID devices. For example the Slash panel needs a Slash device that `asusd` or hidraw can open, and the charge limit needs `asusd` or a `charge_control_end_threshold` file.
+2. **A backend can reach the hardware.** The app probes for `asusd`, `cardwired`, kernel sysfs files and HID devices. For example the Slash panel needs a Slash device that `asusd` or hidraw can open, and the charge limit needs `asusd` or a `charge_control_end_threshold` file.
 
 Some config keys can override the model checks, for example `no_overdrive`, `no_gpu` or `force_miniled`. See [Config file](reference/config.md).
 
@@ -81,7 +81,7 @@ If you try the app on another model, please open an [issue on GitHub](https://gi
 
 - the output of `cat /sys/class/dmi/id/product_name` and `cat /sys/class/dmi/id/bios_version`
 - your distribution, kernel version and desktop
-- whether `asusd` and `supergfxd` are running
+- whether `asusd` and `cardwired` are running
 - what works, what does not, and any error shown in the app
 
 For how to collect logs, see [Logs](troubleshooting/logs.md).

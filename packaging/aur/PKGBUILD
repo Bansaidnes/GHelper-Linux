@@ -11,7 +11,7 @@ depends=('python' 'pyside6' 'python-dbus' 'polkit')
 makedepends=('gcc' 'make' 'wayland')
 optdepends=('asusctl: asusd backend (recommended)'
             'pciutils: XG Mobile on/off without a reboot (setpci)'
-            'supergfxctl: GPU mode switching (recommended)'
+            'cardwire: GPU mode switching without a reboot (recommended)'
             'python-numpy: faster audio analysis for audio-reactive lighting'
             'python-evdev: hotkey decoding'
             'ryzenadj: AMD power limits and Curve Optimizer'

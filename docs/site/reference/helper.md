@@ -56,6 +56,7 @@ The helper must run as root, and it refuses to run otherwise. It accepts these c
 | `ryzenadj FLAGS` | Runs ryzenadj with allowlisted flags. |
 | `xgm on|on2|off` | Switches the XG Mobile without a reboot: starts `ghelper-linux-xgm@MODE.service` and prints its result. `on2` is the activation value of the 6850M dock. |
 | `xgm-switch on|on2|off` | The switch itself, run by that unit. See [GPU](features/gpu.md#switching-without-a-reboot). |
+| `dgpu off|on` | GPU Eco and Standard without cardwire: stops the services that hold the dGPU, refuses while any process still has it open, then unbinds and removes its PCI functions and sets `dgpu_disable` (on: 0 and a PCI rescan). Refuses while the XG Mobile is on. |
 | `egpu-power` | While the XG Mobile is on, sets `d3cold_allowed` to 0 on every NVIDIA PCI function. Run by udev. |
 
 The saved NVIDIA settings are kept in `/var/lib/ghelper-linux/gpu.json`. The unit `ghelper-linux-gpu.service` runs `restore` at boot and after suspend or hibernate. It does nothing without an NVIDIA GPU.
@@ -74,7 +75,7 @@ The saved NVIDIA settings are kept in `/var/lib/ghelper-linux/gpu.json`. The uni
 | Audio status LEDs | `platform::micmute` and `platform::mute`: `brightness`, `trigger` |
 | asus-nb-wmi | `panel_od`, `boot_sound`, `mini_led_mode`, `fan_boost_mode`, `throttle_thermal_policy`, `egpu_enable`, `dgpu_disable`, `gpu_mux_mode`, `fnlock_default`, `camera` |
 | AMD GPU tuning | `pp_od_clk_voltage` and `power_dpm_force_performance_level` of a DRM card, only if the card is AMD |
-| GPU Eco without supergfxd | `remove` of a PCI device, only for a discrete NVIDIA or AMD GPU or its audio function, never the boot GPU; and `/sys/bus/pci/rescan`. Both accept only the value `1`. |
+| GPU Eco without cardwire (old app versions) | `remove` of a PCI device, only for a discrete NVIDIA or AMD GPU or its audio function, never the boot GPU; and `/sys/bus/pci/rescan`. Both accept only the value `1`. |
 | Fn-Lock | `fn_lock` of a `hid-asus` keyboard |
 | Screenpad | `brightness` and `bl_power` of `asus_screenpad` |
 | Internal camera | `authorized` of a USB device. Writing `0` is allowed only for a video-class camera. Writing `1` is allowed only for a camera that the helper switched off earlier. |
@@ -118,7 +119,7 @@ The installer reloads the rules and triggers them for the `input` and `hidraw` s
 
 - The helper trusts nothing from the app. It validates every path and value itself.
 - There is no command that runs an arbitrary program or an arbitrary shell string.
-- `xgm` lets the active user stop the GPU services and unplug the NVIDIA card in software, as the GPU mode buttons already can through `dgpu_disable`. It takes only the three mode names.
+- `xgm` lets the active user stop the GPU services and unplug the NVIDIA card in software, as the GPU mode buttons already can through `dgpu_disable`. It takes only the three mode names. `dgpu` takes only `off` and `on`.
 - The no-password rule for an active session means that any program running as you can change the listed hardware settings.
 - The helper honors a fake root directory only when `GHELPER_HELPER_TEST=1` is set. That is for unit tests and is never set in normal use.
 - Because the helper is a normal file in `/usr/local/libexec`, it is owned by root. Do not make it writable by other users.

@@ -52,7 +52,7 @@ dep_hints() {
     echo "  required: PySide6 (Qt for Python 6) and dbus-python (pip: pip install --user PySide6 dbus-python)"
     echo "  optional: numpy, evdev, ryzenadj, MangoHud"
   fi
-  echo "  also needed for the full feature set: asusctl (asusd) and supergfxctl from https://asus-linux.org"
+  echo "  also needed for the full feature set: asusctl (asusd) from https://asus-linux.org and cardwire (GPU modes)"
 }
 
 if [[ "${1:-}" == "--uninstall" ]]; then

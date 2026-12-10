@@ -11,7 +11,7 @@ The GPU Mode panel in the main window has up to four buttons. Only the modes you
 
 | Mode | What it does | Needs |
 |---|---|---|
-| Eco | Turns the discrete GPU off. Only the integrated GPU is used. | Firmware or supergfxd support for turning the dGPU off. |
+| Eco | Turns the discrete GPU off. Only the integrated GPU is used. | cardwire, or firmware support for turning the dGPU off. |
 | Standard | Both GPUs are on. The discrete GPU is used on demand. | Always offered when the panel is shown. |
 | Optimized | Uses Eco on battery and Standard on AC. | Same as Eco. |
 | Ultimate | Routes the laptop screen to the discrete GPU. | A MUX switch. A reboot finishes the change. |
@@ -22,8 +22,12 @@ The title of the panel names the active state: iGPU only, iGPU + dGPU or dGPU ex
 
 G-Helper Linux uses the first of these that works:
 
-1. **supergfxd.** The app calls its D-Bus API. Eco is supergfxd's Integrated mode, Standard is Hybrid, and Ultimate is the ASUS MUX dGPU mode. supergfxd tells the app what the user must do next: nothing, log out, or reboot.
-2. **ASUS firmware attributes.** Without supergfxd, the app writes `dgpu_disable` and `gpu_mux_mode` (from `asus-armoury`, or the older `asus-nb-wmi` nodes). For Eco it first detaches the GPU and its audio function from the PCI bus, then sets `dgpu_disable`. Going back to Standard sets it to 0 and rescans the PCI bus. Ultimate is the MUX switch.
+1. **cardwire.** When `cardwired` runs, Eco is `cardwire set integrated` and Standard is `cardwire set hybrid`. Neither needs a reboot or a logout. cardwire's Smart mode is shown as Standard. Ultimate is the firmware MUX switch below.
+2. **ASUS firmware attributes.** Without cardwire, the app writes `dgpu_disable` and `gpu_mux_mode` (from `asus-armoury`, or the older `asus-nb-wmi` nodes). Eco and Standard go through the root helper's `dgpu off` and `dgpu on`. Before it detaches the GPU and its audio function from the PCI bus and sets `dgpu_disable`, the helper stops the services that hold the card (`cardwired`, `nvidia-powerd`, `nvidia-persistenced`). It then refuses the switch while any process, of any user, still has the card open: the NVIDIA driver waits forever in its PCI remove while the card is in use. Going back to Standard sets `dgpu_disable` to 0 and rescans the PCI bus. Ultimate is the MUX switch.
+
+supergfxd is not used: its repository was archived upstream and it is no longer supported. Get [cardwire](https://github.com/OpenGamingCollective/cardwire) instead.
+
+Some models (the GV601RE) leave asus-armoury's `pending_reboot` at 1 after every XG Mobile switch. The app only asks for a reboot when its own switch set the flag.
 
 If neither exists, the app reports that there is no GPU switching on this laptop. See [Backends](hardware/backends.md).
 
@@ -34,7 +38,7 @@ Apps that use the NVIDIA GPU block Eco. When you choose Eco, the app lists them 
 On models whose dGPU cannot be switched off, a **Stop GPU Applications** button takes the place of Eco.
 
 > [!NOTE]
-> Only processes of your own user are checked. If another user's process holds the GPU, the switch can fail, and supergfxd reports the reason.
+> Only processes of your own user are checked. If another user's process holds the GPU, the switch can fail. Without cardwire, the root helper sees every process and names the one that holds the card.
 
 ### Optimized
 

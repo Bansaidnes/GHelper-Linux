@@ -135,7 +135,7 @@ On Linux this table lists what is installed, not what ASUS offers for Windows. I
 - The Linux kernel
 - The NVIDIA driver, or the amdgpu driver
 - `linux-firmware` (from pacman, rpm or dpkg)
-- `asusctl` and `supergfxctl`
+- `asusctl` and `cardwire`
 - G-Helper Linux itself
 
 Only G-Helper Linux is compared with a newer version, using the latest GitHub release. The other rows show the installed version.

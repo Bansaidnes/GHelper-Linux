@@ -143,9 +143,10 @@ On models limited to 60, 80 and 100, other values are rounded.
 
 ## The GPU mode will not switch
 
-- The app uses `supergfxd` if it runs, otherwise the ASUS firmware attributes (`dgpu_disable`, `gpu_mux_mode`). If neither exists, the GPU section reports `No GPU switching on this laptop`.
+- The app uses `cardwired` if it runs, otherwise the ASUS firmware attributes (`dgpu_disable`, `gpu_mux_mode`). If neither exists, the GPU section reports `No GPU switching on this laptop`.
 - Eco needs the apps that hold the NVIDIA GPU to be closed. The Extra window has an option to close them for you.
-- Ultimate needs a MUX and a reboot. Some changes need you to log out first. The app tells you which one.
+- Without cardwire, the root helper refuses Eco while any process holds the card and names it, for example `Aborted, the dGPU is still in use by: steam (1234)`.
+- Ultimate needs a MUX and a reboot.
 
 See [GPU](features/gpu.md).
 

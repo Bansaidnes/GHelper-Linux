@@ -5,13 +5,13 @@ description: Package names per distribution, and what each desktop environment s
 
 ## Distributions
 
-G-Helper Linux is plain Python and does not depend on one distribution. The [AppImage](getting-started/install.md#appimage) brings its own Python and Qt and runs on any x86_64 distribution with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch, openSUSE Tumbleweed). For an install from source, what differs is the package names and how you get `asusctl` and `supergfxctl`.
+G-Helper Linux is plain Python and does not depend on one distribution. The [AppImage](getting-started/install.md#appimage) brings its own Python and Qt and runs on any x86_64 distribution with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch, openSUSE Tumbleweed). For an install from source, what differs is the package names and how you get `asusctl` and `cardwire`.
 
 ### Debian and Ubuntu
 
 - **Ubuntu 22.04 and 24.04, Debian 12:** these don't package PySide6. Use the AppImage.
 - **Debian 13 and Ubuntu 26.04:** the packages below exist, and the test suite passes with them. The AppImage works too.
-- `asusctl` and `supergfxctl` are not in the Debian or Ubuntu archives; you can build them from source (see [asus-linux.org](https://asus-linux.org)). Without them the app uses the kernel's interfaces directly (performance modes, fan curves, power limits, charge limit, keyboard lighting, GPU MUX on kernels with asus-armoury). See [Backends](hardware/backends.md).
+- `asusctl` and `cardwire` are not in the Debian or Ubuntu archives; you can build them from source (see [asus-linux.org](https://asus-linux.org) and [cardwire](https://github.com/OpenGamingCollective/cardwire)). Without them the app uses the kernel's interfaces directly (performance modes, fan curves, power limits, charge limit, keyboard lighting, GPU MUX on kernels with asus-armoury). See [Backends](hardware/backends.md).
 - Debian and Ubuntu have not been tried on ASUS hardware yet: only the Arch-based CachyOS install on a GU605CW has. Reports are welcome on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/issues).
 
 ### Package names
@@ -26,7 +26,7 @@ G-Helper Linux is plain Python and does not depend on one distribution. The [App
 
 On apt, dnf and zypper, build `ryzenadj` from [github.com/FlyGoat/RyzenAdj](https://github.com/FlyGoat/RyzenAdj) if you need AMD power limits.
 
-For the full feature set you also want `asusctl` (which provides `asusd`) and `supergfxctl`, from [asus-linux.org](https://asus-linux.org). The install steps are in [Install](getting-started/install.md).
+For the full feature set you also want `asusctl` (which provides `asusd`) from [asus-linux.org](https://asus-linux.org) and [cardwire](https://github.com/OpenGamingCollective/cardwire) for GPU modes. The install steps are in [Install](getting-started/install.md).
 
 The app uses `pkexec` (polkit), systemd (for the GPU and charge units) and udev. Distributions that lack any of these can still run the app, but the matching features fail.
 

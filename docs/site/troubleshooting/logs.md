@@ -33,7 +33,7 @@ The app depends on system services that log on their own. These are often the re
 
 ```bash
 journalctl -b -u asusd
-journalctl -b -u supergfxd
+journalctl -b -u cardwired
 journalctl -b -u nvidia-powerd
 journalctl -b -u power-profiles-daemon
 journalctl -b -u ghelper-linux-gpu.service
@@ -81,21 +81,21 @@ The product name decides which sections and options your model gets.
 ```bash
 uname -r
 asusctl --version
-supergfxctl --version
+cardwire --version
 echo "$XDG_CURRENT_DESKTOP / $XDG_SESSION_TYPE"
 ```
 
-The app version is at the bottom of the main window. The **Updates** window also lists the kernel, `asusctl`, `supergfxctl`, `linux-firmware`, the GPU driver and the app version in its Drivers and Software table.
+The app version is at the bottom of the main window. The **Updates** window also lists the kernel, `asusctl`, `cardwire`, `linux-firmware`, the GPU driver and the app version in its Drivers and Software table.
 
 **The backend**
 
 ```bash
-systemctl is-active asusd supergfxd power-profiles-daemon
+systemctl is-active asusd cardwired power-profiles-daemon
 ls /sys/class/firmware-attributes/asus-armoury/attributes 2>/dev/null
 ls /sys/devices/platform/asus-nb-wmi 2>/dev/null
 ```
 
-These show whether asusd and supergfxd run, and which kernel attributes exist. See [Backends](hardware/backends.md).
+These show whether asusd and cardwired run, and which kernel attributes exist. See [Backends](hardware/backends.md).
 
 **The log of a failing run**
 
