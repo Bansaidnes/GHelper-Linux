@@ -51,3 +51,15 @@ def test_asusctl_version_from_info(monkeypatch):
     monkeypatch.setattr(updates, "_run", lambda *a: "asusctl v6.5.0\n\nSoftware version: 6.5.0" if a[-1] == "info"
                         else "Unrecognized argument: --version")
     assert updates.tool_version("asusctl") == "6.5.0"
+
+
+def test_report_shows_kwins_gpus(tmp_path):
+    from ghelper_linux.backend import xgm_report
+    assert xgm_report._kwin_drm_devices(str(tmp_path)) == "no KWin running"
+    for pid, comm, env in (("10", "plasmashell", b"KWIN_DRM_DEVICES=/x\0"), ("20", "kwin_wayland", b"A=1\0")):
+        (tmp_path / pid).mkdir()
+        (tmp_path / pid / "comm").write_text(comm + "\n")
+        (tmp_path / pid / "environ").write_bytes(env)
+    assert xgm_report._kwin_drm_devices(str(tmp_path)) == "not set (every GPU)"
+    (tmp_path / "20" / "environ").write_bytes(b"A=1\0KWIN_DRM_DEVICES=/dev/dri/card2\0")
+    assert xgm_report._kwin_drm_devices(str(tmp_path)) == "/dev/dri/card2"

@@ -7,6 +7,15 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+### Fixed
+
+- XG Mobile with an AMD dock: switching off after a live switch-on still failed, because KWin, Xwayland and logind had the dock's GPU open and the retry from 0.5.4 stopped there (issue #1). The retry now releases a GPU that only the desktop holds, as the kernel does when the dock was on since boot; apps using it still stop the switch. Only with amdgpu. Untested on real hardware.
+- XG Mobile: the "still in use" message said the desktop uses the NVIDIA GPU, also on an AMD dock.
+
+### Added
+
+- XG Mobile report: which GPUs the running KWin uses (`KWIN_DRM_DEVICES`), to tell whether `--xgm-kde` is active in this session.
+
 ## 0.5.4 (2026-12-10)
 
 ### Added

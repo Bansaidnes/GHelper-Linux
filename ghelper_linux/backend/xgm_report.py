@@ -96,11 +96,30 @@ def _dock() -> list[str]:
     return [f"USB: {d.name} (pid {d.pid:#06x})" if hasattr(d, "pid") else f"USB: {d.name}"]
 
 
+def _kwin_drm_devices(proc: str = "/proc") -> str:
+    """KWin's KWIN_DRM_DEVICES as the running compositor sees it: `--xgm-kde` sets it at login, so the link above
+    can exist while this session's KWin still uses every GPU."""
+    for pid in (p for p in os.listdir(proc) if p.isdigit()):
+        try:
+            with open(f"{proc}/{pid}/comm") as f:
+                if f.read().strip() != "kwin_wayland":
+                    continue
+            with open(f"{proc}/{pid}/environ", "rb") as f:
+                env = f.read().split(b"\0")
+        except OSError:
+            continue
+        for e in env:
+            if e.startswith(b"KWIN_DRM_DEVICES="):
+                return e.split(b"=", 1)[1].decode(errors="replace") or "(empty: every GPU)"
+        return "not set (every GPU)"
+    return "no KWin running"
+
 def _helper() -> list[str]:
     from . import xgm_live
     out = [f"root helper: {'installed' if os.path.exists(sysfs.HELPER) else 'missing'} ({sysfs.HELPER})",
            f"live switch unit: {'installed' if any(os.path.exists(u) for u in xgm_live.UNITS) else 'missing'}",
-           f"iGPU link for KWin: {'yes' if os.path.exists('/dev/dri/ghelper-igpu-card') else 'no'}"]
+           f"iGPU link for KWin: {'yes' if os.path.exists('/dev/dri/ghelper-igpu-card') else 'no'}",
+           f"KWin's GPUs (KWIN_DRM_DEVICES): {_kwin_drm_devices()}"]
     for name, path in (("last result", "/run/ghelper-linux/xgm-result"), ("steps", xgm_live.PROGRESS)):
         try:
             with open(path, encoding="utf-8", errors="replace") as f:

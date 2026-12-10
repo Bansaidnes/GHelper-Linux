@@ -712,6 +712,54 @@ def test_dock_off_never_releases_a_gpu_in_use(helper, x16, monkeypatch):
     assert os.stat(root / "dev/dri/renderD128").st_mode & 0o7777 == 0o666
 
 
+def _holds(root, pid, comm, node="/dev/dri/card0"):
+    fd = root / f"proc/{pid}/fd"
+    fd.mkdir(parents=True)
+    (root / f"proc/{pid}/comm").write_text(comm + "\n")
+    (fd / "7").symlink_to(node)
+
+
+def test_dock_off_releases_a_gpu_only_the_desktop_holds(helper, x16, monkeypatch):
+    """KrAzYGEEK32's 0.5.4 run: after a live switch-on, KWin, Xwayland and logind had the 6850M open and the retry
+    stopped. The kernel removes it under them when the dock was on since boot, so the retry does too."""
+    root, m = x16
+    _gv301ra(root)
+    for pid, comm in ((1, "systemd"), (902, "systemd-logind"), (1597, "kwin_wayland"), (1763, "Xwayland")):
+        _holds(root, pid, comm)
+    _firmware(monkeypatch, helper, errno.EBUSY, None)
+    assert helper.XgmSwitch().run("off") == 0
+    assert result(root) == f"0 XG Mobile off without a reboot ({DOCK})"
+    steps = _steps(root)
+    assert ("only the desktop has the XG Mobile's GPU open (systemd (1), systemd-logind (902), kwin_wayland (1597), "
+            "Xwayland (1763)): releasing it anyway") in steps
+    assert f"unbind {DOCK} from amdgpu" in steps and f"link down on {PORT}" in steps
+
+
+def test_dock_off_names_only_the_apps_holding_the_gpu(helper, x16, monkeypatch):
+    root, m = x16
+    _gv301ra(root)
+    _holds(root, 1597, "kwin_wayland")
+    _holds(root, 4242, "steam", "/dev/dri/renderD128")
+    _firmware(monkeypatch, helper, errno.EBUSY)
+    assert helper.XgmSwitch().run("off") == 4
+    assert result(root) == "4 Switching off failed, and the XG Mobile's GPU is still in use by: steam (4242)"
+    assert "unbind" not in _steps(root) and _link_writes(m) == []
+
+
+def test_dock_off_releases_a_desktop_held_gpu_only_from_amdgpu(helper, x16, monkeypatch):
+    root, m = x16
+    _gv301ra(root)
+    drv = root / f"sys/bus/pci/devices/{DOCK}/driver"
+    drv.unlink()
+    (root / "drivers/radeon").mkdir(parents=True)
+    drv.symlink_to(root / "drivers/radeon")
+    _holds(root, 1597, "kwin_wayland")
+    _firmware(monkeypatch, helper, errno.EBUSY)
+    assert helper.XgmSwitch().run("off") == 4
+    assert result(root) == "4 Switching off failed, and the XG Mobile's GPU is still in use by: kwin_wayland (1597)"
+    assert "unbind" not in _steps(root) and _link_writes(m) == []
+
+
 @pytest.mark.parametrize("err,tail", [
     (errno.EBUSY, " - close the apps using the XG Mobile's GPU"),
     (errno.EIO, "; the XG Mobile's GPU could not be told apart, so it was not released"),

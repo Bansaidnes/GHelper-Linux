@@ -324,6 +324,9 @@ XGM_ROOT_PORT = "/var/lib/ghelper-linux/xgm-root-port"
 # The root port of a dock whose GPU isn't NVIDIA (the 6850M XT), learned when it is switched off. Kept apart from
 # XGM_ROOT_PORT, which "already off" uses to bring a built-in NVIDIA dGPU back.
 XGM_DOCK_PORT = "/var/lib/ghelper-linux/xgm-dock-port"
+# The desktop itself: may keep an AMD dock's GPU open while it is released (amdgpu supports being unplugged in use,
+# and KWin drops a GPU that goes away). systemd holds logind's stored device fds.
+DESKTOP_HOLDERS = {"systemd", "systemd-logind", "kwin_wayland", "kwin_x11", "Xwayland", "Xorg", "gnome-shell"}
 # Ours, and Asus GPU Tray's: when both apps are installed only one switch runs at a time.
 XGM_LOCKS = ("/run/ghelper-linux-xgm.lock", "/run/asus-gpu-tray.lock")
 CONFLICT_UNITS = ("tlp.service", "auto-cpufreq.service", "tuned.service")
@@ -924,7 +927,7 @@ class XgmSwitch:
         """Switching an AMD dock off failed. Seen on a GV301RA with the 6850M dock after it was switched on live:
         the firmware call blocked ~20 s twice (asus_wmi 0xbe ... 0xbc) and failed, and the GPU was never removed,
         while a switch-off of a dock that was on since boot removes the GPU right after 0xbe. So: release the
-        dock's GPU the way the NVIDIA path does (nothing may hold it; unbind, bus reset, remove, Link Disable) and
+        dock's GPU the way the NVIDIA path does (no app may hold it, only the desktop; unbind, bus reset, remove, Link Disable) and
         write egpu_enable once more. If that fails too, the link comes back up and the GPU is rescanned and bound
         again, so nothing is worse than before."""
         busy = first_err.errno == 16                    # EBUSY
@@ -947,8 +950,19 @@ class XgmSwitch:
                 nodes.update(f"/dev/dri/{n}" for n in os.listdir(drm) if n.startswith(("card", "renderD")))
         self.lock_nodes(nodes)
         holders = node_holders(nodes)
+        apps = [h for h in holders if h.rsplit(" (", 1)[0] not in DESKTOP_HOLDERS]
+        if apps:
+            raise XgmAbort(4, "Switching off failed, and the XG Mobile's GPU is still in use by: " + ", ".join(apps))
         if holders:
-            raise XgmAbort(4, "Switching off failed, and the XG Mobile's GPU is still in use by: " + ", ".join(holders))
+            # Seen on a GV301RA: a dock that was on since boot is held by KWin, Xwayland and logind too, and the
+            # kernel removes its GPU right after the firmware's 0xbe event without harm. Only amdgpu, which
+            # supports that; other drivers may hang in their remove callback.
+            other = [d for d in gpus if pci_driver(d) not in ("amdgpu", "")]
+            if other:
+                raise XgmAbort(4, "Switching off failed, and the XG Mobile's GPU is still in use by: "
+                                  + ", ".join(holders))
+            self.record("only the desktop has the XG Mobile's GPU open (" + ", ".join(holders)
+                        + "): releasing it anyway, as the kernel does when the dock was on since boot")
 
         self.step(f"retrying with the XG Mobile's GPU released (below {port})")
         self.root, self.uemsk, self.devices = port, port_obj.aer_mask(), ends

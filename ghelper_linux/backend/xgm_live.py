@@ -72,7 +72,7 @@ def switch(on: bool, value: int = 1) -> tuple[bool, str]:
     msg = (p.stdout.strip() or p.stderr.strip()).splitlines()
     text = msg[-1] if msg else f"XG Mobile switch failed (exit {p.returncode})"
     if p.returncode == 4 and any(c in text for c in COMPOSITORS):
-        text += ("\n\nThe desktop itself uses the NVIDIA GPU. On KDE Plasma, `ghelper-linux --xgm-kde` keeps it on "
+        text += ("\n\nThe desktop itself has the GPU open. On KDE Plasma, `ghelper-linux --xgm-kde` keeps it on "
                  "the integrated GPU (log in again after it).")
     return p.returncode == 0, text
 
