@@ -704,17 +704,25 @@ def test_fan_calibration_flow():
     assert out[4].startswith("Calibrated: top speed CPU 6300, GPU 6200 RPM")
 
 
-def test_fan_curve_header_says_what_runs():
+def test_fan_curve_checkbox_says_what_runs():
+    """Colours, header and checkbox agree. GU605 (fan required, as in G-Helper): power limits tick the fan curve,
+    unticking the fan curve unticks the power limits; a config with limits but no curve is shown as it runs."""
     code = """
         from ghelper_linux import config
         from ghelper_linux.ui.fans import FansWindow
         w = FansWindow(ctl)
+        ctl._apply_mode = lambda *a, **k: None
         mc = config.mode_cfg(ctl.cfg, w.mode)
-        for apply, power in ((False, False), (True, False), (False, True)):
-            mc["auto_apply"], mc["auto_apply_power"] = apply, power
-            w.update_curve_colors()
-            print(w.lab_fans.text(), "|", next(iter(w.charts.values())).active)
+        chart = next(iter(w.charts.values()))
+        def show():
+            print(w.lab_fans.text(), chart.active, w.check_curve.isChecked(), w.check_power.isChecked())
+        mc["auto_apply"], mc["auto_apply_power"] = False, False
+        w.init_fans(); w.init_power(); show()
+        mc["auto_apply_power"] = True                    # saved by an older version: limits on, curve "off"
+        w.init_fans(); w.init_power(); show()
+        w.check_curve.setChecked(False); show()          # no curve -> no limits on this model
+        w.check_power.setChecked(True); show()           # limits -> curve
     """
-    out = sim("gu605cw", code).splitlines()
-    assert out == ["BIOS Fan Curves | False", "Fan Curves | True",
-                   "Fan Curves (with power limits) | True"]          # GU605: fans needed for limits
+    out = sim(fixture_copy("gu605cw"), code).splitlines()
+    assert out == ["BIOS Fan Curves False False False", "Fan Curves True True True",
+                   "BIOS Fan Curves False False False", "Fan Curves True True True"]

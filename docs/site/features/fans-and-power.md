@@ -35,7 +35,7 @@ Each chart shows one fan. Temperature is on the horizontal axis (20 to 110 °C) 
 
 Each mode keeps its own XG Mobile curve. With **Apply Fan Curve** off for a mode, the dock gets its own curve back, and **Factory Defaults** does the same. Untested on hardware.
 
-The section title reads **BIOS Fan Curves** while the mode uses the firmware curves, and **Fan Curves** when **Apply Fan Curve** is on for the mode. Some models (the GU605 and others, as in G-Helper) take power limits only together with a custom fan curve: there, **Apply Power Limits** applies the curve too, and the title reads **Fan Curves (with power limits)**.
+The section title reads **BIOS Fan Curves** while the mode uses the firmware curves, and **Fan Curves** when **Apply Fan Curve** is on for the mode. Some models (the GU605 and others, as in G-Helper) take power limits only together with a custom fan curve: there, ticking **Apply Power Limits** ticks **Apply Fan Curve** too, and unticking **Apply Fan Curve** unticks the power limits.
 
 ### Editing a curve
 
@@ -55,7 +55,7 @@ The RPM labels use the minimum and maximum fan speed known for your model. Use [
 
 ### Apply Fan Curve
 
-The **Apply Fan Curve** checkbox at the bottom right turns the custom curves on for the current mode. When it is off, the firmware's own curves run and the charts are drawn in gray (unless the power limits apply the curve, above). Changing the checkbox re-applies the mode.
+The **Apply Fan Curve** checkbox at the bottom right turns the custom curves on for the current mode. When it is off, the firmware's own curves run and the charts are drawn in gray. Changing the checkbox re-applies the mode.
 
 Curves are written to every fan the backend has. If the firmware refuses them, the window shows "Model doesn't support custom fan curves".
 

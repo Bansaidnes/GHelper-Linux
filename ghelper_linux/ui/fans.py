@@ -772,29 +772,39 @@ class FansWindow(QWidget):
             if c.isHidden():
                 continue
             c.set_curve(self.ctl.mode_curve(m, fan))
-        on = bool(self.mc().get("auto_apply"))
+        self._link_fans_to_power()
+        if self.ctl.model.is_fan_required:
+            self.check_curve.setToolTip(self.FAN_REQUIRED_TIP)
+            self.check_power.setToolTip(self.FAN_REQUIRED_TIP)
         self.check_curve.blockSignals(True)
-        self.check_curve.setChecked(on)
+        self.check_curve.setChecked(bool(self.mc().get("auto_apply")))
         self.check_curve.blockSignals(False)
         self.update_curve_colors()
 
-    def update_curve_colors(self):
+    FAN_REQUIRED_TIP = ("On this model the firmware takes power limits only together with a custom fan curve, "
+                        "so Apply Power Limits applies the fan curve too (as in G-Helper).")
+
+    def _link_fans_to_power(self) -> bool:
+        """IsFanRequired models (GU605 and others): power limits are applied with the fan curve, so 'Apply Power
+        Limits' ticks 'Apply Fan Curve' too, and the checkbox always says whether the curve runs. True if changed."""
         mc = self.mc()
-        on = bool(mc.get("auto_apply")) or (bool(mc.get("auto_apply_power")) and self.ctl.model.is_fan_required)
+        if self.ctl.model.is_fan_required and mc.get("auto_apply_power") and not mc.get("auto_apply"):
+            mc["auto_apply"] = True
+            self.ctl.save()
+            self.check_curve.blockSignals(True)
+            self.check_curve.setChecked(True)
+            self.check_curve.blockSignals(False)
+            return True
+        return False
+
+    def update_curve_colors(self):
+        on = bool(self.mc().get("auto_apply"))
         for c in self.charts.values():
             c.active = on
             c.update()
-        if mc.get("auto_apply"):
-            text = "Fan Curves"
-        elif on:                    # GU605 and others: the firmware takes power limits only with a custom curve
-            text = "Fan Curves (with power limits)"
-        else:
-            text = "BIOS Fan Curves"
-        self.lab_fans.setText(text)
-        tip = ("This model applies the fan curve together with the power limits (the firmware needs both). "
-               "Untick 'Apply Power Limits' to go back to the BIOS curve.") if on and not mc.get("auto_apply") else \
-            "" if on else "Gray: not applied, the BIOS curve runs. Tick 'Apply Fan Curve' to use this one."
-        self.lab_fans.setToolTip(tip)
+        self.lab_fans.setText("Fan Curves" if on else "BIOS Fan Curves")
+        self.lab_fans.setToolTip("" if on else "Gray: not applied, the BIOS curve runs. Tick 'Apply Fan Curve' "
+                                               "to use this one.")
 
     def toggle_clamp(self, v):
         for c in self.charts.values():
@@ -817,8 +827,16 @@ class FansWindow(QWidget):
             self._run(lambda: self.ctl.auto_fans(m), "Applying fan curve")
 
     def toggle_curve(self, on):
-        """CheckApplyFans_Click: store the flag and re-apply the mode."""
-        self.mc()["auto_apply"] = bool(on)
+        """CheckApplyFans_Click: store the flag and re-apply the mode. Fan-required models: no fan curve means no
+        power limits either."""
+        mc = self.mc()
+        mc["auto_apply"] = bool(on)
+        if not on and mc.get("auto_apply_power") and self.ctl.model.is_fan_required:
+            mc["auto_apply_power"] = False
+            self.check_power.blockSignals(True)
+            self.check_power.setChecked(False)
+            self.check_power.blockSignals(False)
+            self.result("Power limits turned off too: this model takes them only with the fan curve", gray=True)
         self.ctl.save()
         self.switch_mode_apply()
 
@@ -1005,6 +1023,8 @@ class FansWindow(QWidget):
             self.check_power.blockSignals(True)
             self.check_power.setChecked(True)
             self.check_power.blockSignals(False)
+            if self._link_fans_to_power():
+                self.update_curve_colors()
         self.ctl.save()
         if key in self.cpu_rows:
             self._run(lambda: self.ctl.auto_power(m), f"Setting {key}")
@@ -1017,6 +1037,7 @@ class FansWindow(QWidget):
     def toggle_power(self, on):
         mc = self.mc()
         mc["auto_apply_power"] = bool(on)
+        self._link_fans_to_power()
         if on:
             lim = self.ctl.mode_limits(self.mode)
             for key in self.cpu_keys:
