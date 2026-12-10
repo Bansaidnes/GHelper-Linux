@@ -11,6 +11,7 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 - **XG Mobile on and off without a reboot** for NVIDIA docks, by [jkocon](https://github.com/jkocon) ([#2](https://github.com/Bansaidnes/GHelper-Linux/pull/2)): the root helper unplugs the card in software around the firmware call, which used to crash or wedge the NVIDIA driver.
 - **GPU modes use cardwire**, switching Eco and Standard instantly. supergfxd (archived upstream) is no longer used.
+- Eco stops the apps holding the dGPU without asking by default (the toggle stays in Extra).
 - **Switch to cardwire** button in the GPU panel while supergfxd runs: installs cardwire, turns supergfxd off and starts cardwire.
 
 ### Fixed

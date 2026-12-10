@@ -73,7 +73,7 @@ class ExtraWindow(QWidget):
             return c
 
         # panelSettings controls, top to bottom as Extra.Designer docks them
-        check("Stop all apps using GPU when switching to Eco", ctl.cfg.get("gpu_stop_apps"),
+        check("Stop all apps using GPU when switching to Eco", ctl.cfg.get("gpu_stop_apps", True),
               lambda v: self.set_cfg("gpu_stop_apps", v),
               "Without asking, close your apps that hold the NVIDIA GPU so Eco can switch")
         check("Keep GPU disabled on USB-C charger in Optimized mode", ctl.cfg.get("gpu_usbc_eco"),

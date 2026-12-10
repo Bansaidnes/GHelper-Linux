@@ -9,6 +9,7 @@ PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "ghelp
 
 DEFAULTS = {
     "gpu_auto": False,            # Optimized: Eco on battery, Standard on AC
+    "gpu_stop_apps": True,        # Eco stops the apps holding the dGPU without asking (toggle in Extra)
     "screen_auto": False,         # Auto refresh: 60 Hz on battery, max on AC
     "fan_rpm": False,             # header shows RPM instead of %
     "startup": True,

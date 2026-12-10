@@ -286,15 +286,20 @@ class App:
         def go():
             on_bat = Sensors().read().on_battery
             target = self.ctl.optimized_target(on_bat) if name == "optimized" else name
+            # cardwire blocks the dGPU first and the apps are stopped after (see GpuSection.set_gpu)
+            stop_after = gfx.backend() == "cardwire"
             if target == "eco" and gfx.gpu_processes():
                 from PySide6.QtWidgets import QMessageBox
                 names = ", ".join(sorted({n for _, n in gfx.gpu_processes()}))
-                if not self.ctl.cfg.get("gpu_stop_apps") and QMessageBox.question(
+                if not self.ctl.cfg.get("gpu_stop_apps", True) and QMessageBox.question(
                         None, "Eco mode", f"These apps use the NVIDIA GPU and block Eco mode:\n{names}\n\nStop them?"
                 ) != QMessageBox.Yes:
                     return
-                gfx.stop_gpu_apps()
+                if not stop_after:
+                    gfx.stop_gpu_apps()
             act = self.ctl.set_gpu_mode(name, on_bat)
+            if stop_after and gfx.mode() == "eco" and gfx.gpu_processes():
+                gfx.stop_gpu_apps()
             if act in ("logout", "reboot"):
                 osd.show(f"GPU {name.capitalize()}: {act} to finish", "video-display")
             self.main.refresh()

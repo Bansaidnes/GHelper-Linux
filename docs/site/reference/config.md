@@ -86,7 +86,7 @@ This table lists the keys that matter most. Values are `0` or `1` for switches, 
 | `mode_ac`, `mode_battery` | The mode last used on AC and on battery. Restored when the power source changes (without asusd). |
 | `mode_delay` | Milliseconds to wait after the last press of the mode key before the mode is applied. Default `1000`. |
 | `gpu_auto` | Optimized GPU mode is on. |
-| `gpu_stop_apps` | Close apps that hold the GPU when you switch to Eco. |
+| `gpu_stop_apps` | Close apps that hold the GPU when you switch to Eco, without asking. Default `true`; turn it off in Extra to be asked first. |
 | `gpu_usbc_eco` | Treat a USB-C charger like battery in Optimized mode. |
 | `screen_auto` | Auto refresh rate is on. |
 | `min_rate`, `max_rate` | Refresh rates in Hz for the low and high choices. The app picks the nearest rate the panel offers. |

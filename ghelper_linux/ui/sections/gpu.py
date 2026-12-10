@@ -342,7 +342,7 @@ class GpuSection(Section):
         if not procs:
             return True
         names = ", ".join(sorted({n for _, n in procs}))
-        if not self.ctl.cfg.get("gpu_stop_apps") and QMessageBox.question(
+        if not self.ctl.cfg.get("gpu_stop_apps", True) and QMessageBox.question(
                 self, "Eco mode", f"These apps are using the dedicated GPU and block Eco mode:\n{names}\n\nStop them?"
         ) != QMessageBox.Yes:
             return False
