@@ -556,3 +556,45 @@ def test_cli_key_names_match_bindings():
     from ghelper_linux import hotkeys
     from ghelper_linux.__main__ import KEY_NAMES
     assert sorted(KEY_NAMES) == sorted(hotkeys.DEFAULTS)
+
+
+KWIN_HARNESS = r"""
+const fs = require("fs");
+function signal() { const fns = []; const s = f => fns.push(f); s.fire = () => fns.forEach(f => f()); return s; }
+function win(caption, kind, g) {
+    const w = {caption, resourceClass: "ghelper-linux", normalWindow: kind == "normal", dialog: kind == "dialog",
+               utility: false, frameGeometryChanged: {connect: f => w._geo.push(f)}, _geo: [],
+               captionChanged: {connect: () => {}}, _g: g};
+    Object.defineProperty(w, "frameGeometry", {get: () => w._g, set: v => { w._g = v; w._geo.forEach(f => f()); }});
+    return w;
+}
+const windows = [], added = [];
+globalThis.KWin = {MaximizeArea: 2, FullScreenArea: 3};
+globalThis.workspace = {windowList: () => windows, windowAdded: {connect: f => added.push(f)},
+                        clientArea: () => ({x: 0, y: 0, width: 2560, height: 1560})};
+globalThis.TOPMOST = false;
+eval(fs.readFileSync(process.argv[2], "utf8"));
+function add(w) { windows.push(w); added.forEach(f => f(w)); return w; }
+const main = add(win("G-Helper Linux - GU605CW", "normal", {x: 0, y: 0, width: 420, height: 900}));
+const box = add(win("G-Helper Linux", "dialog", {x: 1900, y: 1200, width: 500, height: 200}));
+const out = {main: main.frameGeometry, box: box.frameGeometry};
+box.frameGeometry = {x: 10, y: 20, width: 500, height: 200};            // dragged by the user
+out.dragged = box.frameGeometry;
+box.frameGeometry = {x: 10, y: 20, width: 500, height: 260};            // its text wrapped: grows
+out.grown = box.frameGeometry;
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node to run the KWin script")
+def test_kwin_script_centres_dialogs_and_keeps_main_bottom_right(tmp_path):
+    h = tmp_path / "harness.js"
+    h.write_text(KWIN_HARNESS)
+    r = subprocess.run(["node", str(h), os.path.join(ROOT, "ghelper_linux", "kwin", "place.js")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    g = json.loads(r.stdout)
+    assert (g["main"]["x"], g["main"]["y"]) == (2560 - 10 - 420, 1560 - 10 - 900)     # main window: unchanged rule
+    assert (g["box"]["x"], g["box"]["y"]) == (1030, 680)                             # message: middle of the screen
+    assert (g["dragged"]["x"], g["dragged"]["y"]) == (10, 20)                        # a drag is not undone
+    assert (g["grown"]["x"], g["grown"]["y"]) == (1030, 650)                         # a new size re-centres it

@@ -11,7 +11,8 @@
 //  overlay: the hardware overlay: always on top, no taskbar entry, at the position its title carries
 //           ("G-Helper Overlay @x,y")
 //  toast:   bottom centre of the screen, 300 px above the edge (ToastForm)
-//  centre:  first-start questions ("Set up asusctl"): the middle of the screen
+//  centre:  first-start questions ("Set up asusctl") and every dialog of ours (messages, questions, errors,
+//           pickers): the middle of the screen. Re-centred when its size changes, never when it is dragged
 const MAIN = "G-Helper Linux";
 const KINDS = [["Fans and Power", "fans"], ["Extra Settings", "extra"], ["Slash Lighting", "slash"],
                ["BIOS and Driver Updates", "updates"], ["Anime Matrix", "extra"], ["Controller", "extra"],
@@ -26,6 +27,7 @@ function kind(w) {
     if (w.caption.indexOf(OVERLAY) == 0) return "overlay";
     if (w.caption.indexOf(TOAST) == 0) return "toast";
     if (w.caption.indexOf(CENTRE) == 0) return "centre";
+    if (w.dialog) return "centre";              // QMessageBox, QInputDialog, colour/file pickers
     if (!w.normalWindow) return null;
     if (w.caption.indexOf(MAIN) == 0) return "main";
     for (const [prefix, k] of KINDS) if (w.caption.indexOf(prefix) == 0) return k;
@@ -93,11 +95,14 @@ function place(w) {
 function watch(w) {
     if (!isOurs(w)) return;
     place(w);
-    // captions are set before mapping, but re-check once the window settles its size
+    // captions are set before mapping, but re-check once the window settles its size. A centred window is only
+    // re-centred when its size changes (a message box wrapping its text), so it can still be dragged away.
+    let size = w.frameGeometry.width + "x" + w.frameGeometry.height;
     w.frameGeometryChanged.connect(function () {
-        const k = kind(w);
+        const k = kind(w), now = w.frameGeometry.width + "x" + w.frameGeometry.height;
         if (k == "main") placeMain(w);
-        else if (k == "centre") placeCentre(w);
+        else if (k == "centre" && now != size) placeCentre(w);
+        size = now;
     });
     w.captionChanged.connect(function () { if (kind(w) == "overlay") placeOverlay(w); });
 }

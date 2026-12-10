@@ -5,6 +5,12 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Changed
+
+- KDE Plasma: messages, questions and other dialogs open in the middle of the screen instead of next to the main window. The main window and the other windows keep their places. A dialog you drag away stays where you put it.
+
 ## 0.3.0 (2026-12-09)
 
 ### Added
