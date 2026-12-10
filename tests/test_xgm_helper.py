@@ -279,3 +279,67 @@ def test_egpu_power_only_in_xg_mode(helper, x16):
     assert helper.egpu_power() == ["XG Mobile: D3cold disabled for 0000:01:00.0",
                                    "XG Mobile: D3cold disabled for 0000:01:00.1"]
     assert helper.egpu_power() == []
+
+
+# ---------------------------------------------------------------- GPU Eco without supergfxd / cardwire
+def eco_ready(root):
+    pci = root / "sys/bus/pci/devices"
+    (pci / "0000:01:00.0/class").write_text("0x030000\n")
+    (pci / "0000:01:00.0/boot_vga").write_text("0\n")
+    (pci / "0000:01:00.1/class").write_text("0x040300\n")
+
+
+def test_eco_stops_services_unplugs_and_sets_dgpu_disable(helper, x16):
+    root, m = x16
+    eco_ready(root)
+    sw = helper.DgpuSwitch()
+    assert sw.run("off") == 0 and sw.last_msg == "dGPU off (Eco)"
+    assert read_attr(root, "dgpu_disable") == "1"
+    assert progress(root) == [
+        "Eco: stopping services",
+        "Nobody holds the dGPU; unbinding drivers",
+        "unbind 0000:01:00.0 from nvidia",
+        "unbind 0000:01:00.1 from snd_hda_intel",
+        "remove 0000:01:00.0",
+        "remove 0000:01:00.1",
+        "dgpu_disable -> 1",
+        "dGPU off (Eco)",
+    ]
+    assert (root / "sys/bus/pci/rescan").read_text() == "", "the dGPU stays off the bus"
+    assert not any(c.startswith("setpci -s") for c in m.calls), "no bus reset or link cycle for Eco"
+    assert "systemctl start nvidia-powerd.service" in m.calls
+
+
+def test_eco_refuses_while_a_service_or_app_holds_the_card(helper, x16):
+    root, m = x16
+    eco_ready(root)
+    fd = root / "proc/777/fd"
+    fd.mkdir(parents=True)
+    (root / "proc/777/comm").write_text("cardwired\n")      # e.g. a holder that is not one of the known services
+    (fd / "3").symlink_to("/dev/dri/card1")
+    sw = helper.DgpuSwitch()
+    assert sw.run("off") == 4 and sw.last_msg == "Aborted, the dGPU is still in use by: cardwired (777)"
+    assert read_attr(root, "dgpu_disable") == "0"
+    assert not any("remove" in s or "unbind" in s for s in progress(root))
+    assert os.stat(root / "dev/dri/card1").st_mode & 0o7777 == 0o666
+
+
+def test_eco_refused_while_the_xg_mobile_is_on(helper, x16):
+    root, _m = x16
+    eco_ready(root)
+    attr(root, "egpu_enable", "1")
+    sw = helper.DgpuSwitch()
+    assert sw.run("off") == 1 and sw.last_msg == "The XG Mobile is on - switch it off first"
+    assert read_attr(root, "dgpu_disable") == "0"
+
+
+def test_eco_back_on_rescans(helper, x16):
+    root, _m = x16
+    eco_ready(root)
+    attr(root, "dgpu_disable", "1")
+    sw = helper.DgpuSwitch()
+    assert sw.run("on") == 0 and sw.last_msg == "dGPU on"
+    assert read_attr(root, "dgpu_disable") == "0"
+    assert (root / "sys/bus/pci/rescan").read_text() == "1"
+    again = helper.DgpuSwitch()                           # a new helper process each time
+    assert again.run("on") == 0 and again.last_msg == "dGPU already on"

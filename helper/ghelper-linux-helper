@@ -14,6 +14,8 @@ the unprivileged app sends is trusted.
       ghelper-linux-xgm@<mode>.service (which runs xgm-switch) and prints its result
   ghelper-linux-helper xgm-switch <on|on2|off>           the switch itself (run by that unit)
   ghelper-linux-helper egpu-power                        keep the XG Mobile's NVIDIA GPU out of D3cold (udev)
+  ghelper-linux-helper dgpu <off|on>                     GPU Eco without supergfxd/cardwire: dgpu_disable, with the
+      services that hold the card stopped and the card checked for holders first
 """
 import ctypes
 import glob
@@ -514,6 +516,7 @@ class XgmSwitch:
     def __init__(self):
         self.locks, self.stopped, self.node_modes, self.devices = [], [], [], []
         self.root, self.uemsk, self.link_down, self.detached = "", None, False, False
+        self.last_msg = ""
 
     # -- progress
     def record(self, msg):
@@ -602,6 +605,10 @@ class XgmSwitch:
         except OSError:
             pass
         self.record(msg)
+        self.last_msg = msg
+        for fd in self.locks:           # the hardware is back in a known state: release ours and Asus GPU Tray's lock
+            os.close(fd)
+        self.locks = []
         return code
 
     # -- the switch
@@ -610,6 +617,7 @@ class XgmSwitch:
             self.lock()                     # before touching the progress file: a refused run must not wipe it
         except XgmAbort as e:
             print(e.msg, flush=True)
+            self.last_msg = e.msg
             return e.code
         os.makedirs(rp(XGM_STATE_DIR), exist_ok=True)
         with open(rp(XGM_PROGRESS), "w"):
@@ -783,6 +791,118 @@ class XgmSwitch:
         return 0, f"XG Mobile already {'on' if on else 'off'}"
 
 
+# ------------------------------------------------------------------ GPU Eco without supergfxd / cardwire
+DGPU_ATTRS = (f"{XGM_ATTR}/dgpu_disable/current_value", f"{XGM_NB_WMI}/dgpu_disable")
+
+
+def dgpu_functions():
+    """Every function in the PCI slot of the discrete GPU (display function that isn't the boot GPU), as
+    /sys/bus/pci/devices/<bdf>: GPU and HDMI audio, NVIDIA or AMD. [] when it is off the bus."""
+    try:
+        names = sorted(os.listdir(rp(PCI)))
+    except OSError:
+        return []
+    for n in names:
+        d = f"{PCI}/{n}"
+        if ((_read(d + "/vendor") or "").lower() in ("0x10de", "0x1002")
+                and (_read(d + "/class") or "").lower().startswith("0x03") and _read(d + "/boot_vga") != "1"):
+            slot = n.rsplit(".", 1)[0]
+            return [f"{PCI}/{m}" for m in names if m.rsplit(".", 1)[0] == slot]
+    return []
+
+
+class DgpuSwitch(XgmSwitch):
+    """Like supergfxd's Integrated: unbind and remove the dGPU's functions, then dgpu_disable = 1 (on: 0 and a
+    rescan). The NVIDIA driver waits forever in its remove callback while anything has the card open, so the
+    services that hold it are stopped and the switch is refused while any process still does."""
+
+    def run(self, state):
+        try:
+            self.lock()
+        except XgmAbort as e:
+            print(e.msg, flush=True)
+            self.last_msg = e.msg
+            return e.code
+        os.makedirs(rp(XGM_STATE_DIR), exist_ok=True)
+        with open(rp(XGM_PROGRESS), "w"):
+            pass
+        try:
+            code, msg = self.switch_dgpu(state)
+        except XgmAbort as e:
+            code, msg = e.code, e.msg
+        return self.finish(code, msg)
+
+    def switch_dgpu(self, state):
+        if state not in ("off", "on"):
+            raise XgmAbort(2, f"Unknown state: {state!r}")
+        attr = next((a for a in DGPU_ATTRS if os.path.isfile(rp(a))), None)
+        if attr is None:
+            raise XgmAbort(1, "No dgpu_disable attribute (asus-armoury or asus-nb-wmi)")
+        if _read(attr) == ("1" if state == "off" else "0"):
+            return 0, f"dGPU already {state}"
+        if state == "on":
+            self.step("dgpu_disable -> 0")
+            if not _write_sys(attr, "0"):
+                raise XgmAbort(6, "Writing dgpu_disable failed")
+            self.devices = []
+            self.reattach()
+            for _ in range(40):
+                if dgpu_functions():
+                    return 0, "dGPU on"
+                self.pause(0.5)
+            raise XgmAbort(6, "dgpu_disable is 0, but the dGPU did not appear - reboot")
+        if _read(f"{XGM_ATTR}/egpu_enable/current_value") not in (None, "0"):
+            raise XgmAbort(1, "The XG Mobile is on - switch it off first")
+        if xgm_run(["journalctl", "-k", "-b", "-q", "--no-pager", "--grep", KERNEL_LOSS_RE], timeout=60):
+            raise XgmAbort(1, "The NVIDIA driver lost a GPU in this boot - only a reboot gets out of this")
+        self.devices = dgpu_functions()
+        if self.devices:
+            self.step("Eco: stopping services")
+            for s in XGM_SERVICES:
+                if xgm_run(["systemctl", "-q", "is-active", s]) is not None and \
+                        xgm_run(["systemctl", "stop", s]) is not None:
+                    self.stopped.append(s)
+            self.check()
+            self.devices = dgpu_functions()
+            nodes = nvidia_nodes() if any((_read(d + "/vendor") or "") == "0x10de" for d in self.devices) else set()
+            for d in self.devices:
+                drm = rp(d + "/drm")
+                if os.path.isdir(drm):
+                    nodes.update(f"/dev/dri/{n}" for n in os.listdir(drm) if n.startswith(("card", "renderD")))
+            import stat as _stat
+            for n in sorted(nodes):
+                try:
+                    st = os.stat(rp(n))
+                except OSError:
+                    continue
+                if _stat.S_ISCHR(st.st_mode) or (root() and _stat.S_ISREG(st.st_mode)):
+                    self.node_modes.append((n, st.st_mode & 0o7777, st.st_rdev))
+                    try:
+                        os.chmod(rp(n), 0)
+                    except OSError:
+                        pass
+            holders = node_holders(nodes)
+            if holders:
+                raise XgmAbort(4, "Aborted, the dGPU is still in use by: " + ", ".join(holders))
+            self.step("Nobody holds the dGPU; unbinding drivers")
+            self.detached = True
+            for d in list(self.devices):
+                if not os.path.exists(rp(d + "/driver")):
+                    continue
+                addr = os.path.basename(d)
+                self.step(f"unbind {addr} from {pci_driver(d)}")
+                if not _write_sys(d + "/driver/unbind", addr):
+                    raise XgmAbort(5, f"Unbind of {addr} failed")
+            for d in list(self.devices):
+                self.step(f"remove {os.path.basename(d)}")
+                _write_sys(d + "/remove", "1")
+        self.step("dgpu_disable -> 1")
+        if not _write_sys(attr, "1") or _read(attr) != "1":
+            raise XgmAbort(6, "The firmware did not turn the dGPU off")
+        self.detached = False           # it is meant to be off the bus now: no rescan
+        return 0, "dGPU off (Eco)"
+
+
 def egpu_power():
     """d3cold_allowed = 0 on every NVIDIA function while the XG Mobile is on. Waking the XG Mobile's GPU from
     D3cold failed on a GV601RE (Xid 79, 'Unable to change power state from D3cold to D0') and it stayed lost until
@@ -869,6 +989,14 @@ def main(argv):
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(sig, _on_signal)
         sys.exit(XgmSwitch().run(argv[1]))
+    elif len(argv) == 2 and argv[0] == "dgpu" and argv[1] in ("off", "on"):
+        import signal
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, _on_signal)
+        ds = DgpuSwitch()
+        code = ds.run(argv[1])
+        if code:
+            die(ds.last_msg or "dGPU switch failed", code)
     elif argv == ["egpu-power"]:
         for m in egpu_power():
             print(m)
