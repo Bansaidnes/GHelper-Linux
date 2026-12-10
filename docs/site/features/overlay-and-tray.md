@@ -146,7 +146,7 @@ The **Serial** field is read from the DMI data, which only root can read on most
 
 ## App update check
 
-The version label at the bottom of the main window shows `Version: 0.3.0`. When a newer release exists on GitHub (`Bansaidnes/GHelper-Linux`), it changes to `Download Update: old → new` and the app asks once whether to update now. If you answer No, the app skips that version.
+The version label at the bottom of the main window shows `Version: 0.3.1`. When a newer release exists on GitHub (`Bansaidnes/GHelper-Linux`), it changes to `Download Update: old → new` and the app asks once whether to update now. If you answer No, the app skips that version.
 
 Clicking the red label updates the app in place and restarts it: the AppImage downloads the new AppImage and replaces itself, and a git checkout installed with `install.sh` moves to the release tag. See [Updating](getting-started/install.md#updating) for what it does and when it refuses. A packaged install is updated with your package manager. While no update is waiting, clicking the label opens the releases page.
 
