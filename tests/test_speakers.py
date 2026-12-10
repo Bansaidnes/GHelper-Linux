@@ -291,3 +291,14 @@ def test_filter_restarts_when_its_target_sink_changed(fake, tmp_path):
     spk.apply("tuned", [0.0] * 9, False)
     assert ("systemctl", "--user", "restart", sp.FILTER_UNIT) in fake.calls
     assert sp.find_sink(fake.sinks).name in spk.conf.read_text()
+
+
+def test_apply_fails_when_the_card_doesnt_switch_to_stereo(fake, tmp_path, monkeypatch):
+    """No filter aimed at a 2.1 output that is about to vanish: the user is told to try again."""
+    fake.cards = _card("output:analog-surround-21+input:analog-stereo")
+    for s in fake.sinks:
+        if s["name"].startswith("alsa_output."):
+            s["name"] = s["name"].rsplit(".", 1)[0] + ".analog-surround-21"
+    monkeypatch.setattr(sp.time, "sleep", lambda s: None)
+    with pytest.raises(sp.SpeakersError, match="stereo"):
+        sp.Speakers("ROG Zephyrus G16 GU605CW", fake, tmp_path, "x").apply("bass", [0.0] * 9, False)

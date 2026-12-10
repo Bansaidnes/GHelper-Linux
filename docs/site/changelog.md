@@ -33,6 +33,14 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - KDE Plasma at a fractional scale (e.g. 150%): the window placement script could re-place a window endlessly until KWin stopped it ("Maximum call stack size exceeded"), also when another KWin script moved the same window.
 - Stopping the apps that use the dGPU (Eco, Stop GPU Applications, XG Mobile) could also stop the desktop's compositor when it held the NVIDIA devices, ending the session.
 - Updating a git install now reinstalls the system files when the XG Mobile service or its udev rules changed.
+- Settings saved at the same moment from different parts of the app (mode switch, update check, GPU switch) could collide and lose one of the saves.
+- Speaker fix: if the sound card doesn't switch from 2.1 to stereo in time, you're told to try again, instead of getting a tuning aimed at an output that no longer exists.
+- XG Mobile: when the switch takes longer than the app waits (for example after a slow password entry), the app waits for the switch to finish and reports its real outcome. It no longer offers a second switch at the next reboot on top of one still running.
+- KDE Plasma: a hung KWin or power-management service can no longer freeze the app; its settings calls give up after 5 seconds.
+
+### Security
+
+- The root helper no longer accepts writes to PCI `remove` and `rescan`. Nothing in the app used them any more (GPU Eco goes through `dgpu off`/`on`), and removing a GPU whose driver is still bound can hang the kernel.
 
 ## 0.3.2 (2026-12-09)
 

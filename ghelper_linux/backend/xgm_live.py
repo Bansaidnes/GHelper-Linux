@@ -21,12 +21,15 @@ from .. import sysfs
 
 UNITS = ("/etc/systemd/system/ghelper-linux-xgm@.service", "/usr/lib/systemd/system/ghelper-linux-xgm@.service")
 PROGRESS = "/run/ghelper-linux/xgm-progress"
-TIMEOUT_S = 330                     # the unit's own TimeoutStartSec is 300
+RESULT = "/run/ghelper-linux/xgm-result"     # "<exit code> <message>", written by the unit
+TIMEOUT_S = 600                     # the password prompt + the unit's own TimeoutStartSec (300)
+WAIT_S = 330                        # after our timeout: how long the still running unit is waited for
 COMPOSITORS = ("kwin_wayland", "Xwayland", "gnome-shell", "Xorg", "kwin_x11")
 # While a switch runs the app opens no NVIDIA device (sensors, overlay): the helper refuses while anything holds it.
 busy = False
 last_code = 0                       # the helper's exit code of the last switch (8: the firmware finishes it at reboot)
 NOT_LIVE = 8
+UNKNOWN = 9                         # ours: no answer, and the outcome couldn't be read either
 
 
 def available() -> bool:
@@ -52,11 +55,15 @@ def switch(on: bool, value: int = 1) -> tuple[bool, str]:
     last_code = 1
     mode = ("on2" if value == 2 else "on") if on else "off"
     busy = True
+    started = time.time()
     try:
         time.sleep(0.5)             # a sensor read that already opened NVML finishes and closes it
         p = subprocess.run(["pkexec", sysfs.HELPER, "xgm", mode], stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=TIMEOUT_S)
-    except (OSError, subprocess.TimeoutExpired) as e:
+    except subprocess.TimeoutExpired:
+        # pkexec gave up waiting, but the unit may still be switching: never start a second switch on top of it
+        return _after_timeout(mode, started)
+    except OSError as e:
         return False, f"XG Mobile switch: {e}"
     finally:
         busy = False
@@ -67,3 +74,36 @@ def switch(on: bool, value: int = 1) -> tuple[bool, str]:
         text += ("\n\nThe desktop itself uses the NVIDIA GPU. On KDE Plasma, `ghelper-linux --xgm-kde` keeps it on "
                  "the integrated GPU (log in again after it).")
     return p.returncode == 0, text
+
+
+def _unit_active(mode: str) -> bool:
+    try:
+        return subprocess.run(["systemctl", "is-active", "--quiet", f"ghelper-linux-xgm@{mode}.service"],
+                              stdin=subprocess.DEVNULL, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _after_timeout(mode: str, started: float) -> tuple[bool, str]:
+    """The unit's own result once it has finished (waited for up to WAIT_S)."""
+    global busy, last_code
+    busy = True
+    try:
+        end = time.time() + WAIT_S
+        while _unit_active(mode) and time.time() < end:
+            time.sleep(2)
+        try:
+            if os.stat(RESULT).st_mtime >= started:
+                with open(RESULT, encoding="utf-8", errors="replace") as f:
+                    code, _, msg = f.read().strip().partition(" ")
+                last_code = int(code) if code.isdigit() else 1
+                return last_code == 0, msg or f"XG Mobile switch finished (exit {last_code})"
+        except OSError:
+            pass
+    finally:
+        busy = False
+    last_code = UNKNOWN
+    still = _unit_active(mode)
+    return False, ("The XG Mobile switch is still running: wait for it, then check the GPU panel" if still else
+                   "The XG Mobile switch didn't report back: check the GPU panel, or "
+                   "journalctl -u 'ghelper-linux-xgm@*'")

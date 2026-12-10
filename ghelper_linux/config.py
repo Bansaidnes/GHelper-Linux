@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import threading
 from pathlib import Path
 
 PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "ghelper-linux" / "config.json"
@@ -30,11 +32,26 @@ def load() -> dict:
     return cfg
 
 
+_SAVE_LOCK = threading.Lock()
+
+
 def save(cfg: dict):
-    PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2))
-    tmp.replace(PATH)
+    """Atomic, and safe from several threads (GUI, mode sequence, update checker, GPU switch): one writer at a
+    time, each through its own temp file."""
+    with _SAVE_LOCK:
+        PATH.parent.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(cfg, indent=2)
+        fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=PATH.parent)
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(text)
+            os.replace(tmp, PATH)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
 
 def mode_cfg(cfg: dict, mode: str) -> dict:

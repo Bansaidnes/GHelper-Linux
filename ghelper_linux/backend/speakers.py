@@ -638,6 +638,8 @@ class Speakers:
                         sink = s2
                         break
                     time.sleep(0.2)
+                else:   # a filter aimed at the vanished 2.1 output would play nothing
+                    raise SpeakersError("the sound card didn't switch to stereo: try again")
             rule_changed = self._write(self.rule, wp_rule(sink.device))
             daemon_changed = self._write(self.units / DAEMON_UNIT, unit_daemon(self._launch()))
             lv2 = loudness_available(self.sys)

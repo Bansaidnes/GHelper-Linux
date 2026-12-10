@@ -196,3 +196,27 @@ def test_charge_limit_checked_again_after_a_full_charge(monkeypatch):
     Ctl.platform.lim = 60
     fc.tick(90)
     assert Ctl.platform.lim == 60
+
+
+def test_config_saves_from_several_threads(tmp_path, monkeypatch):
+    import threading
+
+    from ghelper_linux import config
+    monkeypatch.setattr(config, "PATH", tmp_path / "config.json")
+    errors = []
+
+    def worker(i):
+        try:
+            for j in range(30):
+                config.save({"n": i, "j": j})
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+    ts = [threading.Thread(target=worker, args=(i,)) for i in range(6)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert not errors
+    import json
+    assert json.loads((tmp_path / "config.json").read_text())["j"] == 29
+    assert [p.name for p in tmp_path.iterdir()] == ["config.json"]       # no temp files left behind

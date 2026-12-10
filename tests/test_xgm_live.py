@@ -103,3 +103,37 @@ def test_compositor_holder_points_to_the_kde_setup(tmp_path, monkeypatch):
     fake_run(monkeypatch, 4, "Aborted, the NVIDIA card is still in use by: kwin_wayland (1600)\n")
     ok, msg = xgm_live.switch(True)
     assert not ok and "ghelper-linux --xgm-kde" in msg
+
+
+def test_timeout_waits_for_the_unit_and_reads_its_result(tmp_path, monkeypatch):
+    """pkexec timed out (a slow password entry): the unit's own result counts, no second switch is offered."""
+    setup(tmp_path, monkeypatch)
+    res = tmp_path / "xgm-result"
+    monkeypatch.setattr(xgm_live, "RESULT", str(res))
+    monkeypatch.setattr(xgm_live.time, "sleep", lambda s: None)
+    state = {"active": 2}
+
+    def run(cmd, **kw):
+        if cmd[0] == "pkexec":
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        state["active"] -= 1
+        if state["active"] == 0:
+            res.write_text("0 XG Mobile on without a reboot (0000:01:00.0)\n")
+        return subprocess.CompletedProcess(cmd, 0 if state["active"] > 0 else 3)
+    monkeypatch.setattr(subprocess, "run", run)
+    assert xgm_live.switch(True) == (True, "XG Mobile on without a reboot (0000:01:00.0)")
+    assert xgm_live.last_code == 0 and not xgm_live.busy
+
+
+def test_timeout_without_a_result_is_unknown(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(xgm_live, "RESULT", str(tmp_path / "none"))
+    monkeypatch.setattr(xgm_live.time, "sleep", lambda s: None)
+
+    def run(cmd, **kw):
+        if cmd[0] == "pkexec":
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        return subprocess.CompletedProcess(cmd, 3)
+    monkeypatch.setattr(subprocess, "run", run)
+    ok, msg = xgm_live.switch(False)
+    assert not ok and xgm_live.last_code == xgm_live.UNKNOWN and "didn't report back" in msg

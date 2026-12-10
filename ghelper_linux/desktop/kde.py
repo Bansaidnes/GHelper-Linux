@@ -11,6 +11,8 @@ from pathlib import Path
 from ..backend.display import DisplayError
 from .base import Desktop, pick_panel, qt_env, run, session_bus
 
+KDE_TIMEOUT_S = 5                   # a hung KWin/PowerDevil must not freeze the caller (often the GUI thread)
+
 log = logging.getLogger("ghelper")
 
 COMPONENT, FRIENDLY = "ghelper-linux.desktop", "G-Helper Linux"
@@ -154,18 +156,19 @@ class KDE(Desktop):
         try:
             if value is None:
                 r = subprocess.run(["kreadconfig6", "--file", "kwinrc", "--group", group, "--key", key],
-                                   capture_output=True, text=True, env=qt_env())
+                                   capture_output=True, text=True, env=qt_env(), timeout=KDE_TIMEOUT_S)
                 return r.stdout.strip()
             subprocess.run(["kwriteconfig6", "--file", "kwinrc", "--group", group, "--key", key, value], check=True,
-                           env=qt_env())
-        except (OSError, subprocess.CalledProcessError) as e:
+                           env=qt_env(), timeout=KDE_TIMEOUT_S)
+        except (OSError, subprocess.SubprocessError) as e:
             raise DisplayError(f"kwinrc {group}/{key}: {e}") from e
         return value
 
     def _reconfigure(self):
         try:
-            subprocess.run(["qdbus6", "org.kde.KWin", "/KWin", "reconfigure"], capture_output=True, env=qt_env())
-        except OSError:
+            subprocess.run(["qdbus6", "org.kde.KWin", "/KWin", "reconfigure"], capture_output=True, env=qt_env(),
+                           timeout=KDE_TIMEOUT_S)
+        except (OSError, subprocess.SubprocessError):
             pass
 
     def night_light_supported(self) -> bool:
@@ -278,8 +281,9 @@ class KDE(Desktop):
         try:
             r = subprocess.run(["kreadconfig6", "--file", "powerdevilrc", "--group", "AC", "--group",
                                 "SuspendAndShutdown", "--key", "InhibitLidActionWhenExternalMonitorPresent",
-                                "--default", "true"], capture_output=True, text=True, env=qt_env())
-        except OSError as e:
+                                "--default", "true"], capture_output=True, text=True, env=qt_env(),
+                               timeout=KDE_TIMEOUT_S)
+        except (OSError, subprocess.SubprocessError) as e:
             raise DisplayError(f"kreadconfig6: {e}") from e
         return r.stdout.strip() != "false"
 
@@ -288,10 +292,12 @@ class KDE(Desktop):
             for prof in ("AC", "Battery", "LowBattery"):
                 subprocess.run(["kwriteconfig6", "--file", "powerdevilrc", "--group", prof, "--group",
                                 "SuspendAndShutdown", "--key", "InhibitLidActionWhenExternalMonitorPresent",
-                                "true" if on else "false"], check=True, env=qt_env())
+                                "true" if on else "false"], check=True, env=qt_env(),
+                               timeout=KDE_TIMEOUT_S)
             subprocess.run(["qdbus6", "org.kde.Solid.PowerManagement", "/org/kde/Solid/PowerManagement",
-                            "org.kde.Solid.PowerManagement.reparseConfiguration"], capture_output=True, env=qt_env())
-        except (OSError, subprocess.CalledProcessError) as e:
+                            "org.kde.Solid.PowerManagement.reparseConfiguration"], capture_output=True, env=qt_env(),
+                           timeout=KDE_TIMEOUT_S)
+        except (OSError, subprocess.SubprocessError) as e:
             raise DisplayError(f"clamshell: {e}") from e
 
 

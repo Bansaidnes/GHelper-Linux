@@ -275,6 +275,8 @@ class GpuSection(Section):
             QTimer.singleShot(XGM_SETTLE_MS, self._xgm_settled)
         elif not ok and xgm_live.last_code == xgm_live.NOT_LIVE:
             QMessageBox.information(self, "XG Mobile", f"{msg}.")
+        elif not ok and xgm_live.last_code == xgm_live.UNKNOWN:
+            QMessageBox.warning(self, "XG Mobile", msg)        # no "at the next reboot" on top of a running switch
         elif not ok:
             self._offer_xgm_at_reboot(msg)
         self.refresh()
