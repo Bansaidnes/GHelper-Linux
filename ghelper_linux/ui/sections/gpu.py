@@ -201,9 +201,9 @@ class GpuSection(Section):
                     return
                 xgm.reset_fan()
                 gfx.stop_gpu_apps()
-                screenpad.XG_MOBILE.set(0, self.ctl.armoury)
+                screenpad.XG_MOBILE.set(0)
             else:
-                screenpad.XG_MOBILE.set(screenpad.xg_enable_value(self.ctl.cfg), self.ctl.armoury)
+                screenpad.XG_MOBILE.set(screenpad.xg_enable_value(self.ctl.cfg))
                 xgm.init(bool(self.ctl.cfg.get("xmg_light", 1)))
                 QTimer.singleShot(XGM_SETTLE_MS, self._xgm_settled)
         except Exception as e:  # noqa: BLE001
