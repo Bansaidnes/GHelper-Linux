@@ -7,6 +7,11 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+### Fixed
+
+- XG Mobile with the RX 6850M XT dock on laptops without an NVIDIA GPU: after the dock was switched on without a reboot (which now worked for the first time, on a GV301RA), switching it off failed after about 40 seconds and offered the reboot route. When the firmware refuses the switch-off, the helper now tries again with the dock's GPU released first (no process may have it open; drivers unbound, bus reset, devices removed, link disabled), only below the dock's own root port. If that fails too, the GPU is put back. Untested on real hardware so far: reports are welcome (issue #1).
+- XG Mobile: a failed switch said "close the apps using the XG Mobile's GPU" whatever went wrong. It now shows the error the kernel gave (for example `EIO`) and how long the firmware call took, and the XG Mobile report lists every switch of the current boot, not only the last one.
+
 ## 0.5.3 (2026-12-10)
 
 ### Fixed

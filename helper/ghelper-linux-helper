@@ -369,6 +369,54 @@ def _write_sys(path, value) -> bool:
         return False
 
 
+def _write_sys_err(path, value):
+    """(None, seconds) on success, else (OSError, seconds): the firmware's egpu_enable call can block for ~20 s per
+    attempt, and its errno tells a busy GPU (EBUSY) from a firmware that gave up."""
+    t0 = time.monotonic()
+    try:
+        with open(rp(path), "w") as f:
+            f.write(str(value))
+        return None, time.monotonic() - t0
+    except OSError as e:
+        return e, time.monotonic() - t0
+
+
+def _errtext(err) -> str:
+    import errno as _errno
+    name = _errno.errorcode.get(err.errno, str(err.errno)) if err.errno else "error"
+    return f"{name}: {err.strerror or err}"
+
+
+def slot_ports():
+    """Root ports that own a PCIe hotplug slot (/sys/bus/pci/slots/*/address is the slot's bus, e.g. 0000:01:00;
+    the port is the bridge whose secondary bus that is). The XG Mobile's port is one of them."""
+    ports = []
+    for addr_file in sorted(glob.glob(rp("/sys/bus/pci/slots/*/address"))):
+        try:
+            with open(addr_file) as f:
+                bus = f.read().strip().rsplit(":", 1)[0]          # 0000:01:00 -> 0000:01
+        except OSError:
+            continue
+        for port in sorted(glob.glob(rp(f"{PCI}/*/pci_bus/{bus}"))):
+            bdf = port.split("/")[-3]
+            if BDF_RE.fullmatch(bdf) and root_port_of(bdf) is None and bdf not in ports:
+                ports.append(bdf)
+    return ports
+
+
+def functions_below(port):
+    """Every PCI function below a port (the dock's switch, its bridges, GPU and audio), deepest first."""
+    top = os.path.realpath(rp(f"{PCI}/{port}"))
+    out = []
+    for dirpath, dirnames, _files in os.walk(top):
+        for d in dirnames:
+            if BDF_RE.fullmatch(d):
+                out.append(os.path.join(dirpath, d))
+        dirnames[:] = [d for d in dirnames if BDF_RE.fullmatch(d)]
+    out.sort(key=lambda p: -p.count(os.sep))
+    return [f"{PCI}/{os.path.basename(p)}" for p in out]
+
+
 def _clock():
     import time
     return time.strftime("%H:%M:%S")
@@ -594,12 +642,28 @@ class XgmSwitch:
                 raise XgmAbort(1, "Another GPU switch is already running") from None
             self.locks.append(fd)
 
+    def lock_nodes(self, nodes):
+        """Device nodes inaccessible (mode 0) so no new process opens the card; finish() puts the modes back."""
+        import stat as _stat
+        for n in sorted(nodes):
+            try:
+                st = os.stat(rp(n))
+            except OSError:
+                continue
+            if not (_stat.S_ISCHR(st.st_mode) or (root() and _stat.S_ISREG(st.st_mode))):
+                continue
+            self.node_modes.append((n, st.st_mode & 0o7777, st.st_rdev))
+            try:
+                os.chmod(rp(n), 0)
+            except OSError:
+                pass
+
     # -- putting things back
-    def link_up(self):
+    def link_up(self, wait=True):
         self.record(f"enable link on {self.root}")
         port = Port(self.root)
         port.enable_link()
-        if not port.wait_link():
+        if wait and not port.wait_link():
             self.record(f"link on {self.root} did not come up")
         if self.uemsk is not None:
             port.clear_aer()
@@ -726,19 +790,7 @@ class XgmSwitch:
 
         # keep new processes away from the card, then make sure nobody holds it
         nodes = nvidia_nodes()
-        import stat as _stat
-        for n in sorted(nodes):
-            try:
-                st = os.stat(rp(n))
-            except OSError:
-                continue
-            if not (_stat.S_ISCHR(st.st_mode) or (root() and _stat.S_ISREG(st.st_mode))):
-                continue
-            self.node_modes.append((n, st.st_mode & 0o7777, st.st_rdev))
-            try:
-                os.chmod(rp(n), 0)
-            except OSError:
-                pass
+        self.lock_nodes(nodes)
         holders = node_holders(nodes)
         if holders:
             raise XgmAbort(4, "Aborted, the NVIDIA card is still in use by: " + ", ".join(holders))
@@ -814,9 +866,12 @@ class XgmSwitch:
         ports_before = {g: root_port_of(g) for g in before}
         started = time.time()
         self.step(f"egpu_enable -> {want} (no NVIDIA card bound)")
-        if not _write_sys(attr, want):
-            raise XgmAbort(6, "Writing egpu_enable failed" + ("" if on else
-                                                              " - close the apps using the XG Mobile's GPU"))
+        err, secs = _write_sys_err(attr, want)
+        if err is not None:
+            self.record(f"writing egpu_enable failed after {secs:.0f} s ({_errtext(err)})")
+            if on:
+                raise XgmAbort(6, f"Writing egpu_enable failed ({_errtext(err)})")
+            return self.off_released(attr, want, err)
 
         def appeared():
             _write_sys("/sys/bus/pci/rescan", "1")
@@ -852,6 +907,100 @@ class XgmSwitch:
             raise XgmAbort(8, "The firmware took the switch but finishes it only after a reboot")
         raise XgmAbort(8, f"The firmware took the switch, but no GPU {'appeared' if on else 'went away'} "
                           "- reboot to finish it")
+
+    def dock_gpu_port(self):
+        """The XG Mobile's root port while its GPU is on the bus: the saved dock port, else the only root port with a
+        hotplug slot that has a display GPU below it. Never a port the laptop's own GPU sits behind (on AMD
+        laptops the iGPU is behind a bridge too, 00:08.1 on a GV301RA)."""
+        saved = (_read(XGM_DOCK_PORT) or "").strip()
+        slots = slot_ports()
+        cands = [saved] if BDF_RE.fullmatch(saved) and saved in slots else []
+        if not cands:
+            cands = [p for p in slots
+                     if any((_read(f"{d}/class") or "").startswith("0x03") for d in functions_below(p))]
+        return cands[0] if len(cands) == 1 else None
+
+    def off_released(self, attr, want, first_err):
+        """Switching an AMD dock off failed. Seen on a GV301RA with the 6850M dock after it was switched on live:
+        the firmware call blocked ~20 s twice (asus_wmi 0xbe ... 0xbc) and failed, and the GPU was never removed,
+        while a switch-off of a dock that was on since boot removes the GPU right after 0xbe. So: release the
+        dock's GPU the way the NVIDIA path does (nothing may hold it; unbind, bus reset, remove, Link Disable) and
+        write egpu_enable once more. If that fails too, the link comes back up and the GPU is rescanned and bound
+        again, so nothing is worse than before."""
+        busy = first_err.errno == 16                    # EBUSY
+        port = self.dock_gpu_port()
+        if port is None:
+            raise XgmAbort(6, f"Writing egpu_enable failed ({_errtext(first_err)})"
+                              + (" - close the apps using the XG Mobile's GPU" if busy else
+                                 "; the XG Mobile's GPU could not be told apart, so it was not released"))
+        funcs = functions_below(port)
+        gpus = [d for d in funcs if (_read(f"{d}/class") or "").startswith("0x03")]
+        ends = [d for d in funcs if not (_read(f"{d}/class") or "").startswith("0x0604")]
+        port_obj = Port(port)
+        if xgm_run(["setpci", "--version"]) is None or not port_obj.controllable():
+            raise XgmAbort(6, f"Writing egpu_enable failed ({_errtext(first_err)}); releasing the XG Mobile's GPU "
+                              "needs setpci (pciutils)")
+        nodes = set()
+        for d in gpus:
+            drm = rp(d + "/drm")
+            if os.path.isdir(drm):
+                nodes.update(f"/dev/dri/{n}" for n in os.listdir(drm) if n.startswith(("card", "renderD")))
+        self.lock_nodes(nodes)
+        holders = node_holders(nodes)
+        if holders:
+            raise XgmAbort(4, "Switching off failed, and the XG Mobile's GPU is still in use by: " + ", ".join(holders))
+
+        self.step(f"retrying with the XG Mobile's GPU released (below {port})")
+        self.root, self.uemsk, self.devices = port, port_obj.aer_mask(), ends
+        self.detached = True
+        for d in ends:
+            if os.path.exists(rp(d + "/driver")):
+                addr = os.path.basename(d)
+                self.step(f"unbind {addr} from {pci_driver(d)}")
+                if not _write_sys(d + "/driver/unbind", addr):
+                    raise XgmAbort(5, f"Unbind of {addr} failed")
+        reset = f"{PCI}/{port}/reset_subordinate"
+        if os.path.exists(rp(reset)):
+            self.step(f"secondary bus reset below {port}")
+            if not _write_sys(reset, "1"):
+                raise XgmAbort(8, f"The bus reset below {port} failed - aborted before the firmware switch")
+            self.pause(1)
+        top = os.path.realpath(rp(f"{PCI}/{port}"))
+        for d in funcs:
+            if os.path.dirname(os.path.realpath(rp(d))) == top:     # removing the top one removes all below it
+                self.step(f"remove {os.path.basename(d)}")
+                _write_sys(d + "/remove", "1")
+        if self.uemsk is not None:
+            port_obj.set_aer_mask("00000020:00000020")              # Surprise Down
+        self.link_down = True
+        port_obj.disable_link()
+        self.step(f"link down on {port}")
+        self.pause(0.5)
+
+        self.step(f"egpu_enable -> {want}")
+        err, secs = _write_sys_err(attr, want)
+        if err is None:
+            self.record(f"egpu_enable written in {secs:.0f} s")
+            self.link_up(wait=False)            # an empty port again; the next switch-on trains it
+            self.detached = False
+            self.save_dock_port(port)
+            gone = ", ".join(sorted(os.path.basename(d) for d in gpus))
+            return 0, f"XG Mobile off without a reboot ({gone})"
+        self.record(f"writing egpu_enable failed again after {secs:.0f} s ({_errtext(err)}) - putting the GPU back")
+        self.link_up()
+        self.reattach()
+        back = set()
+        for _ in range(10):
+            back = {os.path.basename(d) for d in gpus} & display_gpus()
+            if back:
+                break
+            self.pause(2)
+            _write_sys("/sys/bus/pci/rescan", "1")
+        if back:
+            raise XgmAbort(6, f"The firmware did not switch the XG Mobile off ({_errtext(err)}); its GPU is back "
+                              "- switch at the next reboot")
+        raise XgmAbort(6, f"The firmware did not switch the XG Mobile off ({_errtext(err)}), and its GPU did not "
+                          "come back - reboot")
 
     def save_dock_port(self, port):
         try:

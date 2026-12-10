@@ -19,7 +19,7 @@ SERVICES = ("asusd", "asus-shutdown", "cardwired", "supergfxd", "nvidia-powerd",
 KERNEL_GREP = r"egpu|xg.?mobile|NVRM|nvidia|amdgpu|pciehp|pcieport|asus.armoury|asus.wmi|AER|D3cold|fallen off"
 ASUSD_GREP = r"egpu|GPU attribute|deferred|gpu_mux|dgpu"
 # harmless NVIDIA driver chatter that would push the useful lines out
-NOISE = ("nvAssertOkFailedNoLog", "GetNumTpcsForGpc", "Enabling HDA controller")
+NOISE = ("nvAssertOkFailedNoLog", "GetNumTpcsForGpc", "Enabling HDA controller", "uses VM inv eng")
 
 
 def _run(*cmd, timeout=10) -> str:
@@ -142,8 +142,10 @@ def build() -> str:
         ("Services", _services()),
         ("Your apps using the dGPU", _holders()),
         ("Live switch", _helper()),
+        # every helper run of this boot: the steps file only keeps the last one
+        ("Live switch runs (this boot)", _journal("-u", "ghelper-linux-xgm@*", lines=120)),
         ("asusd (this boot)", _journal("-u", "asusd", "--grep", ASUSD_GREP, lines=30)),
-        ("Kernel (this boot)", _journal("-k", "--grep", KERNEL_GREP)),
+        ("Kernel (this boot)", _journal("-k", "--grep", KERNEL_GREP, lines=150)),
     ]
     out = ["### XG Mobile report", ""]
     for title, rows in sections:

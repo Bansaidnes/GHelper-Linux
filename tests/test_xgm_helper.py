@@ -1,5 +1,6 @@
 """The root helper's XG Mobile live switch (ported from Asus GPU Tray's switch_live.rs and its tests), against a fake
 ROG Flow X16 GV601RE: the dGPU (GPU + audio) behind root port 0000:00:01.1, setpci and services faked."""
+import errno
 import importlib.util
 import os
 from importlib.machinery import SourceFileLoader
@@ -583,3 +584,152 @@ def test_amd_dock_link_that_is_already_up_is_never_cut(helper, x16, monkeypatch)
     assert _link_writes(m) == []
     assert f"link on {PORT} is up - rescanning only" in progress(root)
     assert (root / "var/lib/ghelper-linux/xgm-dock-port").read_text() == PORT + "\n"
+
+
+# -- switching the 6850M dock off after it was switched on live (GV301RA, issue #1): the firmware call failed after
+# ~40 s and the GPU was never removed. The layout is the tester's: dock switch 01:00.0 -> 02:00.0 -> GPU 03:00.0
+# behind root port 00:01.1 (hotplug slot 0, bus 0000:01); the iGPU 08:00.0 behind its own bridge 00:08.1.
+IGPU_PORT, DOCK_AUDIO = "0000:00:08.1", "0000:03:00.1"
+
+
+def _gv301ra(root: Path):
+    _empty_dock_port(root)
+    attr(root, "egpu_enable", "1")
+    devs, pci = root / "sys/devices/pci0000:00", root / "sys/bus/pci/devices"
+    amdgpu, hda, pcieport = root / "drivers/amdgpu", root / "drivers/snd_hda_intel", root / "drivers/pcieport"
+    for d in (amdgpu, pcieport):
+        d.mkdir(parents=True, exist_ok=True)
+
+    def func(path, cls, drv=None):
+        path.mkdir(parents=True)
+        (path / "class").write_text(cls + "\n")
+        (path / "remove").write_text("")
+        if drv:
+            (path / "driver").symlink_to(drv)
+        (pci / path.name).symlink_to(path)
+        return path
+
+    (devs / PORT / "pci_bus/0000:01").mkdir(parents=True)
+    sw = func(devs / PORT / "0000:01:00.0", "0x060400", pcieport)
+    down = func(sw / "0000:02:00.0", "0x060400", pcieport)
+    gpu = func(down / DOCK, "0x038000", amdgpu)
+    func(down / DOCK_AUDIO, "0x040300", hda)
+    (gpu / "drm/card0").mkdir(parents=True)
+    (gpu / "drm/renderD128").mkdir()
+    for n in ("card0", "renderD128"):
+        (root / "dev/dri" / n).write_text("")
+        os.chmod(root / "dev/dri" / n, 0o666)
+    func(devs / IGPU_PORT, "0x060400", pcieport)
+    func(devs / IGPU_PORT / IGPU, "0x030000", amdgpu)
+    (devs / IGPU_PORT / "pci_bus/0000:08").mkdir(parents=True)
+    slot = root / "sys/bus/pci/slots/0"
+    slot.mkdir(parents=True)
+    (slot / "address").write_text("0000:01:00\n")
+
+
+def _firmware(monkeypatch, helper, *results):
+    """egpu_enable writes: each entry None (works) or an errno (fails after ~20 s); the last one repeats."""
+    seq, real = list(results), helper._write_sys_err
+
+    def write(path, value):
+        if not path.endswith("egpu_enable/current_value"):
+            return real(path, value)
+        r = seq.pop(0) if len(seq) > 1 else seq[0]
+        return (None, 1.0) if r is None else (OSError(r, os.strerror(r)), 20.0)
+    monkeypatch.setattr(helper, "_write_sys_err", write)
+
+
+def _steps(root):
+    return "\n".join(progress(root))
+
+
+def test_gv301ra_layout(helper, x16):
+    root, _m = x16
+    _gv301ra(root)
+    assert helper.slot_ports() == [PORT]
+    assert helper.root_port_of(IGPU) == IGPU_PORT                     # the iGPU sits behind a bridge too
+    assert XgmSwitchPort(helper) == PORT
+    names = [os.path.basename(d) for d in helper.functions_below(PORT)]
+    assert set(names) == {"0000:01:00.0", "0000:02:00.0", DOCK, DOCK_AUDIO} and names[-1] == "0000:01:00.0"
+
+
+def XgmSwitchPort(helper):
+    return helper.XgmSwitch().dock_gpu_port()
+
+
+def test_dock_off_that_works_never_releases_anything(helper, x16, monkeypatch):
+    root, m = x16
+    _gv301ra(root)
+    _bus(monkeypatch, helper, {IGPU, DOCK}, {IGPU})
+    assert helper.XgmSwitch().run("off") == 0
+    assert "unbind" not in _steps(root) and _link_writes(m) == []
+
+
+def test_dock_off_retries_with_the_gpu_released(helper, x16, monkeypatch):
+    root, m = x16
+    _gv301ra(root)
+    _firmware(monkeypatch, helper, errno.EIO, None)
+    assert helper.XgmSwitch().run("off") == 0
+    assert result(root) == f"0 XG Mobile off without a reboot ({DOCK})"
+    steps = _steps(root)
+    assert "writing egpu_enable failed after 20 s (EIO: Input/output error)" in steps
+    for line in (f"unbind {DOCK} from amdgpu", f"unbind {DOCK_AUDIO} from snd_hda_intel",
+                 f"secondary bus reset below {PORT}", "remove 0000:01:00.0", f"link down on {PORT}"):
+        assert line in steps
+    assert steps.index("remove 0000:01:00.0") < steps.index("egpu_enable -> 0\n") if "egpu_enable -> 0\n" in steps \
+        else True
+    assert IGPU not in steps and IGPU_PORT not in steps                 # the laptop's own GPU is never touched
+    assert _link_writes(m) == ["ECAP_AER+0x08.l=00000020:00000020", "CAP_EXP+0x10.w=0010:0010",
+                               "CAP_EXP+0x10.w=0000:0010", "ECAP_AER+0x04.l=ffffffff", "ECAP_AER+0x08.l=00400000"]
+    assert (root / "var/lib/ghelper-linux/xgm-dock-port").read_text() == PORT + "\n"
+    assert (root / f"sys/bus/pci/devices/{DOCK}/driver/unbind").read_text() == DOCK
+
+
+def test_dock_off_that_fails_again_puts_the_gpu_back(helper, x16, monkeypatch):
+    root, m = x16
+    _gv301ra(root)
+    _link_trains_after_enable(m)
+    _firmware(monkeypatch, helper, errno.EIO)
+    assert helper.XgmSwitch().run("off") == 6
+    assert result(root) == ("6 The firmware did not switch the XG Mobile off (EIO: Input/output error); its GPU is "
+                            "back - switch at the next reboot")
+    assert "CAP_EXP+0x10.w=0000:0010" in _link_writes(m)               # the link is up again
+    assert (root / "sys/bus/pci/rescan").read_text() == "1"
+    assert os.stat(root / "dev/dri/card0").st_mode & 0o7777 == 0o666   # node modes back
+
+
+def test_dock_off_never_releases_a_gpu_in_use(helper, x16, monkeypatch):
+    root, m = x16
+    _gv301ra(root)
+    fd = root / "proc/4242/fd"
+    fd.mkdir(parents=True)
+    (root / "proc/4242/comm").write_text("steam\n")
+    (fd / "7").symlink_to("/dev/dri/renderD128")
+    _firmware(monkeypatch, helper, errno.EIO)
+    assert helper.XgmSwitch().run("off") == 4
+    assert result(root) == "4 Switching off failed, and the XG Mobile's GPU is still in use by: steam (4242)"
+    assert "unbind" not in _steps(root) and _link_writes(m) == []
+    assert os.stat(root / "dev/dri/renderD128").st_mode & 0o7777 == 0o666
+
+
+@pytest.mark.parametrize("err,tail", [
+    (errno.EBUSY, " - close the apps using the XG Mobile's GPU"),
+    (errno.EIO, "; the XG Mobile's GPU could not be told apart, so it was not released"),
+])
+def test_dock_off_without_a_known_port_releases_nothing(helper, x16, monkeypatch, err, tail):
+    root, m = x16
+    _gv301ra(root)
+    import shutil
+    shutil.rmtree(root / "sys/bus/pci/slots")                          # no hotplug slot: can't tell the GPUs apart
+    _firmware(monkeypatch, helper, err)
+    assert helper.XgmSwitch().run("off") == 6
+    assert result(root) == f"6 Writing egpu_enable failed ({errno.errorcode[err]}: {os.strerror(err)}){tail}"
+    assert "unbind" not in _steps(root) and _link_writes(m) == []
+
+
+def test_dock_on_failure_names_the_error(helper, x16, monkeypatch):
+    root, _m = x16
+    _empty_dock_port(root)
+    _firmware(monkeypatch, helper, errno.ETIMEDOUT)
+    assert helper.XgmSwitch().run("on2") == 6
+    assert result(root) == "6 Writing egpu_enable failed (ETIMEDOUT: Connection timed out)"

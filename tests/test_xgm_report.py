@@ -30,6 +30,8 @@ def test_report_has_the_switches_gpus_and_logs(tmp_path, monkeypatch):
     monkeypatch.setattr(updates, "tool_version", lambda b: "6.5.0")
 
     def run(cmd, **_kw):
+        if cmd[0] == "journalctl" and "ghelper-linux-xgm@*" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "[ 9.0] helper: egpu_enable -> 2 (no NVIDIA card bound)", "")
         out = {"journalctl": "[ 1.0] k: NVRM: nvAssertOkFailedNoLog: chatter\n[ 2.0] k: amdgpu 0000:05:00.0: ok"}
         return subprocess.CompletedProcess(cmd, 0, out.get(cmd[0], "active"), "")
     monkeypatch.setattr(subprocess, "run", run)
@@ -40,6 +42,7 @@ def test_report_has_the_switches_gpus_and_logs(tmp_path, monkeypatch):
     assert "0000:02:00.0" not in r                     # only GPUs and their audio functions
     assert "USB: ASUS XG Mobile(GC32)" in r and "asusctl 6.5.0" in r
     assert "amdgpu 0000:05:00.0: ok" in r and "nvAssertOkFailedNoLog" not in r
+    assert "**Live switch runs (this boot)**" in r and "egpu_enable -> 2 (no NVIDIA card bound)" in r   # every run
 
 
 def test_asusctl_version_from_info(monkeypatch):
