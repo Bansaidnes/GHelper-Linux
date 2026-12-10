@@ -267,6 +267,26 @@ def _mux_switch(name: str) -> str:
 
 
 _cw_memory: dict = {}              # "smart": cardwire was in Smart before Eco, so Standard goes back to it
+standard_smart = False             # the user's choice (Extra): Standard is cardwire's Smart, not Hybrid
+
+
+def smart_available() -> bool:
+    """cardwire offers Smart: the dGPU only for the apps allowed in its list."""
+    try:
+        return backend() == "cardwire" and CW_SMART in {int(m) for m in (_cardwire("AvailableModes") or [])}
+    except (TypeError, ValueError):
+        return False
+
+
+def set_standard_smart(on: bool):
+    """Remember the choice; in Standard, switch cardwire between Hybrid and Smart right away."""
+    global standard_smart
+    standard_smart = bool(on)
+    cur = _cardwire()
+    want = CW_SMART if on else CW_HYBRID
+    if cur in (CW_HYBRID, CW_SMART) and cur != want and mode() == "standard":
+        if _cardwire_cli("set", "smart" if on else "hybrid") is None:
+            raise GfxError("cardwire didn't switch")
 
 
 def _cardwire_set_mode(name: str) -> str:
@@ -278,7 +298,7 @@ def _cardwire_set_mode(name: str) -> str:
     target = MODE_TO_CW[name]
     if name == "eco":
         _cw_memory["smart"] = _cardwire() == CW_SMART
-    elif _cw_memory.pop("smart", False):
+    elif _cw_memory.pop("smart", False) or standard_smart:
         target = "smart"            # Optimized/Standard after Eco must not drop a Smart user into Hybrid
     # No refusal while apps hold the dGPU: cardwire blocks new opens, so the caller stops them *after* the switch
     # (an app that restarts its GPU process, like Chrome, then lands on the iGPU instead of grabbing the dGPU again).

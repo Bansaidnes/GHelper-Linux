@@ -12,6 +12,8 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - Extra > Other warns about tools that fight the app over the same settings: TLP, auto-cpufreq and TuneD (with a button that turns them off), envycontrol's NVIDIA blacklist, and a desktop battery-protection limit that differs from the app's (with a button that turns it off).
 - Extra > Other: "Copy diagnostics" copies a bug-report text (model, BIOS, kernel, GPU mode, audio profile, services, recent app and kernel log). Host name, user name and home folder are left out, and nothing is sent anywhere. "Report a bug" opens a new GitHub issue. From a terminal: `ghelper-linux --diagnostics`.
 - On battery, a notification names an app that keeps the NVIDIA GPU awake (once per app, checked once a minute without waking the GPU), so you can switch to Eco or close it.
+- cardwire's Smart mode: Extra > Other > "Standard: NVIDIA GPU only for apps you allow". In Standard, apps then run on the integrated GPU unless ticked in "Apps on the NVIDIA GPU" (cardwire lists each app the first time it asks for the GPU). Optimized uses it too.
+- `ghelper-linux --dgpu PROGRAM [ARGS]` starts a program on the NVIDIA GPU: through cardwire when it runs (so Smart lets it through), otherwise with PRIME render offload.
 - If the NVIDIA GPU stops responding ("fallen off the bus" in the kernel log), a notification says a restart brings it back.
 
 ### Fixed

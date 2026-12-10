@@ -22,6 +22,7 @@ GPU_LIMITS = [("nv_dynamic_boost", "Dynamic Boost"), ("nv_temp_target", "Thermal
 class Controller:
     def __init__(self):
         self.cfg = config.load()
+        gfx.standard_smart = bool(self.cfg.get("cw_smart"))
         self.model = model.current(self.cfg)
         self.backend = "asusd" if asusd.available()[0] or not platform_sysfs.available() else "sysfs"
         if self.backend == "asusd":

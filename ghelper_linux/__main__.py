@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 
 from . import __version__
@@ -63,6 +64,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="KDE Plasma: keep KWin on the integrated GPU so the XG Mobile can switch live (opt-in)")
     p.add_argument("--xgm-report", action="store_true", dest="xgm_report",
                    help="print an XG Mobile diagnostics report to paste into a GitHub issue (read-only)")
+    p.add_argument("--dgpu", nargs=argparse.REMAINDER, metavar="CMD",
+                   help="start a program on the NVIDIA GPU (through cardwire when it runs, else PRIME offload)")
     p.add_argument("--diagnostics", action="store_true",
                    help="print a diagnostics report (host and user names left out) to paste into a GitHub issue")
     p.add_argument("--version", action="version", version=f"G-Helper Linux {__version__}")
@@ -80,7 +83,6 @@ def ops_of(a) -> list:
 def appimage_install(arg: str) -> int:
     """--install / --setup-system / --uninstall: run the AppImage's install.sh in this terminal (sudo asks for the
     password). --install first sets up the user files from inside the AppImage, then the root files."""
-    import os
     import subprocess
     from .services import appimage
     img = appimage.path()
@@ -108,6 +110,18 @@ def main(argv=None) -> int:
         import subprocess
         from .services import appimage
         return subprocess.run(["/bin/bash", str(appimage.ROOT / "install.sh"), "--xgm-kde"]).returncode
+    if a.dgpu is not None:
+        from .backend import smart
+        try:
+            argv, env = smart.launch_argv(a.dgpu)
+        except smart.SmartError as e:
+            print(e, file=sys.stderr)
+            return 2
+        try:
+            os.execvpe(argv[0], argv, {**os.environ, **env})
+        except OSError as e:
+            print(f"{argv[0]}: {e}", file=sys.stderr)
+            return 127
     if a.diagnostics:
         from . import config
         from .backend import diagnostics
@@ -130,7 +144,6 @@ def main(argv=None) -> int:
         return 0
 
     if a.import_windows:
-        import os
         a.import_windows = os.path.abspath(os.path.expanduser(a.import_windows))   # the tray app has another cwd
     ops = ops_of(a)
     bad = next((v for k, v in ops if k == "mode" and v not in ("next", "prev")), None)

@@ -79,6 +79,15 @@ class ExtraWindow(QWidget):
         check("Keep GPU disabled on USB-C charger in Optimized mode", ctl.cfg.get("gpu_usbc_eco"),
               lambda v: self.set_cfg("gpu_usbc_eco", v),
               "Optimized treats a USB-C charger like battery and keeps the GPU off")
+        from ..backend import gfx
+        if gfx.smart_available():                   # cardwire Smart: the dGPU only for apps the user allows
+            check("Standard: NVIDIA GPU only for apps you allow (Smart)", ctl.cfg.get("cw_smart"), self.set_smart,
+                  "cardwire's Smart mode: in Standard, apps run on the integrated GPU unless allowed in the list "
+                  "below. Start one on the NVIDIA GPU anyway with: ghelper-linux --dgpu PROGRAM")
+            apps = RButton("Apps on the NVIDIA GPU", secondary=True, height=px(41))
+            apps.setFixedWidth(px(300))
+            apps.clicked.connect(self.smart_apps)
+            lay.addWidget(apps)
         if screenpad.BOOT_SOUND.available():
             check("Boot Sound", screenpad.BOOT_SOUND.get(), lambda v: self._hw(screenpad.BOOT_SOUND, int(v)))
         if ctl.armoury.has("panel_overdrive"):
@@ -313,6 +322,16 @@ class ExtraWindow(QWidget):
     def set_cfg(self, key, v):
         self.ctl.cfg[key] = bool(v)
         self.ctl.save()
+
+    def set_smart(self, v):
+        from ..backend import gfx
+        self.ctl.cfg["cw_smart"] = bool(v)
+        self.ctl.save()
+        self._run("Smart mode", lambda: gfx.set_standard_smart(bool(v)))
+
+    def smart_apps(self):
+        from .smart_apps import SmartApps
+        SmartApps(self).exec()
 
     # ------------------------------------------------------------ Linux: diagnostics, conflicting tools
     def diagnostics_row(self, lay):
