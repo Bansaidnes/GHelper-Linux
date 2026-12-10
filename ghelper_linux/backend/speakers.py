@@ -278,9 +278,11 @@ def mic_port(sys_: Sys, device: str) -> str:
 
 
 INTERNAL_MIC = "analog-input-internal-mic"
-# The combo jack's mic. Only the headset-mic port: a plain jack "Mic" (no headset mode) carries noise, not the
-# headset's mic, on the Zephyrus, so switching to it would silence calls.
-JACK_MICS = ("analog-input-headset-mic",)
+# Ports to switch to when headphones go in. None for now: on the 2025 Zephyrus (GU605CW) the combo jack's mic
+# stays silent in every configuration tested (headset mode CTIA and OMTP, plain "Mic", +30 dB boost; upstream's
+# GA403W patch reports the same), so switching to it automatically only silenced calls. A port picked by hand is
+# still honoured (MUX_ITEMS below).
+JACK_MICS: tuple[str, ...] = ()
 # ACP input port -> the codec's capture-mux item. In headset mode the kernel only connects the jack's mic while
 # the mux is on "Headset Mic" (alc_update_headset_mode).
 MUX_ITEMS = {"headset-mic": "Headset Mic", "internal-mic": "Internal Mic", "analog-input-mic": "Mic"}

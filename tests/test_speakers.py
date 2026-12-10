@@ -219,6 +219,15 @@ def _source(fake, port, ports=("analog-input-internal-mic", "analog-input-headse
 GU605_PORTS = ("analog-input-internal-mic", "analog-input-headset-mic")     # headset-mode patch on the GU605
 
 
+def test_daemon_leaves_the_mic_alone_on_plug_by_default(fake):
+    fake.sinks = _sinks()
+    _source(fake, "analog-input-internal-mic")
+    last = sp.daemon_step(fake, None)
+    fake.sinks = _sinks(port="analog-output-headphones")
+    sp.daemon_step(fake, last)
+    assert not any(c[:2] == ("pactl", "set-source-port") for c in fake.calls)
+
+
 def test_daemon_never_moves_to_a_plain_jack_mic(fake):
     """Without headset mode the jack's plain "Mic" input carries noise, not the headset's mic."""
     fake.sinks = _sinks()
@@ -229,10 +238,11 @@ def test_daemon_never_moves_to_a_plain_jack_mic(fake):
     assert not any(c[:2] == ("pactl", "set-source-port") for c in fake.calls)
 
 
-def test_daemon_moves_the_mic_to_the_jack_when_headphones_go_in(fake):
+def test_daemon_moves_the_mic_to_the_jack_when_headphones_go_in(fake, monkeypatch):
     """PipeWire ranks the internal mic above the headset's and, under software volume, never sets the capture mux:
     in headset mode the jack's mic stayed off. Plugging in now selects the headset mic, unplugging the internal
-    mic again."""
+    mic again. (Off by default until a model's jack mic is known to work.)"""
+    monkeypatch.setattr(sp, "JACK_MICS", ("analog-input-headset-mic",))
     fake.sinks = _sinks()
     _source(fake, "analog-input-internal-mic", GU605_PORTS)
     last = sp.daemon_step(fake, None)
