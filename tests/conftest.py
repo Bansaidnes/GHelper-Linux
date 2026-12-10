@@ -15,3 +15,18 @@ def _no_real_conflict_check(monkeypatch):
     monkeypatch.setattr(conflicts, "_active", lambda unit: False)
     monkeypatch.setattr(conflicts, "_envycontrol", lambda: False)
     monkeypatch.setattr(conflicts, "upower_threshold", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_gpu_commands(monkeypatch):
+    """`cardwire set` / pkexec would switch the real machine's GPU or ask for a password: a test that needs them
+    stubs subprocess.run itself (its patch replaces this guard)."""
+    import subprocess
+    real = subprocess.run
+
+    def guard(cmd, *a, **kw):
+        first = cmd[0] if isinstance(cmd, (list, tuple)) and cmd else str(cmd).split(" ")[0]
+        if first in ("cardwire", "pkexec", "sudo"):
+            raise RuntimeError(f"test tried to run {cmd!r} for real")
+        return real(cmd, *a, **kw)
+    monkeypatch.setattr(subprocess, "run", guard)

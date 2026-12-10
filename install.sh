@@ -178,14 +178,18 @@ $SUDO install -Dm644 "$ROOT/packaging/70-ghelper-linux-igpu.rules" "$UDEV_IGPU"
 have setpci || echo "note: setpci (pciutils) not found: the XG Mobile can't be switched without a reboot"
 # GPU modes (Eco, Standard, Optimized) need cardwire: install it where the distro has it, then keep it as the
 # GPU-mode service (supergfxd off for good, cardwired enabled at boot)
-if ! have cardwire; then
+dgpu=0
+for c in /sys/bus/pci/devices/*/class; do [[ $(cat "$c" 2>/dev/null) == 0x03* ]] && dgpu=$((dgpu + 1)); done
+if (( dgpu >= 2 )) && ! have cardwire; then        # only laptops with a dGPU need it
   if have pacman && pacman -Si cardwire >/dev/null 2>&1; then
     $SUDO pacman -S --needed --noconfirm cardwire || true
   elif have dnf && dnf -q info cardwire >/dev/null 2>&1; then
     $SUDO dnf -y install cardwire || true
   fi
 fi
-if have cardwire; then
+if (( dgpu < 2 )); then
+  :
+elif have cardwire; then
   $SUDO "$HELPER" use-cardwire || echo "note: cardwire couldn't be started (journalctl -u cardwired)"
 else
   echo "note: GPU modes need cardwire, which isn't in this distro's repositories:"

@@ -33,11 +33,23 @@ def _by_model(table: dict, product: str, default: tuple) -> tuple:
     return next((v for k, v in table.items() if k.lower() in p), default)
 
 
+CALIB_MIN_SHARE = 0.85      # a measured maximum below this share of the model's known one is not a maximum
+
+
+def known_fan_max(product: str, fan: int) -> int | None:
+    """The model table's maximum (100 RPM units), None for models without an entry."""
+    v = _by_model(FAN_MAX_BY_MODEL, product, None)
+    return v[fan] if v and 0 <= fan < 3 else None
+
+
 def fan_max(product: str, fan: int, cfg: dict | None = None) -> int:
     """FanSensorControl.GetFanMax in 100 RPM units; fan 0 = CPU, 1 = GPU, 2 = Mid, 3 = XG Mobile."""
     if fan == 3:
         return FAN_XGM_MAX
     v = (cfg or {}).get(f"fan_max_{fan}")
+    known = known_fan_max(product, fan)
+    if v is not None and known and int(v) < known * CALIB_MIN_SHARE:
+        v = None                        # a calibration that never reached full speed (issue #3): the known value
     if v is None:
         v = _by_model(FAN_MAX_BY_MODEL, product, (FAN_DEFAULT_MAX,) * 3)[fan]
     v = int(v)

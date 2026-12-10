@@ -576,13 +576,14 @@ class Controller:
 
     def finish_calibration(self, measured_rpm: dict[str, int]):
         """Store measured maxima (100 RPM units like upstream), then restore the current mode. A result far below
-        the model's known maximum means the fans never reached full speed (the firmware held them back, or the
+        the maximum known for this model means the fans never reached full speed (the firmware held them back, or the
         curve didn't apply): it is dropped, with any earlier stored value, so the scale isn't squeezed (issue #3)."""
         for i, fan in enumerate(("cpu", "gpu", "mid")):
             v = round(measured_rpm.get(fan, 0) / 100)
             if not 30 < v < sensors.FAN_INADEQUATE_MAX:
                 continue
-            if v < sensors.fan_max(self.model.name, i) * 0.75:
+            known = sensors.known_fan_max(self.model.name, i)
+            if known and v < known * sensors.CALIB_MIN_SHARE:
                 log.warning("fan calibration: %s fan reached %d00 RPM, too low to be its maximum: not used", fan, v)
                 self.cfg.pop(f"fan_max_{i}", None)
                 continue

@@ -107,3 +107,25 @@ def test_simulation_follows_the_fixture_firmware(monkeypatch):
     monkeypatch.setattr(gfx, "_SIM", {})
     assert gfx._sim_cardwire(None) == gfx.CW_INTEGRATED
     assert gfx._sim_cardwire("AvailableModes") == [0, 1, 3]
+
+
+def test_start_brings_the_dgpu_back_before_cardwire_detects(real, monkeypatch):
+    """A leftover firmware Eco hides the dGPU: the bus fix runs before the one cardwired restart is spent."""
+    order = []
+    monkeypatch.setattr(gfx, "ensure_cardwire", lambda: order.append("ensure") or "")
+    monkeypatch.setattr(gpu_switch, "boot_probe", lambda ctl, b: order.append("bus") or "")
+    monkeypatch.setattr(gfx, "redetect_eco", lambda: order.append("redetect") or True)
+    gpu_switch.startup(NS(cfg={}), False)
+    assert order == ["ensure", "bus", "redetect"]
+
+
+def test_leftover_eco_without_cardwire_powers_the_dgpu_on(real, monkeypatch):
+    """Upgrading from a firmware Eco without cardwire installed: no mode buttons, so the dGPU must not stay off."""
+    real["installed"] = False
+    flags = {"dgpu_disable": 1, "egpu_enable": 0}
+    monkeypatch.setattr(gfx, "_attr", lambda name: name if name in flags else None)
+    monkeypatch.setattr(sysfs, "read_int", lambda path, default=None: flags.get(path, default))
+    monkeypatch.setattr(pci, "dgpu", lambda: None)
+    monkeypatch.setattr(gfx, "_dgpu_helper", lambda state: real["helper"].append(f"dgpu {state}"))
+    ctl = NS(model=NS(is_standard_force_fix=False, is_force_set_gpu_mode=False), cfg={})
+    assert gpu_switch.boot_probe(ctl, False) and real["helper"] == ["dgpu on"]

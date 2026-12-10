@@ -245,3 +245,9 @@ def test_calibration_ignores_fans_that_never_reached_full_speed(monkeypatch):
     default = sensors.fan_max("GU605CW", 0)
     c.finish_calibration({"cpu": default * 100, "gpu": 3400, "mid": 0})
     assert c.cfg.get("fan_max_0") == default and "fan_max_1" not in c.cfg
+    c.cfg = {}
+    c.finish_calibration({"cpu": 5200, "gpu": 6100})                # the issue's 5200 on a GU605 (max 6200)
+    assert "fan_max_0" not in c.cfg and c.cfg["fan_max_1"] == 61
+    # stored before this fix: ignored on read; models without a table entry keep what they measured
+    assert sensors.fan_max("GU605CW", 1, {"fan_max_1": 34}) == 62
+    assert sensors.fan_max("UNKNOWN1", 0, {"fan_max_0": 34}) == 34
