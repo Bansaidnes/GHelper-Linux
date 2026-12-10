@@ -745,3 +745,42 @@ def test_hidden_start_polls_slowly():
         w.hide(); app.processEvents(); print(events().timer.interval())
     """
     assert sim("gu605cw", code).split()[-3:] == ["10000", "2000", "10000"]
+
+
+def test_fan_max_typed_in_by_hand():
+    """Issue #3: each fan's 100% speed can be typed in; Automatic goes back to calibration/model; a hand value below
+    the model's known maximum is kept (the sanity check is for calibrations that didn't reach full speed)."""
+    code = """
+        from PySide6.QtWidgets import QDialog, QSpinBox
+        from ghelper_linux.ui.fans import FansWindow
+        from ghelper_linux.backend import sensors
+        w = FansWindow(ctl); w.show()
+        values = {}
+        def run(dlg):
+            boxes = dlg.findChildren(QSpinBox)
+            print(len(boxes), boxes[0].text())
+            for b, v in zip(boxes, values.get("set", [])):
+                b.setValue(v)
+            return QDialog.Accepted
+        QDialog.exec = run
+        values["set"] = [4000, 7500]
+        w.edit_fan_max()
+        print(w.lab_result.text())
+        print(ctl.cfg.get("fan_max_0"), ctl.cfg.get("fan_max_1"), ctl.cfg.get("fan_max_manual"),
+              sensors.fan_max(ctl.model.name, 0, ctl.cfg))
+        values["set"] = [900, 900]                      # the lowest value: Automatic
+        w.edit_fan_max()
+        print(ctl.cfg.get("fan_max_0"), ctl.cfg.get("fan_max_manual"), sensors.fan_max(ctl.model.name, 0, ctl.cfg))
+    """
+    out = sim(fixture_copy("gu605cw"), code).splitlines()
+    assert out[0] == "2 Automatic"                                  # CPU and GPU fan on a GU605
+    assert out[1] == "Top speed: CPU 4000, GPU 7500 RPM. The RPM scale uses it now."
+    assert out[2] == "40 75 1 40"                                   # kept although far below the GU605's known max
+    assert out[3] == "2 4000 RPM"                                   # the dialog shows the stored value next time
+    assert out[-1].split()[:2] == ["None", "None"]
+
+
+def test_calibration_replaces_values_typed_in_by_hand():
+    from ghelper_linux.backend import sensors
+    assert sensors.fan_max("GU605CW", 0, {"fan_max_0": 40, "fan_max_manual": 1}) == 40
+    assert sensors.fan_max("GU605CW", 0, {"fan_max_0": 40}) != 40   # a low calibration is still dropped

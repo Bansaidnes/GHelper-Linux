@@ -287,13 +287,27 @@ def test_gfx_cardwire_switches_without_a_reboot(tmp_path, monkeypatch):
 def test_gfx_cardwire_switches_eco_while_apps_use_the_dgpu(tmp_path, monkeypatch):
     """cardwire blocks the dGPU first; the GPU panel stops the apps after, so a restarted GPU process (Chrome)
     lands on the iGPU instead of grabbing the dGPU again."""
-    _cw_root(tmp_path, monkeypatch)
+    _att, state = _cw_root(tmp_path, monkeypatch)
     monkeypatch.setattr(gfx, "gpu_processes", lambda: [(1, "chrome")])
     calls = []
-    monkeypatch.setattr(subprocess, "run", lambda cmd, **_kw: calls.append(cmd) or subprocess.CompletedProcess(
-        cmd, 0, "", ""))
+
+    def run(cmd, **_kw):
+        calls.append(cmd)
+        state["mode"] = {"integrated": gfx.CW_INTEGRATED, "hybrid": gfx.CW_HYBRID, "smart": gfx.CW_SMART}[cmd[2]]
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(subprocess, "run", run)
     assert gfx.set_mode("eco") == "nothing"
     assert ["cardwire", "set", "integrated"] in calls
+
+
+def test_gfx_cardwire_switch_that_did_not_happen_is_an_error(tmp_path, monkeypatch):
+    """Issue #3: `cardwire set` exited 0 but the mode stayed: say so instead of showing the new mode."""
+    _cw_root(tmp_path, monkeypatch)                     # stays Hybrid whatever is set
+    monkeypatch.setattr(gfx, "CW_CONFIRM_TRIES", 2)
+    monkeypatch.setattr(gfx.time, "sleep", lambda s: None)
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 0, "", ""))
+    with pytest.raises(gfx.GfxError, match="cardwire accepted the switch to Integrated, but it is still in Hybrid mode"):
+        gfx.set_mode("eco")
 
 
 def test_gfx_stale_pending_reboot_flag_is_not_a_pending_reboot(tmp_path, monkeypatch):

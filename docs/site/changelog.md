@@ -7,10 +7,17 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+## 0.5.4 (2026-12-10)
+
+### Added
+
+- Fan window: **Max RPM** sets each fan's 100% speed by hand, for when **Calibrate** can't measure it (issue #3). Automatic goes back to the calibrated value, or the one known for the model. A value typed in is kept as it is; a new calibration replaces it. Only the RPM scale changes: fan curves are percentages, so the fans spin exactly as before.
+
 ### Fixed
 
 - XG Mobile with the RX 6850M XT dock on laptops without an NVIDIA GPU: after the dock was switched on without a reboot (which now worked for the first time, on a GV301RA), switching it off failed after about 40 seconds and offered the reboot route. When the firmware refuses the switch-off, the helper now tries again with the dock's GPU released first (no process may have it open; drivers unbound, bus reset, devices removed, link disabled), only below the dock's own root port. If that fails too, the GPU is put back. Untested on real hardware so far: reports are welcome (issue #1).
 - XG Mobile: a failed switch said "close the apps using the XG Mobile's GPU" whatever went wrong. It now shows the error the kernel gave (for example `EIO`) and how long the firmware call took, and the XG Mobile report lists every switch of the current boot, not only the last one.
+- GPU modes: a switch that `cardwire set` accepted but that didn't happen was shown as done (issue #3). The app now checks that cardwire's mode changed and says so when it didn't.
 
 ## 0.5.3 (2026-12-10)
 

@@ -45,13 +45,17 @@ def test_turning_smart_on_in_eco_waits_for_standard(cw):
 def test_standard_goes_to_smart_when_chosen(cw, monkeypatch):
     import subprocess
     sets = []
-    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: sets.append(cmd[2]) or
-                        subprocess.CompletedProcess(cmd, 0, "", ""))
+    def run(cmd, **kw):
+        sets.append(cmd[2])
+        cw["mode"] = {"integrated": gfx.CW_INTEGRATED, "hybrid": gfx.CW_HYBRID, "smart": gfx.CW_SMART}[cmd[2]]
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setattr(gfx, "sync_asusd", lambda values=None: None)
     monkeypatch.setattr(gfx, "_attr", lambda name: None)
     cw["mode"] = gfx.CW_INTEGRATED
     monkeypatch.setattr(gfx, "standard_smart", True)
     gfx._cardwire_set_mode("standard")
+    cw["mode"] = gfx.CW_INTEGRATED
     monkeypatch.setattr(gfx, "standard_smart", False)
     gfx._cardwire_set_mode("standard")
     assert sets == ["smart", "hybrid"]

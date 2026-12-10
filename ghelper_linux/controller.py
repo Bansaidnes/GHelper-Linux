@@ -584,11 +584,32 @@ class Controller:
             log.warning("calibration: %s", e)
             return False
 
+    FAN_MAX_RANGE = (1000, 10300)       # RPM a user may type as a fan's maximum (FAN_INADEQUATE_MAX is 10400)
+
+    def set_fan_max(self, rpm: dict[int, int | None]):
+        """The fans' 100% speeds typed in by hand (fan index -> RPM; None or 0 = automatic: the calibration's value,
+        else the model's). Only the RPM scale changes: fan curves are percentages, so the fans spin as before."""
+        lo, hi = self.FAN_MAX_RANGE
+        for i, v in rpm.items():
+            if not v:
+                self.cfg.pop(f"fan_max_{i}", None)
+            elif lo <= int(v) <= hi:
+                self.cfg[f"fan_max_{i}"] = round(int(v) / 100)
+            else:
+                raise ValueError(f"A fan's maximum must be {lo}-{hi} RPM")
+        if any(rpm.values()):
+            self.cfg["fan_max_manual"] = 1
+        else:
+            self.cfg.pop("fan_max_manual", None)
+        sensors.set_fan_max_rpm(sensors.fan_max(self.model.name, 0, self.cfg) * 100)
+        self.save()
+
     def finish_calibration(self, measured_rpm: dict[str, int]):
         """Store measured maxima (100 RPM units like upstream), then restore the current mode. A result far below
         the maximum known for this model means the fans never reached full speed (the firmware held them back, or the
         curve didn't apply): it is dropped, with any earlier stored value, so the scale isn't squeezed (issue #3)."""
         self.calibrating = False
+        self.cfg.pop("fan_max_manual", None)            # a new measurement replaces values typed in by hand
         for i, fan in enumerate(("cpu", "gpu", "mid")):
             v = round(measured_rpm.get(fan, 0) / 100)
             if not 30 < v < sensors.FAN_INADEQUATE_MAX:

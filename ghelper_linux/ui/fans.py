@@ -613,6 +613,14 @@ class FansWindow(QWidget):
         b_def.setVisible(self.has_curves)
         bl.addWidget(b_def, 0, Qt.AlignBottom)
         bl.addWidget(self.btn_calib, 0, Qt.AlignBottom)
+        self.btn_fanmax = RButton("Max RPM", secondary=True, radius=2, height=px(54))
+        self.btn_fanmax.setFixedWidth(px(141))
+        self.btn_fanmax.setToolTip("Type in how fast the fans spin at 100%, if Calibrate can't measure it.\n"
+                                   "Only the RPM scale changes: the fan curves are percentages.")
+        self.btn_fanmax.setFocusPolicy(Qt.NoFocus)
+        self.btn_fanmax.clicked.connect(self.edit_fan_max)
+        self.btn_fanmax.setVisible(self.has_curves)
+        bl.addWidget(self.btn_fanmax, 0, Qt.AlignBottom)
         bl.addStretch(1)
         bl.addWidget(self.check_curve, 0, Qt.AlignBottom)
         self.lab_result.raise_()
@@ -900,7 +908,8 @@ class FansWindow(QWidget):
 
     def _calib_controls(self, enabled: bool):
         """Nothing that would change the fans while they run at full speed for the measurement."""
-        for w in (self.btn_calib, self.b_def, self.check_curve, self.combo_mode, *self.charts.values()):
+        for w in (self.btn_calib, self.btn_fanmax, self.b_def, self.check_curve, self.combo_mode,
+                  *self.charts.values()):
             w.setEnabled(enabled)
 
     def start_calibration(self):
@@ -916,6 +925,48 @@ class FansWindow(QWidget):
         self._calib_timer.timeout.connect(self._calib_tick)
         self._calib_timer.start(1000)
         self._calib_tick()
+
+    def edit_fan_max(self):
+        """Each fan's 100% speed by hand (issue #3: a calibration can't always reach full speed)."""
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QSpinBox
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Fan maximum")
+        form = QFormLayout(dlg)
+        note = QLabel("How fast each fan spins at 100%. Automatic uses Calibrate's measurement,\n"
+                      "else the value known for this model. Only the RPM scale changes.")
+        form.addRow(note)
+        lo, hi = self.ctl.FAN_MAX_RANGE
+        boxes = {}
+        for fan, label in (("cpu", "CPU fan"), ("gpu", "GPU fan"), ("mid", "Mid fan")):
+            if fan not in self.charts or not self.charts[fan].isVisibleTo(self):
+                continue
+            i = FAN_INDEX[fan]
+            sb = QSpinBox()
+            sb.setRange(lo - 100, hi)               # the lowest value reads "Automatic"
+            sb.setSingleStep(100)
+            sb.setSuffix(" RPM")
+            sb.setSpecialValueText("Automatic")
+            v = self.ctl.cfg.get(f"fan_max_{i}")
+            sb.setValue(int(v) * 100 if v else lo - 100)
+            form.addRow(label, sb)
+            boxes[i] = sb
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        form.addRow(buttons)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        try:
+            self.ctl.set_fan_max({i: (sb.value() if sb.value() >= lo else None) for i, sb in boxes.items()})
+        except ValueError as e:
+            self.result(str(e))
+            return
+        cfg = self.ctl.cfg
+        cpu, gpu, mid = (sensors.fan_max(self.ctl.model.name, i, cfg) * 100 if i in boxes else 0 for i in range(3))
+        self.result(f"Top speed: {self._rpm_text(cpu, gpu, mid)}. The RPM scale uses it now.", gray=True)
+        self.update_curve_colors()
+        for c in self.charts.values():
+            c.update()
 
     @staticmethod
     def _rpm_text(cpu, gpu, mid) -> str:

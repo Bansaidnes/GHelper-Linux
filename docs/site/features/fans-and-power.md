@@ -80,6 +80,8 @@ On models without the `asus_custom_fan_curve` interface, the charts are read-onl
 
 The result is stored in the config (`fan_max_0`, `fan_max_1`, `fan_max_2`). A result well below the maximum known for the model means the fans never got to full speed: it is not used, and the known maximum stays. On a GU605CW, calibration measured 6300 RPM for both fans.
 
+**Max RPM** sets each fan's 100 % speed by hand, for when Calibrate can't measure it. **Automatic** goes back to the calibrated value, or the one known for the model. A value typed in is used as it is, even below the model's known maximum, until the next calibration replaces it. Only the RPM labels change: fan curves are stored as percentages, so the fans spin exactly as before.
+
 ## Power limits
 
 The CPU tab lists the limits the firmware exposes. A limit that the firmware does not expose has no slider.

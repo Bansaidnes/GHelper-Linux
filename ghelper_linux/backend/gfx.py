@@ -6,6 +6,7 @@ reboot, the dGPU is blocked with eBPF; Ultimate stays the firmware MUX); the ASU
 from __future__ import annotations
 
 import os
+import time
 import subprocess
 
 import dbus
@@ -19,6 +20,7 @@ CW_MODE_IF = "org.opengamingcollective.cardwire.Mode"
 CW_INTEGRATED, CW_HYBRID, CW_SMART = 0, 1, 3
 CW_TO_MODE = {CW_INTEGRATED: "eco", CW_HYBRID: "standard", CW_SMART: "standard"}   # smart: dGPU on demand
 MODE_TO_CW = {"eco": "integrated", "standard": "hybrid"}
+CW_CONFIRM_TRIES = 10                 # x 0.3 s: cardwire's Mode must show the switch
 DGPU_TIMEOUT_S = 330
 NONE_MSG = "GPU modes need cardwire, and cardwired isn't running"
 
@@ -352,6 +354,18 @@ def _cardwire_set_mode(name: str) -> str:
         raise GfxError(f"cardwire: {e}") from e
     if r.returncode:
         raise GfxError(f"cardwire: {(r.stderr or r.stdout).strip() or 'failed'}")
+    # `cardwire set` returning 0 isn't proof (issue #3: the panel showed the new mode, the GPU stayed as it was)
+    want = {"integrated": CW_INTEGRATED, "hybrid": CW_HYBRID, "smart": CW_SMART}[target]
+    now = None
+    for _ in range(CW_CONFIRM_TRIES):
+        now = _cardwire()
+        if now == want:
+            break
+        time.sleep(0.3)
+    else:
+        names = {CW_INTEGRATED: "Integrated", CW_HYBRID: "Hybrid", CW_SMART: "Smart"}
+        raise GfxError(f"cardwire accepted the switch to {target.capitalize()}, but it is still in "
+                       f"{names.get(now, 'an unknown')} mode")
     sync_asusd()                    # a dgpu_disable=1 still queued in asusd would cut the dGPU at shutdown
     return "nothing"
 

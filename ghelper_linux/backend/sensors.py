@@ -48,7 +48,8 @@ def fan_max(product: str, fan: int, cfg: dict | None = None) -> int:
         return FAN_XGM_MAX
     v = (cfg or {}).get(f"fan_max_{fan}")
     known = known_fan_max(product, fan)
-    if v is not None and known and int(v) < known * CALIB_MIN_SHARE:
+    manual = bool((cfg or {}).get("fan_max_manual"))   # typed in by the user: kept as it is
+    if v is not None and known and not manual and int(v) < known * CALIB_MIN_SHARE:
         v = None                        # a calibration that never reached full speed (issue #3): the known value
     if v is None:
         v = _by_model(FAN_MAX_BY_MODEL, product, (FAN_DEFAULT_MAX,) * 3)[fan]
