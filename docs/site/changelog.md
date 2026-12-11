@@ -5,16 +5,14 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.5.6 (2026-12-11)
 
 ### Added
 - `ghelper-linux --status` (and `--status --json` for Waybar, Polybar and scripts): mode, GPU mode, charge limit, refresh rate, temperatures, fans and battery, whether or not the app is running.
 - `ghelper-linux --charge-full`: charge to 100% once, as the button in the Battery section.
 - A hotkey action that steps the AniMe Matrix or Slash brightness (Off, Dim, Medium, Bright).
 - Diagnostics list every firmware attribute with its range, and the kernel's power profiles.
-
 - AppStream metadata (`io.github.Bansaidnes.GHelper_Linux`), installed by the AUR package and included in the AppImage, so software centres such as Discover and GNOME Software can show the app with its description and screenshots.
-
 - Eco with a monitor on the NVIDIA GPU's own port (an HDMI port wired to it, as on the G14 GA403): the NVIDIA GPU can't power off while it drives a monitor, and cardwire can be set to go back to Hybrid while one is plugged in (issue #3). The app now asks first, turns that monitor off in KDE (as Eco does on Windows) and pauses that cardwire setting while in Eco; both come back when leaving Eco. Other desktops are told to unplug the monitor. Untested on a G14 so far.
 - Eco: when the NVIDIA GPU is still powered 20 seconds after switching from the GPU panel or the tray, the app says why (cardwire went back to Hybrid, a monitor on its port, apps still using it, runtime power management off, or the NVIDIA driver's runtime power-down disabled). The power state comes from cardwire, which hides the GPU from everything else in Eco.
 - Diagnostics: a "dGPU power" section (runtime power state, the NVIDIA driver's runtime power-down, the state of each of the GPU's outputs).
