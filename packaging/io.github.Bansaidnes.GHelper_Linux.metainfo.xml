@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata (Discover, GNOME Software, AppImage catalogues). Installed as
+     share/metainfo/io.github.Bansaidnes.GHelper_Linux.metainfo.xml; check with
+     appstreamcli validate (no-net) on this file.
+     Each release adds a <release> at the top of <releases> (tests/test_metainfo.py checks it). -->
+<component type="desktop-application">
+  <id>io.github.Bansaidnes.GHelper_Linux</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>G-Helper Linux</name>
+  <summary>Lightweight control tool for ASUS laptops</summary>
+  <developer id="io.github.bansaidnes">
+    <name>Bansaidnes</name>
+  </developer>
+  <launchable type="desktop-id">ghelper-linux.desktop</launchable>
+  <description>
+    <p>
+      G-Helper Linux is a port of G-Helper, the small control center for ASUS ROG, TUF, Zephyrus, Strix, Flow,
+      Zenbook, Vivobook, ProArt and ROG Ally laptops. It is a free, lightweight alternative to Armoury Crate.
+    </p>
+    <ul>
+      <li>Silent, Balanced, Turbo and custom performance modes, remembered per power source</li>
+      <li>Fan curves, fan calibration and CPU and GPU power limits</li>
+      <li>Eco, Standard, Optimized and Ultimate GPU modes, and XG Mobile on and off without a reboot</li>
+      <li>Refresh rate, Overdrive, MiniLED and colour settings for the built-in screen</li>
+      <li>Aura keyboard lighting, Slash and AniMe Matrix lighting</li>
+      <li>Battery charge limit and one-time full charge</li>
+      <li>The speaker fix for the 2024 and later Zephyrus G14 and G16</li>
+      <li>M1 to M5 and Fn key bindings, ROG Ally controller settings and ASUS mice</li>
+    </ul>
+    <p>
+      It works with asusctl (asusd) and cardwire where they run, and through the kernel otherwise. Settings that need
+      root go through a small helper that asks for your password.
+    </p>
+    <p>G-Helper Linux is not affiliated with ASUS or with the G-Helper project.</p>
+  </description>
+  <categories>
+    <category>System</category>
+    <category>Settings</category>
+    <category>HardwareSettings</category>
+  </categories>
+  <keywords>
+    <keyword>asus</keyword>
+    <keyword>rog</keyword>
+    <keyword>g-helper</keyword>
+    <keyword>ghelper</keyword>
+    <keyword>armoury crate</keyword>
+    <keyword>fan curve</keyword>
+    <keyword>gpu</keyword>
+    <keyword>zephyrus</keyword>
+    <keyword>tuf</keyword>
+    <keyword>rog ally</keyword>
+  </keywords>
+  <url type="homepage">https://bansaidn.es/ghelper-linux/</url>
+  <url type="help">https://bansaidn.es/ghelper-linux/docs/</url>
+  <url type="bugtracker">https://github.com/Bansaidnes/GHelper-Linux/issues</url>
+  <url type="vcs-browser">https://github.com/Bansaidnes/GHelper-Linux</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The main window: performance mode, GPU mode, speakers, Slash lighting, keyboard and battery limit</caption>
+      <image>https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/docs/site/shots/gu605cw-settings.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Fan curves, fan calibration and power limits</caption>
+      <image>https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/docs/site/shots/gu605cw-fans.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Key bindings, keyboard backlight and other settings</caption>
+      <image>https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/docs/site/shots/gu605cw-extra.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Speaker tunings and equaliser for the Zephyrus G14 and G16</caption>
+      <image>https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/docs/site/shots/gu605cw-speakers.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>BIOS and driver versions with update checks</caption>
+      <image>https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/docs/site/shots/gu605cw-updates.png</image>
+    </screenshot>
+  </screenshots>
+  <provides>
+    <binary>ghelper-linux</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <branding>
+    <color type="primary" scheme_preference="light">#a78bfa</color>
+    <color type="primary" scheme_preference="dark">#2a0f52</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.5.5" date="2026-12-10">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.5.5</url>
+    </release>
+    <release version="0.5.4" date="2026-12-10">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.5.4</url>
+    </release>
+    <release version="0.5.3" date="2026-12-10">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.5.3</url>
+    </release>
+    <release version="0.5.2" date="2026-12-10">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.5.2</url>
+    </release>
+    <release version="0.5.1" date="2026-12-10">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.5.1</url>
+    </release>
+    <release version="0.5.0" date="2026-12-10">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.5.0</url>
+    </release>
+    <release version="0.4.0" date="2026-12-10">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.4.0</url>
+    </release>
+    <release version="0.3.3" date="2026-12-09">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.3.3</url>
+    </release>
+    <release version="0.3.2" date="2026-12-09">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.3.2</url>
+    </release>
+    <release version="0.3.1" date="2026-12-09">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.3.1</url>
+    </release>
+    <release version="0.3.0" date="2026-12-09">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.3.0</url>
+    </release>
+    <release version="0.2.10" date="2026-12-09">
+      <url type="details">https://github.com/Bansaidnes/GHelper-Linux/releases/tag/v0.2.10</url>
+    </release>
+  </releases>
+</component>

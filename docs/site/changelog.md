@@ -7,6 +7,10 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+### Added
+
+- AppStream metadata (`io.github.Bansaidnes.GHelper_Linux`), installed by the AUR package and included in the AppImage, so software centres such as Discover and GNOME Software can show the app with its description and screenshots.
+
 ### Fixed
 
 - Game mode: a process that exited while the app looked for games stopped that check with an error, so a game starting then was noticed a check later.

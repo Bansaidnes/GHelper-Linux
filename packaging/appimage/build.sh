@@ -99,6 +99,8 @@ app = QGuiApplication([])
 assert QIcon(sys.argv[1]).pixmap(256, 256).save(sys.argv[2])
 PY
 ln -s ghelper-linux.png "$APPDIR/.DirIcon"
+# AppStream metadata for AppImage catalogues; appimagetool looks for <desktop file name>.appdata.xml
+install -Dm644 "$SRC/packaging/io.github.Bansaidnes.GHelper_Linux.metainfo.xml" "$APPDIR/usr/share/metainfo/ghelper-linux.appdata.xml"
 
 echo "== smoke test"
 QT_QPA_PLATFORM=offscreen "$APPDIR/AppRun" --help >/dev/null
