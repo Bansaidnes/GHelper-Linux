@@ -1184,7 +1184,8 @@ class FansWindow(QWidget):
         self.row_uv_igpu.set(max(rng["igpu_uv"][0], min(rng["igpu_uv"][1], int(mc.get("igpu_uv", 0)))))
         self.check_uv.blockSignals(True)
         self.check_uv.setChecked(bool(mc.get("auto_uv")))
-        self.check_uv.setEnabled(bool(mc.get("auto_uv")))
+        theme.enable(self.check_uv, bool(mc.get("auto_uv")),
+                     "Click Apply first: Auto Apply is off until the new values are applied")
         self.check_uv.blockSignals(False)
 
     def advanced_scroll(self, _v=None):

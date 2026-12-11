@@ -107,6 +107,9 @@ def combo_actions(key: str, model) -> list[tuple[str, str]]:
         acts.update(controller=ACTIONS["controller"], ally_fps=ACTIONS["ally_fps"])
     if model.is_duo:
         acts.update(screenpad_down=ACTIONS["screenpad_down"], screenpad_up=ACTIONS["screenpad_up"])
+    if model.is_slash or model.is_anime_matrix:
+        acts["matrix_brightness"] = ACTIONS["matrix_brightness"]
+    acts["camera"] = ACTIONS["camera"]
     default_label = DEFAULTS.get(skey, ("none", EMPTY))[1]
     drop = {"m1": ("volume_down", "volume_up"), "m2": ("volume_down", "volume_up"), "m3": ("micmute",),
             "m4": ("app",), "m5": ("mode",), "fn_f4": ("aura",), "fnc": ("fnlock",), "fnv": ("visual",)}.get(skey, ())
