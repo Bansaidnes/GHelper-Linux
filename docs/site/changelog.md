@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.5.7 (2026-12-11)
 
 ### Fixed
 - XG Mobile with the RX 6850M XT dock (issue #1): switching it off failed after it had been switched on without a reboot. The GV301RA's firmware tables show that switching on, the firmware checks for 20 seconds that the dock answers through its PCIe root port, and reports the switch as only partly done when it doesn't. That likely happened because Linux had the port asleep. In the tester's runs, every partly done switch-on was followed by a refused switch-off until a restart. The helper now keeps the dock's root port awake during the switch and while the dock is on, which should stop the partial result. Whether switching off then works is untested on real hardware.
