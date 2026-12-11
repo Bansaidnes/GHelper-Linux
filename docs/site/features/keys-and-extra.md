@@ -93,7 +93,7 @@ If the app cannot read any hotkey device and the desktop has no shortcut support
 
 ### Keys that no driver reports
 
-No mainline driver reports M1, M2 or Fn+C, so the app cannot see those keys by itself. M3 (`KEY_MICMUTE`) and Fn+NumpadEnter are reported by the WMI device. Fn+F5 defaults to Mode and has no row in Extra.
+No mainline driver reports M1, M2 or Fn+C, so the app cannot see those keys by itself. M3 (`KEY_MICMUTE`) and Fn+NumpadEnter are reported by the WMI device. Fn+F5 defaults to Mode and has no row in Extra. On recent kernels `asus-wmi` switches the power profile on Fn+F5 itself, and the app follows that change with its mode popup (see [Performance modes](features/performance-modes.md)).
 
 For any key the app does not see, bind a desktop shortcut to the command line. `--key` runs whatever action that key is bound to in Extra. It takes `m1` to `m5`, `fn_f4`, `fn_f5`, `fnc` (Fn+C), `fnv` (Fn+V), `fne` (Fn+NumpadEnter), `cc` and `paddle`:
 
