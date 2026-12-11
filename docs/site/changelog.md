@@ -9,7 +9,7 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ### Fixed
 
-- Game mode: a process that exited while the app looked for games (seen every few minutes in normal use) stopped that check with an error, so a game starting then was noticed a check later.
+- Game mode: a process that exited while the app looked for games stopped that check with an error, so a game starting then was noticed a check later.
 - Extra: the "While a game runs" checkbox sat out of line with the ones above it and was drawn cut off.
 
 ## 0.5.5 (2026-12-10)
