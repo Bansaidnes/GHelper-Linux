@@ -38,6 +38,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--show", action="store_true", help="open the main window")
     p.add_argument("--mode", metavar="MODE", help="next, prev, silent, balanced, turbo or a custom mode id")
     p.add_argument("--gpu", choices=["eco", "standard", "optimized", "ultimate"])
+    p.add_argument("--charge-full", action="store_true", dest="charge_full",
+                   help="charge to 100%% once (again: back to the charge limit)")
+    p.add_argument("--status", action="store_true", help="print the current mode, GPU mode, temperatures, fans...")
+    p.add_argument("--json", action="store_true", help="with --status: one JSON object")
     p.add_argument("--charge", nargs="?", const="saved", metavar="N",
                    help="set the charge limit to N percent; without N apply the saved limit")
     p.add_argument("--refresh", choices=["toggle", "auto", "low", "high"])
@@ -75,9 +79,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 def ops_of(a) -> list:
     """The machine-changing operations in the order upstream's hotkeys would apply them."""
-    return [(k, getattr(a, k)) for k in ("import_windows", "mode", "gpu", "charge", "refresh", "kbd", "aura", "overlay",
-                                    "speakers")
-            if getattr(a, k) is not None]
+    ops = [(k, getattr(a, k)) for k in ("import_windows", "mode", "gpu", "charge", "refresh", "kbd", "aura", "overlay",
+                                       "speakers")
+           if getattr(a, k) is not None]
+    if getattr(a, "charge_full", False):
+        ops.append(("charge_full", "toggle"))
+    return ops
 
 
 def appimage_install(arg: str) -> int:
@@ -122,6 +129,23 @@ def main(argv=None) -> int:
         except OSError as e:
             print(f"{argv[0]}: {e}", file=sys.stderr)
             return 127
+    if a.status:
+        logging.basicConfig(level=logging.ERROR)
+        from . import status
+        sys.stdout.write(status.render(a.json))
+        return 0
+    if a.action:
+        from . import hotkeys
+        if a.action not in hotkeys.ACTIONS and a.action not in ("kbd_idle", "kbd_wake"):
+            print(f"ghelper-linux: unknown action {a.action!r}. Actions: " + ", ".join(sorted(hotkeys.ACTIONS)),
+                  file=sys.stderr)
+            return 2
+    if a.open:
+        from .ui import windows
+        if a.open not in windows.names():
+            print(f"ghelper-linux: unknown window {a.open!r}. Windows: " + ", ".join(sorted(windows.names())),
+                  file=sys.stderr)
+            return 2
     if a.diagnostics:
         from . import config
         from .backend import diagnostics

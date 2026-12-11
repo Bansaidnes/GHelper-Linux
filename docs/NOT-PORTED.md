@@ -166,7 +166,7 @@ Only the GU605CW (asusd, single-zone RGB, LampArray with one lamp) was available
 ## Hotkeys, bindings and Extra
 
 ### Not ported
-- **Shift-modifier reverse cycling** (aura / performance with Shift held, `InputDispatcher.KeyProcess`) — a hotkey read from evdev carries no modifier state.
+- **Shift-modifier reverse cycling** (aura / performance with Shift held, `InputDispatcher.KeyProcess`) — a hotkey read from evdev carries no modifier state. Bind `ghelper-linux --mode prev` or `--aura prev` to a desktop shortcut instead.
 - **Hotkey hook of Ctrl+Shift+F-keys, Alt+F-key profile/XGM/Ally hotkeys** (`KeyboardHook.cs`, `RegisterKeys`) — Windows RegisterHotKey; on Linux the desktop's shortcut settings or the `--mode/--gpu/--action` CLI replace them. M4 and Ctrl+Shift+F5 stay registered through shortcuts.py.
 - **Overlay action, ProArt/TUF/Z13 Fn-row remaps, Fn+Esc/Win/Arrow lock events** (`HandleOptimizationEvent`) — Windows Armoury services or desktop-handled keys; the kernel already maps them.
 - **M1/M2/M3 and Fn+C reading** — no mainline driver reports them (M3 mic key and Fn+NumpadEnter reach us only when the user rebinds them; Fn+C has no event code). The rows and actions exist; they run via `ghelper-linux --key <name>` from a desktop shortcut.
@@ -322,7 +322,7 @@ Upstream: `app/Display/*` (ScreenControl, VisualControl, ScreenCCD, ColorProfile
 - **FPS counter in the overlay** (Helpers/OSDBase.cs, ETW) - needs ETW; MangoHud/FPS is out of scope. Logged only.
 - **Overlay drag, Ctrl+Shift+Alt hotkeys and wheel resize** (Helpers/OSDBase.cs) - Wayland gives no global input or client-side positioning; a four-corner position setting in the overlay config stands in.
 - **Foreground-game detection for "game only"** (Helpers/OSDBase.cs) - replaced by a heuristic (wine, reaper, gamescope processes), not window focus.
-- **CPU package power in the overlay** (Helpers/OSDBase.cs) - RAPL energy counters are root-only; not shown.
+- **CPU package power in the overlay** (Helpers/OSDBase.cs) - *Partial*: RAPL energy counters are root-only on current kernels, so it is shown only where they can be read.
 - **Overlay exclude list** (Helpers/OSDBase.cs) - depends on foreground-process lookup.
 - **Upstream cpu/gpu/uv/services/colors/autoupdate CLI args** (Program.cs) - `--open` and `--tab` cover the windows; services and colors are Windows-only.
 - **Auto-download and self-update** (Updates/AutoUpdateControl.cs) - *partial*. Upstream downloads a zip and swaps the exe with PowerShell. The AppImage does the same: it downloads the release's AppImage, checks it against the release's SHA-256, renames it over itself and restarts. A git checkout installed with install.sh updates itself instead (fast-forward to the release tag, `install.sh --user`, `pkexec install.sh --system` when root files changed, restart). Distribution packages are left to the package manager.
@@ -356,7 +356,6 @@ What each desktop lacks in the desktop abstraction layer (`ghelper_linux/desktop
 - **Clamshell mode toggle** (GNOME) — lid handling lives in logind (`HandleLidSwitchExternalPower`), which can't be changed without root and has no per-user GNOME setting.
 - **Window placement (bottom-right, sub-windows to the left)** (GNOME) — Mutter has no scripting API for third-party window rules; the GNOME Shell extension route needs a separate extension.
 - **Visual modes (Vivid / sRGB / Eyecare)** (GNOME) — Mutter exposes no per-output colour-profile-source switch; Night Light alone can't reproduce the modes.
-- **HDR toggle** (GNOME) — Mutter's colour-mode property is not wired up here yet.
 - **Keyboard shortcuts take effect only after gsettings registration** (GNOME) — they are custom keybindings (`ghelper-linux-*` entries); other custom bindings are left untouched.
 
 ### wlroots (Sway, Hyprland, river, labwc, ...)

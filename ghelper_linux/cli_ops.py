@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from . import actions, osd
 
-OWN = ("charge", "aura", "overlay", "import_windows", "speakers")
+OWN = ("charge", "charge_full", "aura", "overlay", "import_windows", "speakers")
 
 
 def charge_limit(ctl, value) -> str:
@@ -39,6 +39,11 @@ def run_ops(ctl, ops: list, overlay=None) -> list[str]:
             out.append("imported modes: " + ", ".join(added) if added else "no new custom modes to import")
         elif kind == "charge":
             out.append(charge_limit(ctl, val))
+        elif kind == "charge_full":
+            from .backend.battery import FullCharge
+            fc = FullCharge(ctl)
+            fc.toggle()
+            out.append("full charge once: " + ("on (back to the limit when full)" if fc.on else "off"))
         elif kind == "aura":
             if val not in ("next", "prev"):
                 raise ValueError("--aura takes next or prev")

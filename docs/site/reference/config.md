@@ -102,6 +102,8 @@ This table lists the keys that matter most. Values are `0` or `1` for switches, 
 | `fan_rpm` | Show fan speed as RPM instead of percent. |
 | `fan_clamp` | "Clamp to grid": keep each fan curve point inside its 10 degree column. |
 | `fan_scale` | Percent scale applied to curves when they are written. Default `100`. |
+| `fan_max_0`, `fan_max_1`, `fan_max_2` | The CPU, GPU and middle fan's speed at 100%, in hundreds of RPM (`62` = 6200 RPM). Set by Calibrate or Max RPM; only the RPM labels use it. |
+| `fan_max_manual` | `1` when the values above were typed in with Max RPM rather than measured. |
 | `min_uv`, `max_uv`, `min_igpu_uv`, `max_igpu_uv`, `min_temp`, `max_temp` | Override the AMD slider ranges. |
 
 ### Battery
@@ -181,6 +183,8 @@ See [Speakers](features/speakers.md).
 | `slash_custom`, `slash_dim` | The custom Slash pattern and the dimming level on low battery. |
 | `mouse_battery` | Show the mouse battery percentage on the main window. Default on. |
 | `mouse_aura_sync` | Copy the laptop keyboard lighting to mice. |
+| `backlight_type`, `rear_mode` | Lighting details some keyboards and lightbars report or remember. Set by the app. |
+| `eco_outputs_off`, `eco_cw_display_switch` | Monitors on the NVIDIA GPU that Eco turned off, and whether it paused cardwire's external-display switch. Both are put back when you leave Eco. Set by the app. |
 | `ally` | An object with the ROG Ally controller settings. See [ROG Ally](features/ally.md). |
 
 ### Model overrides

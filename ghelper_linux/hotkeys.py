@@ -37,6 +37,7 @@ ACTIONS = {
     # not upstream: kept from the first Linux version and used by --action / the tray
     "controller": "Controller Mode", "ally_fps": "FPS Limit",
     "screen": "Toggle refresh rate", "gpu": "Toggle Eco / Standard", "camera": "Toggle Camera",
+    "matrix_brightness": "AniMe Matrix / Slash brightness",
 }
 UPSTREAM_ORDER = ["volume_down", "volume_up", "backlight_down", "backlight_up", "mute", "screenshot", "play",
                   "aura", "mode", "screen_off", "lock", "miniled", "fnlock", "brightness_down", "brightness_up",

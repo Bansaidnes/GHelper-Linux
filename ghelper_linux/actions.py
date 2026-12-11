@@ -169,6 +169,14 @@ def run(ctl, action: str):
         else:
             c.toggle_fps()
             osd.show(f"FPS Limit {c.fps_text()}", "video-display")
+    elif action == "matrix_brightness":
+        from .services.matrix import BRIGHTNESS, control
+        c = control(ctl)
+        if c.matrix is None and c.slash is None:
+            osd.show("No AniMe Matrix or Slash on this laptop", "input-keyboard")
+            return
+        lvl = c.cycle_brightness(1) if c.brightness < 3 else c.cycle_brightness(-3)    # Off, Dim, Medium, Bright, Off...
+        osd.show(f"{'Slash' if c.slash is not None else 'AniMe Matrix'}: {BRIGHTNESS[lvl]}", "input-keyboard")
     elif action == "camera":
         on = toggles.camera_toggle()
         osd.show("Camera " + ("On" if on else "Off"), "camera-web")

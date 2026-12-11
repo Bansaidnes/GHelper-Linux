@@ -8,6 +8,10 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 ## Unreleased
 
 ### Added
+- `ghelper-linux --status` (and `--status --json` for Waybar, Polybar and scripts): mode, GPU mode, charge limit, refresh rate, temperatures, fans and battery, whether or not the app is running.
+- `ghelper-linux --charge-full`: charge to 100% once, as the button in the Battery section.
+- A hotkey action that steps the AniMe Matrix or Slash brightness (Off, Dim, Medium, Bright).
+- Diagnostics list every firmware attribute with its range, and the kernel's power profiles.
 
 - AppStream metadata (`io.github.Bansaidnes.GHelper_Linux`), installed by the AUR package and included in the AppImage, so software centres such as Discover and GNOME Software can show the app with its description and screenshots.
 
@@ -37,6 +41,8 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - Extra: "Keep app window always on top" and "Auto Toggle Clamshell Mode" only appear where the desktop supports them (KDE), instead of doing nothing elsewhere.
 - Dialogs: the display-mode change says the laptop restarts now and offers Restart now / Cancel; the update prompt offers Update now / Later / Skip this version (closing it used to skip the version for good); the tray's GPU dialogs use the same wording as the GPU panel, and the tray says when a switch starts.
 - Keyboard and screen readers: buttons show a focus ring when reached with Tab, icon-only buttons have names, Calibrate, Max RPM and the Bindings help can be reached with Tab, and controls that are off for a while (Auto Apply, MiniLED with HDR on, Motion Sync at 8000 Hz, the loudness leveler) say why in their tooltip.
+- `--action` and `--open` with a misspelled name now exit with code 2 and list the valid names; before, the running app ignored them silently.
+- Docs: the command line, config and "not ported" pages match the app again (`--xgm-kde`, `--xgm-report`, `--open speakers`, Max RPM keys, GNOME HDR, overlay CPU power).
 - Wording: tooltips describe what a control does instead of the command behind it; US spelling throughout the UI (color, leveler); a typo in the mouse profile import error.
 - Extra: the "While a game runs" checkbox sat out of line with the ones above it and was drawn cut off.
 

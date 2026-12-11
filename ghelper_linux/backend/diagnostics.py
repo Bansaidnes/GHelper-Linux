@@ -77,6 +77,7 @@ def build(cfg: dict | None = None) -> str:
         ("Firmware switches", R._attrs()),
         ("PCI GPUs", R._pci()),
         ("dGPU power", _dgpu_power()),
+        ("Firmware attributes and power profiles", _armoury_all()),
         ("Services", R._services()),
         ("Audio", _audio()),
         ("Conflicting tools", _conflicts(cfg)),
@@ -87,6 +88,21 @@ def build(cfg: dict | None = None) -> str:
     for title, rows in sections:
         out += [f"**{title}**", "```", *rows, "```", ""]
     return redact("\n".join(out).rstrip() + "\n")
+
+
+def _armoury_all() -> list[str]:
+    """Every asus-armoury attribute with its value and range, and the kernel's platform profiles: new kernels add
+    attributes (CPU cores, power limits) that a report then shows without access to the laptop."""
+    rows = []
+    for d in sorted(sysfs.glob(f"{R.ARMOURY}/*/current_value")):
+        name = d.split("/")[-2]
+        rng = [f"{k} {sysfs.read(d[:-13] + k)}" for k in ("min_value", "max_value", "possible_values")
+               if sysfs.read(d[:-13] + k) is not None]
+        rows.append(f"{name} = {sysfs.read(d) or '?'}" + (f"  ({', '.join(rng)})" if rng else ""))
+    choices = sysfs.read("/sys/firmware/acpi/platform_profile_choices")
+    rows.append(f"platform_profile = {sysfs.read('/sys/firmware/acpi/platform_profile') or '?'}  "
+                f"(choices: {choices or '?'})")
+    return rows or ["no asus-armoury attributes"]
 
 
 def _dgpu_power() -> list[str]:
