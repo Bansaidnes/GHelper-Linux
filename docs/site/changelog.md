@@ -8,8 +8,8 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 ## Unreleased
 
 ### Changed
-- dGPU missing in Standard (GU605, H7606): as a precaution, the root helper's fix keeps the PCIe root ports with a hotplug slot awake while it sets the firmware's dGPU switch again, then gives them their old power setting back. In the GV301RA's firmware tables, powering the dGPU on waits up to 20 seconds for it to answer through its root port, the same check a sleeping port broke for the XG Mobile (issue #1). The GU605's and H7606's firmware wasn't read, and this is untested on a laptop in that state.
-- Fan calibration waits 100 ms after switching to Turbo before writing the full-speed curves, as mode changes already do. In the GV301RA's tables, the mode switch sends the embedded controller several commands, and a write that finds it busy for 20 ms is dropped.
+- Fans and Power: Dynamic Boost values below 5 W show as **Off**. ASUS's firmware turns Dynamic Boost off for any value under 5 instead of setting it (seen in the GU605CW's and GV301RA's firmware tables), so "1W" to "4W" were wrong on models whose slider starts at 0.
+- Fan calibration waits 100 ms after switching to Turbo before writing the full-speed curves, the same order mode changes already use.
 
 ## 0.5.8 (2026-12-11)
 

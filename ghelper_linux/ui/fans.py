@@ -415,7 +415,7 @@ class FansWindow(QWidget):
         self.gpu_rows: dict[str, SliderRow] = {}
         for key, label, unit in (("nv_tgp", "GPU Power", "W"), ("nv_dynamic_boost", "Dynamic Boost", "W"),
                                  ("nv_temp_target", "Thermal Target", "°C")):
-            fmt = self._tgp_fmt if key == "nv_tgp" else None
+            fmt = self._tgp_fmt if key == "nv_tgp" else power.boost_text if key == "nv_dynamic_boost" else None
             r = SliderRow(label, unit, fmt=fmt)
             r.released.connect(lambda v, k=key: self.limit_changed(k, v))
             r.setVisible(power.resolve(key, self.armoury) is not None)

@@ -248,6 +248,15 @@ def visible_cpu_keys(keys, amd: bool, all_amd: bool, ryzen_power: bool) -> list[
     return out
 
 
+BOOST_OFF_BELOW = 5
+
+
+def boost_text(value: int) -> str:
+    """Dynamic Boost label. Below 5 W the firmware turns Dynamic Boost off instead of setting a value (DEVS
+    0x001200C0 in the GV301RA's and GU605CW's tables: DBAC/DBDC = 1, AMAT = 0), so 1-4 W would be wrong."""
+    return "Off" if value < BOOST_OFF_BELOW else f"{value}W"
+
+
 def tgp_text(value: int, base_tgp: int | None, lo: int) -> str:
     """GPU Power label relative to nv_base_tgp (VisualiseGPUSettings: base + value). The kernel's
     asus-armoury tables report nv_tgp as a total starting at the base (min == base); upstream's

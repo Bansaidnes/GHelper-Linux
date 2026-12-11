@@ -135,7 +135,7 @@ These three sliders write `asus-armoury` firmware attributes. Each is shown only
 | Slider | Attribute | Notes |
 |---|---|---|
 | GPU Power | `nv_tgp` | Total graphics power. See below. |
-| Dynamic Boost | `nv_dynamic_boost` | NVIDIA Dynamic Boost limit, in watts. |
+| Dynamic Boost | `nv_dynamic_boost` | NVIDIA Dynamic Boost limit, in watts. The firmware turns Dynamic Boost off below 5 W, so those values show as Off. |
 | Thermal Target | `nv_temp_target` | Temperature target in °C. |
 
 The range comes from the firmware. If the firmware gives no maximum, a per-model range is used. The defaults are 5 to 25 W for Dynamic Boost, 75 to 87 °C for the thermal target and 0 to 75 W for GPU Power. Some models override them. Hover over a slider to see its range and default.

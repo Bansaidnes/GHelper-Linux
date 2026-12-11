@@ -280,3 +280,9 @@ def test_calibration_ignores_fans_that_never_reached_full_speed(monkeypatch):
     # stored before this fix: ignored on read; models without a table entry keep what they measured
     assert sensors.fan_max("GU605CW", 1, {"fan_max_1": 34}) == 62
     assert sensors.fan_max("UNKNOWN1", 0, {"fan_max_0": 34}) == 34
+
+
+def test_dynamic_boost_below_5_w_reads_off():
+    """The firmware turns Dynamic Boost off for any value under 5 (GV301RA and GU605CW tables)."""
+    from ghelper_linux.backend import power
+    assert [power.boost_text(v) for v in (0, 4, 5, 25)] == ["Off", "Off", "5W", "25W"]
