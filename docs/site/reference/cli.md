@@ -40,7 +40,7 @@ If the desktop has no system tray, the main window opens even with `--tray`.
 | `--mode MODE` | `silent`, `balanced`, `turbo`, `next`, `prev`, or a custom mode id such as `custom3` | Switches the performance mode. `next` and `prev` cycle through all modes. |
 | `--gpu MODE` | `eco`, `standard`, `optimized`, `ultimate` | Switches the GPU mode. Ultimate needs a MUX model and a reboot. |
 | `--charge [N]` | `N` from 40 to 100 | Sets the charge limit. Without `N`, applies the saved limit. |
-| `--charge-full` | | Charges to 100% once, then goes back to the charge limit when the battery is full. Run it again to cancel. |
+| `--charge-full` | | Charges to 100% once. While the app is running, it goes back to the charge limit when the battery is full; without the app, asusd puts back its own limit after its one-time charge, or run the command again. Run it again to cancel. |
 | `--refresh VALUE` | `toggle`, `auto`, `low`, `high` | Sets the screen refresh rate. |
 | `--kbd DIRECTION` | `up`, `down` | Changes the keyboard backlight brightness by one step. |
 | `--aura DIRECTION` | `next`, `prev` | Cycles the keyboard lighting mode. |

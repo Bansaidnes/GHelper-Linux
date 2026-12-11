@@ -43,7 +43,7 @@ def run_ops(ctl, ops: list, overlay=None) -> list[str]:
             from .backend.battery import FullCharge
             fc = FullCharge(ctl)
             fc.toggle()
-            out.append("full charge once: " + ("on (back to the limit when full)" if fc.on else "off"))
+            out.append("full charge once: " + ("on (back to the limit when full, while the app runs)" if fc.on else "off"))
         elif kind == "aura":
             if val not in ("next", "prev"):
                 raise ValueError("--aura takes next or prev")
