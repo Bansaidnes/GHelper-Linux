@@ -19,6 +19,7 @@ change instead of waiting out every timeout."""
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from collections import deque
@@ -88,6 +89,7 @@ class AsusHeadset:
         self.cfg = cfg if cfg is not None else {}
         self._save = save or (lambda: None)
         self.numbered = has_numbered_report(type(self), dev)
+        self.framing: str | None = None        # without a report id: DROP or KEEP, once the headset answered
         self.channel = (Channel(dev, self.report_id, self.packet_size, timeout=self.timeout) if self.numbered else
                         Channel(dev, 0, self.packet_size + 1, timeout=self.timeout))
         self.lock = threading.RLock()          # one request/answer at a time
@@ -129,42 +131,74 @@ class AsusHeadset:
         self._save()
 
     # ---------------------------------------------------------------- transport
-    def _wire(self, packet: bytes) -> bytes:
-        """A protocol packet (0xCC first) as hidraw takes it: as is with a numbered report; with an unnumbered one,
-        0 (no report id) and then the command, 64 bytes of it."""
+    # Without a report id, which of two framings the headset takes isn't known from Windows G-Helper's source: the
+    # 0xCC in the report-id slot dropped (as Windows drops a report-id byte; the Delta S Wireless's receiver works
+    # so), or kept as the first byte of the 64. The first exchange tries the first and, when nothing answers, the
+    # second; the one that answers is kept (self.framing).
+    DROP, KEEP = "0xCC dropped", "0xCC kept"
+
+    def _wire(self, packet: bytes, framing: str | None = None) -> bytes:
+        """A protocol packet (0xCC first, 64 bytes) as hidraw takes it: as is with a numbered report; without a
+        report id, 0 ("no report id", which the kernel doesn't send) and 64 bytes of report."""
         if self.numbered:
             return packet
+        if (framing or self.framing or self.DROP) == self.KEEP:
+            return b"\0" + packet
         return b"\0" + packet[1:] + b"\0"
 
+    def _align(self, raw: bytes, framing: str | None = None) -> bytes:
+        """An answer laid out as upstream reads it (report id slot first, the command echo at bytes 1-2). The
+        channel already puts a 0 in front of a report without id; with 0xCC kept, the 0xCC is in the data."""
+        if not self.numbered and (framing or self.framing) == self.KEEP:
+            return raw[1:] + b"\0"
+        return raw
+
+    def _exchange(self, packet: bytes, framing: str | None) -> bytes:
+        """One request and its echo (up to three stray reports skipped). ChannelTimeout when nothing answers;
+        the aligned answer otherwise (its echo is checked by the caller)."""
+        ch = self.channel
+        ch.drain()
+        wire = self._wire(packet, framing)
+        self.trace.append("OUT " + hexs(wire[:17]) + (f" ({framing})" if framing else ""))
+        log.debug("%s OUT: %s", self.name, hexs(wire[:17]))
+        ch.write(wire)
+        raw = ch.read()
+        resp = self._align(raw, framing)
+        for _ in range(3):
+            if resp[1:3] == packet[1:3] or resp[1:3] == b"\xff\xaa":
+                break
+            self.trace.append("EVT " + hexs(raw[:17]))
+            raw = ch.read()
+            resp = self._align(raw, framing)
+        self.trace.append("IN  " + hexs(raw[:17]))
+        log.debug("%s IN:  %s", self.name, hexs(raw[:17]))
+        return resp
+
     def write_for_response(self, packet: bytes) -> bytes:
-        """WriteForResponse: send one report and read until its echo (up to three stray reports are skipped).
-        Raises HeadsetError when nothing answers; a refusal (FF AA) is recorded and returned, since upstream's
-        sequences carry on past it."""
+        """WriteForResponse: send one report and read until its echo. Raises HeadsetError when nothing answers; a
+        refusal (FF AA) is recorded and returned, since upstream's sequences carry on past it."""
         size = self.packet_size
         packet = bytes(packet)[:size].ljust(size, b"\0")
         with self.lock:
-            ch = self.channel
-            ch.drain()
-            self.trace.append("OUT " + hexs(packet[:16]))
-            log.debug("%s OUT: %s", self.name, hexs(packet[:16]))
-            try:
-                ch.write(self._wire(packet))
-                resp = ch.read()
-                for _ in range(3):
-                    if resp[1:3] == packet[1:3] or resp[1:3] == b"\xff\xaa":
-                        break
-                    self.trace.append("EVT " + hexs(resp[:16]))
-                    resp = ch.read()
-            except ChannelTimeout as e:
-                self.last_echo = False
-                self.trace.append("no answer")
-                raise HeadsetError(f"{self.name} did not answer") from e
-            except hid.HidError:
-                self.last_echo = False
-                self.trace.append("I/O error")
-                raise
-            self.trace.append("IN  " + hexs(resp[:16]))
-            log.debug("%s IN:  %s", self.name, hexs(resp[:16]))
+            tries = [None] if self.numbered or self.framing else [self.DROP, self.KEEP]
+            resp = b""
+            for framing in tries:
+                try:
+                    resp = self._exchange(packet, framing)
+                except ChannelTimeout as e:
+                    self.trace.append("no answer")
+                    if framing != tries[-1]:
+                        continue
+                    self.last_echo = False
+                    raise HeadsetError(f"{self.name} did not answer") from e
+                except hid.HidError:
+                    self.last_echo = False
+                    self.trace.append("I/O error")
+                    raise
+                if framing and (resp[1:3] == packet[1:3] or b"\xff\xaa" in (resp[1:3], resp[5:7])):
+                    self.framing = framing
+                    log.info("%s: answers with %s", self.name, framing)
+                break
             if resp[1:3] == b"\xff\xaa" or resp[5:7] == b"\xff\xaa":
                 self.last_echo = True
                 self.refused.append(hexs(packet[:8]))
@@ -353,7 +387,8 @@ class AsusHeadset:
         rows = [f"{self.name} on {d.node} (usb interface {d.interface or '?'})",
                 f"output reports {sorted(f'{k:#04x}:{v}' for k, v in d.reports.output.items())} "
                 f"input reports {sorted(f'{k:#04x}:{v}' for k, v in d.reports.input.items())}, "
-                f"{'report id 0xCC' if self.numbered else 'no report id (0xCC dropped)'}",
+                f"{'report id 0xCC' if self.numbered else 'no report id, ' + (self.framing or 'framing not found yet')}",
+                f"report descriptor {descriptor_hex(d)}",
                 f"opened: {'yes' if self.ready else 'no ' + self.open_error}",
                 f"last request answered: {({True: 'yes', False: 'no', None: 'none sent'})[self.last_echo]}",
                 f"refused commands: {', '.join(self.refused) or 'none'}",
@@ -475,6 +510,15 @@ class DeltaS(Clavis):
 
 # ported models, by product id (DetectAllAsusHeadsets); the others in upstream's list are not ported yet
 HEADSETS: dict[int, type[AsusHeadset]] = {DeltaS.pid: DeltaS}
+
+
+def descriptor_hex(dev) -> str:
+    """The node's raw HID report descriptor (diagnostics: settles report ids and sizes without guessing)."""
+    try:
+        with open(os.path.join(dev.sys, "device", "report_descriptor"), "rb") as f:
+            return f.read().hex(" ")
+    except (OSError, TypeError):
+        return "(unreadable)"
 
 
 def has_numbered_report(cls: type[AsusHeadset], dev: hid.Device) -> bool:

@@ -258,35 +258,72 @@ def test_a_node_without_the_0xcc_output_report_is_not_the_headset():
     assert not matches(DeltaS, dev)
 
 
-def test_without_a_report_id_the_0xcc_is_dropped_on_the_wire(monkeypatch):
-    """hidraw on an interface without report ids: write 0 + 64 bytes of command (the kernel drops the 0), read
-    64 bytes back. Windows drops upstream's 0xCC the same way, so the command starts one byte earlier."""
-    from ghelper_linux.backend.peripherals import headset as hs_mod
+def _unnumbered(monkeypatch, answers_when):
+    """A Delta S control interface without report ids (FrenchThylacine's 1.4) behind the real channel code: it
+    echoes a command's first bytes only when `answers_when(wire)` is true."""
     dev = SimpleNamespace(node="/dev/hidraw7", vid=0x0B05, pid=0x1943, fake=False, sys="", interface="1.4",
                           name="Asus ROG DELTA S", reports=hid.Reports(output={0x00: 64}, input={0x00: 64}))
     h = DeltaS(dev, {}, None)
-    assert not h.numbered and h.channel.rid == 0
     wrote, pending = [], []
 
     def fake_write(fd, data):
-        wrote.append(bytes(data))
-        pending.append(bytes(data[1:3]) + bytes(62))      # the headset echoes the command, 64 bytes
+        data = bytes(data)
+        wrote.append(data)
+        if answers_when(data):
+            pending.append(data[1:4] + bytes(61))           # 64 bytes back, no report id in front
         return len(data)
-
-    def fake_read(fd, n):
-        return pending.pop(0)
     monkeypatch.setattr(channel.os, "open", lambda *a: 99)
     monkeypatch.setattr(channel.os, "write", fake_write)
-    monkeypatch.setattr(channel.os, "read", fake_read)
+    monkeypatch.setattr(channel.os, "read", lambda fd, n: pending.pop(0))
     monkeypatch.setattr(channel.select, "select", lambda r, w, x, t: (r if pending else [], [], []))
+    h.timeout = h.channel.timeout = 0.05
+    return h, wrote
+
+
+def test_without_a_report_id_the_0xcc_is_dropped_on_the_wire_first(monkeypatch):
+    """hidraw on an interface without report ids takes 0 + 64 bytes of report (the kernel doesn't send the 0).
+    The receiver of the Delta S Wireless takes the commands without 0xCC, so that framing goes first."""
+    h, wrote = _unnumbered(monkeypatch, lambda w: w[1] != 0xCC)
+    assert not h.numbered and h.channel.rid == 0
     resp = h.write_for_response(bytes([0xCC, 0x51, 0x10, 0x00, 0x00, 0x01]))
     assert wrote == [bytes([0x00, 0x51, 0x10, 0x00, 0x00, 0x01]) + bytes(59)] and len(wrote[0]) == 65
-    assert resp[1:3] == b"\x51\x10" and h.last_echo is True
-    assert any("no report id" in r for r in h.diagnostics())
+    assert resp[1:3] == b"\x51\x10" and h.last_echo is True and h.framing == DeltaS.DROP
     h.write_stream(bytes([0xCC, 0x60, 0x20, 0x00, 0x00, 1, 2, 3]))
     assert wrote[-1][:8] == bytes([0x00, 0x60, 0x20, 0x00, 0x00, 1, 2, 3]) and len(wrote[-1]) == 65
-    assert hs_mod.has_numbered_report(DeltaS, dev) is False
+    rows = h.diagnostics()
+    assert any("no report id, 0xCC dropped" in r for r in rows) and any("OUT 00-51-10" in r for r in rows)
 
+
+def test_without_a_report_id_0xcc_kept_is_tried_when_dropping_it_gets_no_answer(monkeypatch):
+    h, wrote = _unnumbered(monkeypatch, lambda w: w[1] == 0xCC)
+    resp = h.write_for_response(bytes([0xCC, 0x51, 0x10, 0x00, 0x00, 0x01]))
+    assert [w[:3] for w in wrote] == [bytes([0, 0x51, 0x10]), bytes([0, 0xCC, 0x51])]
+    assert all(len(w) == 65 for w in wrote)
+    assert resp[1:3] == b"\x51\x10" and h.framing == DeltaS.KEEP
+    h.write_for_response(bytes([0xCC, 0x60, 0x10, 0x00, 0x00, 0x00]))     # found: no second try
+    assert wrote[-1][:3] == bytes([0, 0xCC, 0x60]) and len(wrote) == 3
+
+
+def test_a_headset_that_answers_neither_framing_is_reported(monkeypatch):
+    h, wrote = _unnumbered(monkeypatch, lambda w: False)
+    with pytest.raises(HeadsetError):
+        h.write_for_response(bytes([0xCC, 0x51, 0x10]))
+    assert len(wrote) == 2 and h.framing is None and h.last_echo is False
+
+
+def test_his_three_interfaces_pick_the_control_one(monkeypatch):
+    """FrenchThylacine's Delta S: three hidraw nodes, only interface 1.4 has an output report (64 bytes, no id)."""
+    from ghelper_linux.backend.peripherals import provider as prov
+    nodes = [SimpleNamespace(node=f"/dev/hidraw{n}", vid=0x0B05, pid=0x1943, fake=True, sys="", interface=i,
+                             name="Asus ROG DELTA S", reports=hid.Reports(output=o, input={0x00: 64}))
+             for n, i, o in ((6, "1.3", {}), (7, "1.4", {0x00: 64}), (8, "1.5", {}))]
+    monkeypatch.setattr(prov.hid, "find_all", lambda *a, **k: list(nodes))
+    monkeypatch.setattr(channel, "RESPONDER", lambda d, p: bytes(p[:4]))
+    p = Peripherals({})
+    p.scan()
+    hs = p.headset_snapshot()
+    assert [h.path for h in hs] == ["/dev/hidraw7"] and not hs[0].numbered
+    p.close()
 
 def test_headset_sync_follows_its_own_setting(fx):
     p = Peripherals({})

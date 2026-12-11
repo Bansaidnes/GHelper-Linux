@@ -55,9 +55,12 @@ def _headsets() -> list[str]:
     try:
         from .. import hid
         from .peripherals import HEADSETS, peripherals
+        from .peripherals.headset import descriptor_hex
         for d in hid.find_all(hid.ASUS_VID, list(HEADSETS)):
             rows.append(f"{d.node} {d.pid:04x} {d.name!r} interface {d.interface or '?'} "
-                        f"output {sorted(f'{k:#04x}:{v}' for k, v in d.reports.output.items())}")
+                        f"output {sorted(f'{k:#04x}:{v}' for k, v in d.reports.output.items())} "
+                        f"input {sorted(f'{k:#04x}:{v}' for k, v in d.reports.input.items())}")
+            rows.append(f"  descriptor {descriptor_hex(d)}")
         for h in peripherals().headset_snapshot():
             rows += h.diagnostics()
     except Exception as e:  # noqa: BLE001

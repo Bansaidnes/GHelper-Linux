@@ -8,7 +8,8 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 ## Unreleased
 
 ### Fixed
-- The ROG Delta S wasn't found when its control interface has 64-byte reports without a report number, as on FrenchThylacine's headset. Upstream's packets start with `0xCC` in the report-number slot, which Windows drops on such an interface, so the commands now go out the same way: `0xCC` dropped, the rest unchanged. Headsets with a numbered `0xCC` report work as before.
+- The ROG Delta S wasn't found when its control interface has 64-byte reports without a report number, as on FrenchThylacine's headset. Upstream's packets put `0xCC` where the report number goes, and its source doesn't settle how such an interface takes them. The first command is sent with `0xCC` dropped (as the Delta S Wireless's receiver takes them) and, if nothing answers, with `0xCC` as the first byte; the one that answers is kept. Untested on hardware. Headsets with a numbered `0xCC` report work as before.
+- **Copy diagnostics** shows each headset interface's raw report descriptor and the exact bytes sent and received.
 
 ### Changed
 - The battery percentage under each mouse or headset on the main window is hidden by default, as on Windows. The battery gauge stays; set `mouse_battery` to `1` in the config to show the percentage again.
