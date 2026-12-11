@@ -147,7 +147,7 @@ class SpeakersWindow(QWidget):
         root.addWidget(HeaderBar(None, "Loudness"))
         lay = QVBoxLayout()
         lay.setContentsMargins(px(21), px(5), px(11), px(5))
-        self.check_loud = QCheckBox("Loudness leveller (louder, steadier volume, like Windows)")
+        self.check_loud = QCheckBox("Loudness leveler (louder, steadier volume, like Windows)")
         self.check_loud.setFixedHeight(px(42))
         self.check_loud.toggled.connect(self._loud)
         lay.addWidget(self.check_loud)

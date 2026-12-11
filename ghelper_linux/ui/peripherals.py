@@ -21,7 +21,7 @@ from ..backend.peripherals.values import (MODE_NAMES, ZONE_NAMES, Debounce, Dire
 from ..services.peripherals import bridge
 from .aura_widgets import pick_color
 from .peripherals_widgets import Background, DpiButton, ExpSlider, commit_on_release
-from .theme import FORE_MAIN, ColorButton, Picture, RButton, Slider, combo, draw_icon, icon, px, title_row
+from .theme import FORE_MAIN, ColorButton, Picture, RButton, Slider, combo, draw_icon, enable, icon, px, title_row
 
 log = logging.getLogger("ghelper")
 
@@ -684,7 +684,7 @@ class MouseWindow(QWidget):
         m = self.mouse
         at8k = m.polling == PollingRate.HZ8000
         self.check_motion.blockSignals(True)
-        self.check_motion.setEnabled(not at8k)
+        enable(self.check_motion, not at8k, "Not available at 8000 Hz polling")
         self.check_motion.setChecked(False if at8k else m.motion_sync)
         self.check_motion.blockSignals(False)
 
@@ -970,7 +970,7 @@ class MouseWindow(QWidget):
             log.warning("import: %s", e)
         if not ok:
             QMessageBox.warning(self, self.mouse.name,
-                                "Import failed. Selected file is not a valid mouse profile or corrutpted.")
+                                "Import failed. The file isn't a valid mouse profile, or it's damaged.")
             return
         if not self.mouse.is_zoned():
             self.zone = Zone.ALL

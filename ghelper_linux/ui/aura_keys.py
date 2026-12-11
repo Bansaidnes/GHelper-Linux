@@ -173,7 +173,7 @@ class AuraKeysWindow(QWidget):
         self.btn_paint.set_swatch(tuple(c))
 
     def pick_paint(self):
-        rgb = pick_color(self, self.grid.paint_color, "Paint colour")
+        rgb = pick_color(self, self.grid.paint_color, "Paint color")
         if rgb:
             self.set_paint(rgb)
 

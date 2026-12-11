@@ -170,6 +170,22 @@ class RButton(QAbstractButton):
         self.accent = self.ACCENTS.get(accent, accent)
         self.update()
 
+    _kbd_focus = False
+
+    def focusInEvent(self, e):
+        self._kbd_focus = e.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason, Qt.ShortcutFocusReason)
+        super().focusInEvent(e)
+
+    def focusOutEvent(self, e):
+        self._kbd_focus = False
+        super().focusOutEvent(e)
+
+    def setToolTip(self, tip):
+        """Icon-only buttons are named by their tooltip for screen readers."""
+        super().setToolTip(tip)
+        if not self.text() and tip:
+            self.setAccessibleName(tip.split("\n", 1)[0])
+
     def sizeHint(self):
         fm = self.fontMetrics()
         w = fm.horizontalAdvance(self.text().replace("&", "")) + 24 + (20 if self.icon_name else 0)
@@ -222,6 +238,12 @@ class RButton(QAbstractButton):
             p.setPen(QPen(pen_g, w))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(w / 2 + 0.5, w / 2 + 0.5, -w / 2 - 0.5, -w / 2 - 0.5), rad + 1, rad + 1)
+        if self.hasFocus() and self._kbd_focus and self.isEnabled():
+            ring = QColor(COLOR_STANDARD)       # keyboard focus (Tab) has to be visible; not after a mouse click
+            ring.setAlpha(200)
+            p.setPen(QPen(ring, 1.5, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r.adjusted(3, 3, -3, -3), rad, rad)
         # content
         p.setPen(QColor(FORE_MAIN) if self.isEnabled() else QColor("#6a6a6a"))
         text = self.text().replace("&", "")
@@ -506,6 +528,15 @@ def unavailable(widget: QWidget, reason: str):
     """A control whose backend failed at runtime: disable it and say why."""
     widget.setEnabled(False)
     widget.setToolTip(reason)
+
+
+def enable(widget: QWidget, on: bool, reason: str = ""):
+    """Enable or disable a control that is only off for a while (a setting elsewhere); while off its tooltip says
+    why, and the normal tooltip comes back with it."""
+    if widget.property("tip0") is None:
+        widget.setProperty("tip0", widget.toolTip())
+    widget.setEnabled(on)
+    widget.setToolTip(widget.property("tip0") if on or not reason else reason)
 
 
 def ui_font(px_size=12, bold=False) -> QFont:

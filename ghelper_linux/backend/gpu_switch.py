@@ -24,6 +24,7 @@ from . import gfx, pci
 
 log = logging.getLogger(__name__)
 REAPPLY_DELAY_S = 1.0
+ULTIMATE_TEXT = "Ultimate drives the laptop screen from the NVIDIA GPU and needs a restart. Continue?"
 SLEEP_WAIT_S = 20.0                 # after Eco, how long the dGPU gets to power down before the app says why not
 
 

@@ -99,11 +99,15 @@ class FooterSection(Section):
                   "Open G-Helper Linux and click the version at the bottom to update.", "system-software-update")
         if latest and not self.asked and self.ctl.cfg.get("skip_version") != latest["tag"] and self.win.isVisible():
             self.asked = True                      # AutoUpdateControl: ask once; "No" skips this version
-            ans = QMessageBox.question(self.win, "Update", f"G-Helper Linux {latest['tag']} is available "
-                                       f"(you have {__version__}). Update now?")
-            if ans == QMessageBox.Yes:
+            box = QMessageBox(QMessageBox.Question, "Update", f"G-Helper Linux {latest['tag']} is available "
+                              f"(you have {__version__}).", parent=self.win)
+            now = box.addButton("Update now", QMessageBox.AcceptRole)
+            box.addButton("Later", QMessageBox.RejectRole)
+            skip = box.addButton("Skip this version", QMessageBox.DestructiveRole)
+            box.exec()
+            if box.clickedButton() is now:
                 self.start_update(latest, confirmed=True)
-            else:
+            elif box.clickedButton() is skip:           # "Later" asks again next time the app starts
                 self.ctl.cfg["skip_version"] = latest["tag"]
                 self.ctl.save()
 

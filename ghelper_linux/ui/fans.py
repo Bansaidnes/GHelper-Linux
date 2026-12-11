@@ -382,7 +382,7 @@ class FansWindow(QWidget):
         self.limits_title.setVisible(bool(self.cpu_keys))   # panelTitleCPU / panelApplyPower
         box.setVisible(bool(self.cpu_keys))
         if self.ctl.ryzen_power() and self.cpu_keys:
-            self.check_power.setToolTip("Applied through ryzenadj (no ASUS power-limit attributes on this model)")
+            self.check_power.setToolTip("Sets the CPU's power limits directly, since this model's firmware doesn't offer them (uses ryzenadj)")
         cl.addStretch(1)
         return cpu
 
@@ -396,7 +396,7 @@ class FansWindow(QWidget):
         gl.addWidget(hdr)
         self.row_clk = SliderRow("Core Clock Limit", "MHz", 0, 3135, 15, tick=50,
                                  fmt=lambda v: "Default" if v < 300 else f"{v} MHz")
-        self.row_clk.setToolTip("Maximum GPU core clock (Default = no limit), like nvidia-smi -lgc")
+        self.row_clk.setToolTip("Caps the NVIDIA GPU's core clock: cooler and quieter, a little slower. Default = no limit")
         self.row_clk.released.connect(lambda _v: self.gpu_clock_limit())
         self.row_core = SliderRow("Core Clock Offset", "MHz", -250, 250, 5, tick=50, fmt=lambda v: f"{v} MHz")
         self.row_mem = SliderRow("Memory Clock Offset", "MHz", -250, 250, 50, tick=50, fmt=lambda v: f"{v} MHz")
@@ -432,8 +432,8 @@ class FansWindow(QWidget):
         row = QHBoxLayout()
         row.setContentsMargins(px(10), px(8), px(10), 0)
         self.btn_powerd = RButton("Start nvidia-powerd", secondary=True, radius=2, height=px(48))
-        self.btn_powerd.setToolTip("Runs systemctl reset-failed + enable --now nvidia-powerd as root "
-                                   "(asks for your password)")
+        self.btn_powerd.setToolTip("Starts NVIDIA's power service, which Dynamic Boost and the GPU power limits "
+                                   "need. Asks for your password")
         self.btn_powerd.clicked.connect(self.start_powerd)
         self.btn_powerd.hide()
         row.addWidget(self.btn_powerd)
@@ -579,7 +579,7 @@ class FansWindow(QWidget):
             c.setVisible(fan in ("cpu", "gpu") or (fan == "mid" and "mid" in backend_fans) or (fan == "xgm" and dock))
             if not self.has_curves and fan != "xgm":    # read-only: nothing to write the curve to
                 c.setEnabled(False)
-                c.setToolTip("This model exposes no custom fan curves (no asus_custom_fan_curve hwmon)")
+                c.setToolTip("This model's firmware doesn't offer custom fan curves")
             self.charts[fan] = c
             charts.addWidget(c, 1)
         count = sum(not c.isHidden() for c in self.charts.values())
@@ -603,7 +603,6 @@ class FansWindow(QWidget):
             "Measures how fast this laptop's fans really spin at 100%, so the RPM scale on the left matches it.\n"
             "The fans run at full speed in Turbo for 20-90 seconds (loud), then your mode and fan curve come back.\n"
             "Works whether or not the fan curve is applied. Your curves aren't changed.")
-        self.btn_calib.setFocusPolicy(Qt.NoFocus)
         self.btn_calib.clicked.connect(self.start_calibration)
         self.btn_calib.setVisible(self.has_curves)      # needs DevsCPUFanCurve upstream
         self.check_curve = apply_check("Apply Fan Curve")
@@ -617,7 +616,6 @@ class FansWindow(QWidget):
         self.btn_fanmax.setFixedWidth(px(141))
         self.btn_fanmax.setToolTip("Type in how fast the fans spin at 100%, if Calibrate can't measure it.\n"
                                    "Only the RPM scale changes: the fan curves are percentages.")
-        self.btn_fanmax.setFocusPolicy(Qt.NoFocus)
         self.btn_fanmax.clicked.connect(self.edit_fan_max)
         self.btn_fanmax.setVisible(self.has_curves)
         bl.addWidget(self.btn_fanmax, 0, Qt.AlignBottom)
@@ -1195,7 +1193,7 @@ class FansWindow(QWidget):
         mc["auto_uv"] = False
         self.check_uv.blockSignals(True)
         self.check_uv.setChecked(False)
-        self.check_uv.setEnabled(False)
+        theme.enable(self.check_uv, False, "Click Apply first: Auto Apply is off until the new values are applied")
         self.check_uv.blockSignals(False)
         mc["cpu_temp"] = self.row_temp.value()
         mc["cpu_uv"] = self.row_uv.value()
@@ -1206,7 +1204,7 @@ class FansWindow(QWidget):
         mode = self.mode
 
         def shown(text):
-            self.check_uv.setEnabled(True)
+            theme.enable(self.check_uv, True)
             if text:
                 self.lab_risky.setText(text)
                 self.lab_risky.show()

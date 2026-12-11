@@ -11,7 +11,7 @@ import threading
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
 from ...backend import speakers as sp
-from ..theme import COLOR_ECO, RButton, combo, px, tip, title_row
+from ..theme import COLOR_ECO, RButton, combo, enable, px, tip, title_row
 from .base import Section, cell, panel, table
 from .keyboard import TitleToggle
 
@@ -44,7 +44,7 @@ class SpeakersSection(Section):
         self.lab_title = hdr.label
         self.btn_loud = TitleToggle("Loudness", COLOR_ECO)
         self.btn_loud.setFixedWidth(px(124))
-        self.btn_loud.setToolTip("Loudness leveller: louder, steadier volume, like Windows")
+        self.btn_loud.setToolTip("Loudness leveler: louder, steadier volume, like Windows")
         self.btn_loud.clicked.connect(self.toggle_loudness)
         hdr.layout().setSpacing(px(8))
         hdr.layout().addWidget(self.btn_loud, 0, Qt.AlignTop)
@@ -116,7 +116,8 @@ class SpeakersSection(Section):
         self.combo.blockSignals(True)
         self.combo.setCurrentIndex(CHOICES.index(mode))
         self.combo.blockSignals(False)
-        self.btn_loud.setEnabled(st.loudness and mode != "default")
+        enable(self.btn_loud, bool(st.loudness and mode != "default"),
+               "Pick a speaker mode first: the leveler isn't used with the Linux default" if mode == "default" else "")
         self.btn_loud.set_on(st.loudness and s["loudness"] and mode != "default")
         self.lab_title.setText("Speakers" + (" + EQ" if any(s["eq"]) and mode != "default" else ""))
         self.lab_right.setText("Headphones" if st.sink and st.sink.on_headphones else "")

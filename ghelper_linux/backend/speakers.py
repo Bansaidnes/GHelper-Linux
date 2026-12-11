@@ -666,7 +666,7 @@ class Speakers:
         if st.easyeffects:
             st.notes.append("EasyEffects is running: it stacks on top of this tuning")
         if not st.loudness:
-            st.notes.append("Loudness leveller needs lsp-plugins (LV2)")
+            st.notes.append("Loudness leveler needs lsp-plugins (LV2)")
         return st
 
     # -------------------------------------------------------------- applying

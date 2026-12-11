@@ -19,19 +19,28 @@ HELP_URL = "https://github.com/seerge/g-helper/wiki/Power-user-settings#custom-h
 
 
 class _Help(QLabel):
-    """pictureHelp: a clickable help glyph at the right of the Bindings header."""
+    """pictureHelp: a clickable help glyph at the right of the Bindings header. Reachable with Tab, opened with
+    Space or Enter too."""
 
     def __init__(self):
         super().__init__("?")
         self.setCursor(Qt.PointingHandCursor)
         self.setAlignment(Qt.AlignCenter)
         self.setFixedSize(px(32), px(32))
-        self.setStyleSheet(f"border: 1px solid {GRAY_TEXT}; border-radius: {px(16)}px; color: {GRAY_TEXT};"
-                           " font-weight: bold;")
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setStyleSheet(f"QLabel {{ border: 1px solid {GRAY_TEXT}; border-radius: {px(16)}px; color: {GRAY_TEXT};"
+                           " font-weight: bold; } QLabel:focus { border-color: #3aaeef; }")
         self.setToolTip("Custom hotkey actions")
+        self.setAccessibleName("Help: custom hotkey actions")
 
     def mousePressEvent(self, _e):
         webbrowser.open(HELP_URL)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            webbrowser.open(HELP_URL)
+        else:
+            super().keyPressEvent(e)
 
 
 class ExtraWindow(QWidget):
@@ -101,18 +110,21 @@ class ExtraWindow(QWidget):
             check("Boot Sound", screenpad.BOOT_SOUND.get(), lambda v: self._hw(screenpad.BOOT_SOUND, int(v)))
         if ctl.armoury.has("panel_overdrive"):
             check("Disable screen overdrive", ctl.cfg.get("no_overdrive"), self.set_no_overdrive)
-        check("Keep app window always on top", ctl.cfg.get("topmost"), self.set_topmost)
-        check("Auto Toggle Clamshell Mode", display.clamshell(),
-              lambda v: self._bg("Clamshell mode", lambda: display.set_clamshell(v)),
-              "Closing the lid doesn't sleep while an external monitor is connected")
+        from .. import desktop
+        if desktop.get().placement_supported():     # only working controls (KWin scripting / KDE's lid setting)
+            check("Keep app window always on top", ctl.cfg.get("topmost"), self.set_topmost)
+        if display.clamshell_supported():
+            check("Auto Toggle Clamshell Mode", display.clamshell(),
+                  lambda v: self._bg("Clamshell mode", lambda: display.set_clamshell(v)),
+                  "Closing the lid doesn't sleep while an external monitor is connected")
         # Linux additions for switches the Windows form reaches through ACPI
         if screenpad.MCU_POWERSAVE.available():
             check("MCU power saving", screenpad.MCU_POWERSAVE.get(), lambda v: self._hw(screenpad.MCU_POWERSAVE, int(v)),
-                  "Lower the power of the keyboard / peripheral MCU on battery (asus-armoury mcu_powersave)")
+                  "Saves power on battery by letting the keyboard and peripheral controller sleep deeper")
         from ..backend import xgm
         if xgm.connected():                     # panelXGM / checkXGM: only while the dock is plugged in
             check("XG Mobile light", ctl.cfg.get("xmg_light", 1), self.set_xgm_light,
-                  "The XG Mobile's light. Its colour and effect follow the keyboard's. "
+                  "The XG Mobile's light. Its color and effect follow the keyboard's. "
                   "Turn the eGPU itself on or off with the XG Mobile button under GPU Mode")
         if screenpad.XG_MOBILE.available() or xgm.connected():
             rep = RButton("Copy XG Mobile report", secondary=True, height=px(41))
@@ -310,8 +322,9 @@ class ExtraWindow(QWidget):
         box = QCheckBox("While a game runs (on charger), switch to")
         box.setFixedHeight(px(42))
         box.setChecked(bool(self.ctl.cfg.get("game_mode")))
-        box.setToolTip("Steam and Proton games, Windows games under Wine, and the process names listed in "
-                       "config.json's game_apps. The previous mode comes back when the game exits")
+        box.setToolTip("Switches mode while a game runs: Steam and Proton games, Windows games under Wine, and "
+                       "the programs listed under game_apps in the config file. The previous mode comes back when "
+                       "the game exits")
         row.addWidget(box)
         row.addStretch(1)
         c = combo(px(40))
@@ -489,8 +502,10 @@ class ExtraWindow(QWidget):
             text.setStyleSheet("color: #e0a030;")
             row.addWidget(text, 1)
             if c.fix:
-                b = RButton(c.fix, secondary=True, height=px(36))
-                b.setMinimumWidth(px(220))
+                b = RButton(c.fix, secondary=True, height=px(41))      # as tall as the other Extra buttons
+                b.setMinimumWidth(px(300))
+                b.setToolTip("Asks for your password. Undo it with systemctl enable --now " + c.key
+                             if c.key.endswith(".service") else "Asks for your password")
                 b.clicked.connect(lambda _=False, c=c: self.fix_conflict(c))
                 row.addWidget(b)
             self.conflicts.addLayout(row)

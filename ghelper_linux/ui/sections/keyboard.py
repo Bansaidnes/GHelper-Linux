@@ -177,16 +177,16 @@ class KeyboardSection(Section):
     def pick_color(self):
         if self.lt.mode() == P.CUSTOM:              # ButtonKeyboardColor_Click: Custom opens the key editor
             return self.toggle_keys()
-        rgb = pick_color(self, self.lt.color1(), "Keyboard colour")
+        rgb = pick_color(self, self.lt.color1(), "Keyboard color")
         if rgb:
             self.lt.store(aura_color=rgb)
-            self._apply("Changing keyboard colour")
+            self._apply("Changing keyboard color")
 
     def pick_color2(self):
         rgb = pick_color(self, self.lt.color2(), "Keyboard colour 2")
         if rgb:
             self.lt.store(aura_color2=rgb)
-            self._apply("Changing keyboard colour")
+            self._apply("Changing keyboard color")
 
     def toggle_keys(self):
         """Settings.ToggleAuraKeys."""

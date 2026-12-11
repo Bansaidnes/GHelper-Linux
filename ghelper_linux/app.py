@@ -313,8 +313,7 @@ class App:
     def set_gpu(self, name):
         if name == "ultimate" and self.ctl.gpu_mode() != "ultimate":
             from PySide6.QtWidgets import QMessageBox
-            if QMessageBox.question(None, "G-Helper Linux", "Switching to Ultimate needs a reboot. Continue?") \
-                    != QMessageBox.Yes:
+            if QMessageBox.question(None, "Ultimate mode", gpu_switch.ULTIMATE_TEXT) != QMessageBox.Yes:
                 return
         on_bat = sensors.on_battery()
         p = gpu_switch.plan(self.ctl, name, on_bat)
@@ -324,6 +323,8 @@ class App:
             if QMessageBox.question(None, "Eco mode", gpu_switch.confirm_text(self.ctl, p)) != QMessageBox.Yes:
                 return
             confirmed = True
+        if self._gpu_job is None:          # feedback right away: a switch can take a while
+            osd.show(f"Switching to {p.target.capitalize()}...", "video-display")
         self.switch_gpu(lambda: gpu_switch.run(self.ctl, name, on_bat, confirmed=confirmed, check_sleep=True))
 
     def switch_gpu(self, job, quiet: bool = False):

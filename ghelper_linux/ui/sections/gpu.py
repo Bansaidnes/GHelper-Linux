@@ -94,16 +94,14 @@ class GpuSection(Section):
         }
         for m, b in self.buttons.items():
             b.clicked.connect(lambda _=False, m=m: self.set_gpu(m))
-            b.enterEvent = lambda _e, m=m: self.tip.setText(GPU_TIPS[m])
-            b.leaveEvent = lambda _e: self.tip.setText("")
+            self._hover(b, GPU_TIPS[m])
         # buttonStopGPU: stands in for Eco where the dGPU can't be switched off; buttonXGM: the Ally's XG Mobile
         self.b_stop = RButton("Stop GPU Applications", "icons8-leaf-48.png", height=px(120))
         self.b_stop.clicked.connect(self.stop_apps)
         self._xgm_busy = False
         self.b_xgm = RButton("XG Mobile", "icons8-video-card-32.png", accent="turbo", checkable=True, height=px(120))
         self.b_xgm.clicked.connect(self.toggle_xgm)
-        self.b_xgm.enterEvent = lambda _e: self.tip.setText(XGM_TIP)
-        self.b_xgm.leaveEvent = lambda _e: self.tip.setText("")
+        self._hover(self.b_xgm, XGM_TIP)
         for b in (*self.buttons.values(), self.b_stop, self.b_xgm):
             b.hide()
         lay.addLayout(self.grid)
@@ -111,14 +109,14 @@ class GpuSection(Section):
         self.b_cardwire = RButton("Install cardwire for GPU modes", "icons8-video-card-32.png", layout="before",
                                   height=px(48))
         self.b_cardwire.clicked.connect(self.setup_cardwire)
-        self.b_cardwire.enterEvent = lambda _e: self.tip.setText("Eco, Standard and Optimized switch through cardwire")
-        self.b_cardwire.leaveEvent = lambda _e: self.tip.setText("")
+        self._hover(self.b_cardwire, "Eco, Standard and Optimized switch through cardwire")
         self._cw_busy = False
         self._gpu_busy = False
         self.cw_box = cell(self.b_cardwire, px(6), px(2), px(6), 0)
         self.cw_box.hide()
         lay.addWidget(self.cw_box)
         self.tip = tip()                                          # labelTipGPU 36
+        self._hover_text, self._held = None, ""          # see _hover()
         self.tip.setWordWrap(False)
         self.tip.setFixedHeight(px(36))
         self.tip.setContentsMargins(px(4), 0, 0, 0)
@@ -178,9 +176,27 @@ class GpuSection(Section):
         self.buttons["optimized"].set_accent("eco" if real == "eco" else "standard")
         self.lab_title.setText(f"GPU Mode: {GPU_TITLES.get(real, GPU_TITLES.get(gm, ''))}".rstrip(": "))
         if action in ("logout", "reboot") and pend:
-            self.tip.setText(f"Switching to {pend.capitalize()}: {action} required")
+            self.tip.setText(f"Switching to {pend.capitalize()}: " +
+                             ("log out to finish" if action == "logout" else "restart to finish"))
         if xg_btn:
             self._xgm_state(real)
+
+    def _hover(self, b, text):
+        """labelTipGPU on hover, as upstream. Leaving puts back what the label said before (a switch's progress
+        or a pending reboot), unless a new status arrived meanwhile."""
+        b.setAccessibleDescription(text)
+
+        def enter(_e):
+            if self._hover_text is None:
+                self._held = self.tip.text()
+            self._hover_text = text
+            self.tip.setText(text)
+
+        def leave(_e):
+            if self.tip.text() == self._hover_text:
+                self.tip.setText(self._held)
+            self._hover_text = None
+        b.enterEvent, b.leaveEvent = enter, leave
 
     def _xgm_state(self, gpu_mode):
         """VisualizeXGM: the button shows the eGPU state; while it's on the mode buttons are locked, and it
@@ -413,8 +429,7 @@ class GpuSection(Section):
         if self._gpu_busy:
             return
         if m == "ultimate" and QMessageBox.question(
-                self, "Ultimate mode", "Ultimate routes the laptop screen to the dedicated GPU and needs a reboot. "
-                                       "Continue?") != QMessageBox.Yes:
+                self, "Ultimate mode", gpu_switch.ULTIMATE_TEXT) != QMessageBox.Yes:
             self.refresh()
             return
         on_bat = bool(self.win.on_battery)
@@ -446,5 +461,6 @@ class GpuSection(Section):
             if res.warning:
                 QMessageBox.warning(self, "GPU Mode", res.warning)
             if res.action in ("logout", "reboot"):
-                QMessageBox.information(self, "GPU Mode", f"GPU mode change will finish after you {res.action}.")
+                QMessageBox.information(self, "GPU Mode", "GPU mode change will finish after you " +
+                                        ("log out." if res.action == "logout" else "restart the laptop."))
         self.refresh()

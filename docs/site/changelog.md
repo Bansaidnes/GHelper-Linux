@@ -33,6 +33,11 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - Windows froze while slow changes ran: the XG Mobile switch without the live helper (about 40 seconds), Stop GPU Applications, Copy XG Mobile report, Factory Defaults and CPU Boost in the fan window (each can ask for the password), Advanced > Apply, and Extra's Smart, Clamshell, Fn-Lock, Boot Sound, MiniLED and iGPU memory settings. They now run in the background.
 - Extra: a setting that failed stayed ticked (or showed the new choice) although nothing changed. It now goes back, and errors name the setting instead of its internal key. The iGPU memory "restart to take effect" notice only appears when the change worked.
 - Extra: moving the keyboard brightness slider did a full sensor read on every step.
+- GPU panel: hovering over a mode button erased the status line (a switch's progress, "restart to finish").
+- Extra: "Keep app window always on top" and "Auto Toggle Clamshell Mode" only appear where the desktop supports them (KDE), instead of doing nothing elsewhere.
+- Dialogs: the display-mode change says the laptop restarts now and offers Restart now / Cancel; the update prompt offers Update now / Later / Skip this version (closing it used to skip the version for good); the tray's GPU dialogs use the same wording as the GPU panel, and the tray says when a switch starts.
+- Keyboard and screen readers: buttons show a focus ring when reached with Tab, icon-only buttons have names, Calibrate, Max RPM and the Bindings help can be reached with Tab, and controls that are off for a while (Auto Apply, MiniLED with HDR on, Motion Sync at 8000 Hz, the loudness leveler) say why in their tooltip.
+- Wording: tooltips describe what a control does instead of the command behind it; US spelling throughout the UI (color, leveler); a typo in the mouse profile import error.
 - Extra: the "While a game runs" checkbox sat out of line with the ones above it and was drawn cut off.
 
 ## 0.5.5 (2026-12-10)

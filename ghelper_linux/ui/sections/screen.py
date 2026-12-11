@@ -11,7 +11,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
 
 from ...backend import display
-from ..theme import RButton, px, tip, title_row
+from ..theme import RButton, enable, px, tip, title_row
 from .base import Section, panel, table
 
 
@@ -127,7 +127,7 @@ class ScreenSection(Section):
             self.btn_miniled.setText(display.MINILED_NAMES[value] if three else "Multi Zone")
             self.btn_miniled.set_accent("turbo" if three and value == 2 else "standard")
             self.btn_miniled.setChecked(value > 0)
-            self.btn_miniled.setEnabled(enabled and not hdr_on)
+            enable(self.btn_miniled, enabled and not hdr_on, "MiniLED can't be changed while HDR is on" if hdr_on else "")
         if fhd is not None:
             self.btn_fhd.setText("FHD" if fhd else "UHD")
         self.btn_hdr.setChecked(hdr_on)
@@ -182,8 +182,13 @@ class ScreenSection(Section):
         """ToogleFHD: the resolution switch only takes effect after a reboot."""
         try:
             fhd = display.fhd()
-            ans = QMessageBox.question(self, "Reboot now?", "Changing display mode requires reboot")
-            if ans != QMessageBox.StandardButton.Yes:
+            box = QMessageBox(QMessageBox.Question, "Display mode",
+                              "Changing the display mode takes effect after a restart. The laptop restarts now: "
+                              "save your work first.", parent=self)
+            go = box.addButton("Restart now", QMessageBox.AcceptRole)
+            box.addButton(QMessageBox.Cancel)
+            box.exec()
+            if box.clickedButton() is not go:
                 return
             display.set_fhd(not fhd, self.ctl.armoury)
             subprocess.Popen(["systemctl", "reboot"])
