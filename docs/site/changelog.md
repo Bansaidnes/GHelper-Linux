@@ -5,11 +5,14 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.5.9 (2026-12-11)
 
 ### Changed
 - Fans and Power: Dynamic Boost values below 5 W show as **Off**. ASUS's firmware turns Dynamic Boost off for any value under 5 instead of setting it (seen in the GU605CW's and GV301RA's firmware tables), so "1W" to "4W" were wrong on models whose slider starts at 0.
 - Fan calibration waits 100 ms after switching to Turbo before writing the full-speed curves, the same order mode changes already use.
+
+### Thanks
+- [@FrenchThylacine](https://github.com/FrenchThylacine) reported and tested issue #3 on a G14 GA403WR: his diagnostics led to the Eco fix in 0.5.6, his test on 0.5.8 confirmed it, and his report showed the Dynamic Boost range this release labels.
 
 ## 0.5.8 (2026-12-11)
 
