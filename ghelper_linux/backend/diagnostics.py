@@ -10,7 +10,7 @@ import platform
 import re
 import socket
 
-from .. import __version__
+from .. import __version__, sysfs
 from . import xgm_report as R
 
 ISSUES = "https://github.com/Bansaidnes/GHelper-Linux/issues/new"
@@ -76,6 +76,7 @@ def build(cfg: dict | None = None) -> str:
         ("GPU modes", _gpu()),
         ("Firmware switches", R._attrs()),
         ("PCI GPUs", R._pci()),
+        ("dGPU power", _dgpu_power()),
         ("Services", R._services()),
         ("Audio", _audio()),
         ("Conflicting tools", _conflicts(cfg)),
@@ -86,6 +87,25 @@ def build(cfg: dict | None = None) -> str:
     for title, rows in sections:
         out += [f"**{title}**", "```", *rows, "```", ""]
     return redact("\n".join(out).rstrip() + "\n")
+
+
+def _dgpu_power() -> list[str]:
+    """Why a dGPU stays powered in Eco: runtime PM state, the driver's RTD3, monitors on its own ports."""
+    from . import pci
+    g = pci.dgpu()
+    if g is None:
+        return ["no dGPU on the bus"]
+    dev = f"/sys/bus/pci/devices/{g.bdf}"
+    rows = [f"runtime_status {sysfs.read(dev + '/power/runtime_status') or '?'}  "
+            f"control {sysfs.read(dev + '/power/control') or '?'}"]
+    for line in (sysfs.read(f"/proc/driver/nvidia/gpus/{g.bdf}/power") or "").splitlines():
+        if line.startswith(("Runtime D3 status", "Video Memory:")):
+            rows.append(" ".join(line.split()))
+    if g.card:
+        for st in sorted(sysfs.glob(f"/sys/class/drm/{g.card}-*/status")):
+            name = st.split("/")[-2]
+            rows.append(f"{name}: {sysfs.read(st) or '?'}, {sysfs.read(st[:-6] + 'enabled') or '?'}")
+    return rows
 
 
 def issue_url() -> str:

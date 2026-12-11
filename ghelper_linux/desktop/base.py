@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 from ..backend.display import DisplayError
@@ -34,10 +35,13 @@ def qt_env() -> dict:
     return env
 
 
-def run(argv: list[str], timeout: float = 10, check: bool = True) -> str:
-    """Run a tool and return stdout; every failure becomes DisplayError."""
+def run(argv: list[str], timeout: float = 10, check: bool = True, c_locale: bool = False) -> str:
+    """Run a tool and return stdout; every failure becomes DisplayError. c_locale: untranslated output, for
+    tools whose text is parsed (pactl prints "Mute: ja" in German)."""
     try:
         env = qt_env() if os.path.basename(argv[0]) in QT_TOOLS else None
+        if c_locale:
+            env = {**(env or os.environ), "LC_ALL": "C"}
         r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env)
     except FileNotFoundError as e:
         raise DisplayError(f"{argv[0]} not found") from e
@@ -141,7 +145,8 @@ class HelperIdleWatcher:
         self.seconds = 0
 
     def set_timeout(self, seconds: int):
-        if seconds == self.seconds and (self.proc is not None) == (seconds > 0):
+        alive = self.proc is not None and self.proc.poll() is None
+        if seconds == self.seconds and alive == (seconds > 0):
             return
         self.stop()
         self.seconds = seconds
@@ -165,6 +170,11 @@ class HelperIdleWatcher:
                     cb()
                 except Exception:
                     pass
+        # the helper died (compositor restart): start it again, or the backlight timeout stops working
+        time.sleep(5)
+        if self.proc is proc and self.seconds > 0:
+            log.info("idle helper exited: starting it again")
+            self.set_timeout(self.seconds)
 
     def stop(self):
         if self.proc and self.proc.poll() is None:
@@ -442,6 +452,11 @@ class Desktop:
 
     def unplace_windows(self):
         pass
+
+    # ---- monitors
+    def set_output_enabled(self, name: str, on: bool):
+        """Turn a monitor (connector name, HDMI-A-1) on or off in the desktop (Eco with a monitor on the dGPU)."""
+        raise DisplayError(f"monitors can't be turned off from the app on {self.name}")
 
     # ---- clamshell
     def clamshell_supported(self) -> bool:

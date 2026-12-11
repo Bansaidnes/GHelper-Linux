@@ -46,8 +46,8 @@ class AudioCapture:
     # ---------------------------------------------------------------- lifecycle (ref-counted)
     def start(self):
         self._users += 1
-        if self._proc:
-            return
+        if self._proc and self._proc.poll() is None:
+            return                      # a parec that exited (PipeWire restart) is started again below
         ok, why = available()
         if not ok:
             raise RuntimeError(why)

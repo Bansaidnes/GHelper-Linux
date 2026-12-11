@@ -389,9 +389,7 @@ class GpuSection(Section):
         p = gpu_switch.plan(self.ctl, m, on_bat)
         confirmed = False
         if gpu_switch.needs_confirm(self.ctl, p):
-            vm = ("\n\nA virtual machine is among them: save its work first." if p.vms else "")
-            if QMessageBox.question(self, "Eco mode", f"These apps are using the dedicated GPU and block Eco mode:\n"
-                                    f"{p.names()}{vm}\n\nStop them?") != QMessageBox.Yes:
+            if QMessageBox.question(self, "Eco mode", gpu_switch.confirm_text(self.ctl, p)) != QMessageBox.Yes:
                 self.refresh()
                 return
             confirmed = True
@@ -413,6 +411,8 @@ class GpuSection(Section):
             self.win.err("Changing GPU mode", res if isinstance(res, Exception) else res.error)
         else:
             self.tip.setText(gpu_switch.describe(res)[:90])
+            if res.warning:
+                QMessageBox.warning(self, "GPU Mode", res.warning)
             if res.action in ("logout", "reboot"):
                 QMessageBox.information(self, "GPU Mode", f"GPU mode change will finish after you {res.action}.")
         self.refresh()

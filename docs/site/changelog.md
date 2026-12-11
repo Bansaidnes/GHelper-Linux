@@ -11,8 +11,24 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 - AppStream metadata (`io.github.Bansaidnes.GHelper_Linux`), installed by the AUR package and included in the AppImage, so software centres such as Discover and GNOME Software can show the app with its description and screenshots.
 
+- Eco with a monitor on the NVIDIA GPU's own port (an HDMI port wired to it, as on the G14 GA403): the NVIDIA GPU can't power off while it drives a monitor, so cardwire's Eco left it on (issue #3). The app now asks first and turns that monitor off in KDE, as Eco does on Windows, and turns it back on when leaving Eco. Other desktops are told to unplug it.
+- Eco: when the NVIDIA GPU is still powered 20 seconds after switching, the app says why (a monitor on its port, apps still using it, runtime power management off, or the NVIDIA driver's runtime power-down disabled) instead of showing Eco as if it worked.
+- Diagnostics: a "dGPU power" section (runtime power state, the NVIDIA driver's runtime power-down, the state of each of the GPU's outputs).
+- `camera` is now a valid action for key bindings and `--action` (the handler existed, but the name was refused).
+
 ### Fixed
 
+- GPU switches: a process whose name ends in half a character (Linux cuts names at 15 bytes, which splits Cyrillic or Chinese names, as Proton games often have) crashed the check for apps using the GPU. In the root helper this skipped the clean-up after an XG Mobile or dGPU switch, leaving the GPU's device nodes locked and services stopped until a reboot. Names are now read safely everywhere, and the helper puts everything back whatever goes wrong.
+- GPU switches: an app was missed when one of its files closed during the check (browsers do this all the time), and apps that only had the GPU's card node open (nvtop, some games) weren't counted, so the root helper refused a switch the app thought was clear.
+- Game mode: with asusd, Turbo for a game also became asusd's mode for the charger, so unplugging and replugging during or after the game brought Turbo back every time.
+- The brightness keys could change the ScreenPad instead of the main screen on Duo models.
+- Mic mute state (Duo LED, the mute message) was wrong when the system language isn't English.
+- A fan calibration that failed to start left the fans at full speed in Turbo.
+- The keyboard backlight timeout stopped working after a compositor restart, and the audio lighting modes froze after a PipeWire restart, until the app was restarted.
+- Saving the config while another part of the app changed it could fail on Python 3.13 and older (the AppImage included).
+- "GPU Mode" lighting retried a failing colour change every few seconds while asusd restarted.
+- ROG Ally: a MangoHud `fps_limit_method` line was read as the FPS limit and removed when the limit was changed; Auto TDP now also reads the iGPU's power on kernels that only report `power1_input`.
+- The root helper's saved GPU offsets could be lost after a power cut during a save.
 - Game mode: a process that exited while the app looked for games stopped that check with an error, so a game starting then was noticed a check later.
 - Extra: the "While a game runs" checkbox sat out of line with the ones above it and was drawn cut off.
 

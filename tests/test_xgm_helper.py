@@ -781,3 +781,21 @@ def test_dock_on_failure_names_the_error(helper, x16, monkeypatch):
     _firmware(monkeypatch, helper, errno.ETIMEDOUT)
     assert helper.XgmSwitch().run("on2") == 6
     assert result(root) == "6 Writing egpu_enable failed (ETIMEDOUT: Connection timed out)"
+
+
+def test_a_holder_with_a_cut_utf8_name_still_aborts_cleanly(helper, x16):
+    root, m = x16
+    fd = root / "proc/4243/fd"
+    fd.mkdir(parents=True)
+    (root / "proc/4243/comm").write_bytes("КиберПанк.exe".encode()[:15] + b"\n")     # comm ends mid-character
+    (fd / "7").symlink_to("/dev/dri/card1")
+    assert helper.XgmSwitch().run("on") == 4
+    assert "still in use by: КиберПа\ufffd (4243)" in result(root)
+    assert os.stat(root / "dev/dri/card1").st_mode & 0o7777 == 0o666
+
+
+def test_an_unexpected_error_still_puts_everything_back(helper, x16, monkeypatch):
+    root, m = x16
+    monkeypatch.setattr(helper.XgmSwitch, "switch", lambda self, mode: 1 / 0)
+    assert helper.XgmSwitch().run("on") == 9
+    assert result(root).startswith("9 Unexpected error in the switch: ZeroDivisionError")

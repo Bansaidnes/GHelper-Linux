@@ -36,7 +36,7 @@ ACTIONS = {
     "screenpad_up": "Screenpad Brightness Up", "custom": "Custom",
     # not upstream: kept from the first Linux version and used by --action / the tray
     "controller": "Controller Mode", "ally_fps": "FPS Limit",
-    "screen": "Toggle refresh rate", "gpu": "Toggle Eco / Standard",
+    "screen": "Toggle refresh rate", "gpu": "Toggle Eco / Standard", "camera": "Toggle Camera",
 }
 UPSTREAM_ORDER = ["volume_down", "volume_up", "backlight_down", "backlight_up", "mute", "screenshot", "play",
                   "aura", "mode", "screen_off", "lock", "miniled", "fnlock", "brightness_down", "brightness_up",

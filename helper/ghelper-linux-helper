@@ -62,9 +62,11 @@ def die(msg, code=1):
 
 
 def _read(path):
+    """A sysfs/proc file as text. Bytes decoded with replacement: /proc/PID/comm is cut at 15 bytes and can end in
+    half a UTF-8 character (a Proton game's Cyrillic name, say), which a text-mode read raises on."""
     try:
-        with open(rp(path)) as f:
-            return f.read().strip()
+        with open(rp(path), "rb") as f:
+            return f.read().decode("utf-8", "replace").strip()
     except OSError:
         return None
 
@@ -144,8 +146,12 @@ def save_state(**kw):
     s = load_state()
     s.update(kw)
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    with open(STATE, "w") as f:
+    tmp = STATE + ".tmp"                    # never a half-written state file after a power cut
+    with open(tmp, "w") as f:
         json.dump(s, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, STATE)
 
 
 def set_boost(on: bool):
@@ -731,6 +737,10 @@ class XgmSwitch:
             code, msg = self.switch(mode)
         except XgmAbort as e:
             code, msg = e.code, e.msg
+        except Exception as e:  # noqa: BLE001 - whatever went wrong, the nodes and services are put back
+            import traceback
+            traceback.print_exc()                       # the unit's journal
+            code, msg = 9, f"Unexpected error in the switch: {type(e).__name__}: {e}"
         return self.finish(code, msg)
 
     def switch(self, mode):
@@ -1119,6 +1129,10 @@ class DgpuSwitch(XgmSwitch):
             code, msg = self.switch_dgpu(state)
         except XgmAbort as e:
             code, msg = e.code, e.msg
+        except Exception as e:  # noqa: BLE001 - see XgmSwitch.run
+            import traceback
+            traceback.print_exc()
+            code, msg = 9, f"Unexpected error in the switch: {type(e).__name__}: {e}"
         return self.finish(code, msg)
 
     def switch_dgpu(self, state):

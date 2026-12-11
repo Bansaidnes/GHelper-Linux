@@ -39,11 +39,18 @@ def _logical(real: str) -> str:
 
 
 def read(path: str, default=None):
+    """Bytes decoded with replacement: /proc/PID/comm is cut at 15 bytes and can end in half a UTF-8 character,
+    which a text-mode read raises on (UnicodeDecodeError, not an OSError)."""
     try:
-        with open(p(path)) as f:
-            return f.read().strip()
+        with open(p(path), "rb") as f:
+            return f.read().decode("utf-8", "replace").strip()
     except OSError:
         return default
+
+
+def proc_comm(pid) -> str | None:
+    """A process's name from /proc, None once it has exited."""
+    return read(f"/proc/{pid}/comm")
 
 
 def read_int(path: str, default=None):

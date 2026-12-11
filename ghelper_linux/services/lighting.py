@@ -217,9 +217,12 @@ class LightingService(Service):
             except Exception:  # noqa: BLE001
                 gm = None
             if gm and gm != self.gpu_mode:
-                if self.gpu_mode is not None:
-                    self.lt.apply_software_once(P.GPUMODE, init=False)
-                self.gpu_mode = gm
+                prev, self.gpu_mode = self.gpu_mode, gm      # first: a failing colour change isn't retried every tick
+                if prev is not None:
+                    try:
+                        self.lt.apply_software_once(P.GPUMODE, init=False)
+                    except Exception as e:  # noqa: BLE001 - asusd restarting
+                        log.warning("GPU mode colour: %s", e)
         if self.ctl.model.is_duo:
             muted = leds.mic_muted()
             if muted is not None and muted != self.mic_muted:
@@ -272,8 +275,8 @@ class LightingService(Service):
             self.als_pending = level
             return
         self.als_last, self.als_pending = level, -1
-        from ..backend.sensors import Sensors
-        bat = Sensors().read().on_battery
+        from ..backend import sensors
+        bat = sensors.on_battery()          # not a full sensor read (it opens NVML) for one flag
         user = int(self.ctl.cfg.get("kbd_brightness_battery" if bat else "kbd_brightness_ac", 1))
         try:
             self.lt.set_brightness(min(level, user))

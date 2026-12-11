@@ -247,6 +247,17 @@ def test_gpu_processes_dri_render_node(model, tmp_path, monkeypatch):
     assert got == {P+1: "game", P+3: "cuda-app"}
 
 
+def test_gpu_processes_cut_utf8_name_and_card_node(model, tmp_path, monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    node = pci.GPU("0000:03:00.0", pci.AMD, False, False, "active", "card0", "renderD129")
+    P = 9_000_100
+    _fake_proc(tmp_path, P+1, "x", ["/dev/dri/card0"])        # the dGPU's card node counts too (as in the helper)
+    (tmp_path / f"proc/{P+1}/comm").write_bytes("КиберПанк.exe".encode()[:15] + b"\n")
+    with mock.patch.object(pci, "dgpu", return_value=node):
+        got = dict(gfx.gpu_processes())
+    assert list(got) == [P+1] and got[P+1].startswith("КиберПа")
+
+
 
 
 def _cw_root(tmp_path, monkeypatch, cw_mode=1, avail=(0, 1, 3), flag="0"):

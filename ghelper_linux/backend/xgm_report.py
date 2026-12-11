@@ -105,8 +105,8 @@ def _kwin_drm_devices(proc: str = "/proc", home: str | None = None) -> str:
     value = None
     for pid in (p for p in os.listdir(proc) if p.isdigit()):
         try:
-            with open(f"{proc}/{pid}/comm") as f:
-                if f.read().strip() != "kwin_wayland":
+            with open(f"{proc}/{pid}/comm", "rb") as f:      # bytes: comm can end in half a UTF-8 character
+                if f.read().decode("utf-8", "replace").strip() != "kwin_wayland":
                     continue
             with open(f"{proc}/{pid}/environ", "rb") as f:
                 env = f.read().split(b"\0")

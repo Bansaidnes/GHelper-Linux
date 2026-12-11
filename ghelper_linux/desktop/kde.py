@@ -38,6 +38,14 @@ class KDE(Desktop):
             raise DisplayError(f"kscreen-doctor -j: bad JSON: {e}") from e
         return [o for o in data.get("outputs", []) if isinstance(o, dict)]
 
+    def set_output_enabled(self, name: str, on: bool):
+        outs = self._outputs()
+        if not any(o.get("name") == name for o in outs):
+            raise DisplayError(f"KDE doesn't list a monitor called {name}")
+        if not on and not any(o.get("enabled") and o.get("name") != name for o in outs):
+            raise DisplayError("it's the only screen in use")
+        self._doctor(f"output.{name}.{'enable' if on else 'disable'}")
+
     def _panel_output(self) -> dict | None:
         outs = self._outputs()
         name = pick_panel([o.get("name", "") for o in outs], self.panel())

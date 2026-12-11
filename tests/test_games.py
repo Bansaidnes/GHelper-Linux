@@ -89,6 +89,9 @@ class Ctl:
     def save(self):
         pass
 
+    def keep_ac_profile(self, m):
+        self.kept = m
+
 
 @pytest.fixture(autouse=True)
 def no_osd(monkeypatch):
@@ -102,6 +105,7 @@ def test_turbo_while_playing_then_back():
     g.step(["eldenring"], on_ac=True)
     g.step(["eldenring"], on_ac=True)
     assert ctl.sets == ["turbo"] and ctl.cfg["mode_ac"] == "balanced"     # the user's AC mode is kept
+    assert ctl.kept == "balanced"                                        # in asusd too (a replug mid-game)
     g.step([], on_ac=True)
     assert ctl.sets == ["turbo", "balanced"]
 

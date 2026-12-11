@@ -497,7 +497,7 @@ def read_fps_limit(path: str | None = None) -> int:
         with open(path or mangohud_conf()) as f:
             for line in f:
                 line = line.strip()
-                if line.startswith("fps_limit"):
+                if line.partition("=")[0].strip() == "fps_limit":      # not fps_limit_method
                     v = line.partition("=")[2].split(",")[0].strip()
                     return int(v) if v else -1
     except (OSError, ValueError):
@@ -516,7 +516,7 @@ def write_fps_limit(limit: int, path: str | None = None):
         lines = []
     done, out = False, []
     for line in lines:
-        if line.strip().startswith("fps_limit"):
+        if line.partition("=")[0].strip() == "fps_limit":
             if not done:
                 out.append(f"fps_limit={value}")
             done = True
@@ -581,7 +581,8 @@ def igpu_busy() -> int | None:
 
 
 def igpu_power_w() -> float:
-    for p in sysfs.glob("/sys/bus/pci/devices/*/hwmon/hwmon*/power1_average"):
+    for p in (sysfs.glob("/sys/bus/pci/devices/*/hwmon/hwmon*/power1_average")
+              or sysfs.glob("/sys/bus/pci/devices/*/hwmon/hwmon*/power1_input")):     # newer amdgpu: input only
         try:
             return int(sysfs.read(p, "0")) / 1_000_000
         except (TypeError, ValueError):

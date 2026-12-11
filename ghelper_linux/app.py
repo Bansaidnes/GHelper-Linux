@@ -321,9 +321,7 @@ class App:
         confirmed = False
         if gpu_switch.needs_confirm(self.ctl, p):
             from PySide6.QtWidgets import QMessageBox
-            vm = "\n\nA virtual machine is among them: save its work first." if p.vms else ""
-            if QMessageBox.question(None, "Eco mode", f"These apps use the NVIDIA GPU and block Eco mode:\n"
-                                    f"{p.names()}{vm}\n\nStop them?") != QMessageBox.Yes:
+            if QMessageBox.question(None, "Eco mode", gpu_switch.confirm_text(self.ctl, p)) != QMessageBox.Yes:
                 return
             confirmed = True
         self.switch_gpu(lambda: gpu_switch.run(self.ctl, name, on_bat, confirmed=confirmed))
@@ -347,6 +345,9 @@ class App:
             log.info("gpu switch: %s", gpu_switch.describe(res))
             if res.error and not quiet:
                 self.tray.showMessage("G-Helper Linux", res.error, QSystemTrayIcon.Warning, 4000)
+        elif res.warning and not quiet:
+            log.info("gpu switch: %s", gpu_switch.describe(res))
+            self.tray.showMessage("G-Helper Linux", res.warning, QSystemTrayIcon.Warning, 8000)
         elif res.action != "nothing" or not quiet:
             osd.show(gpu_switch.describe(res), "video-display")
         self.update_tray()

@@ -253,7 +253,7 @@ def pending_action() -> str:
     """nothing / reboot. asus-armoury's pending_reboot stays 1 after every XG Mobile switch on some models
     (GV601RE) although nothing is pending: it only counts when a switch of ours set it."""
     _need()
-    return "reboot" if _pending.get("mode") or (_pending.get("flag_set") and _reboot_flag()) else "nothing"
+    return "reboot" if _pending.get("mode") else "nothing"
 
 
 def set_mode(name: str) -> str:
@@ -286,9 +286,6 @@ def _write(path: str, value):
     except sysfs.SysfsError as e:
         raise GfxError(str(e)) from e
 
-
-def _reboot_flag() -> bool:
-    return sysfs.read(f"{ARMOURY}/pending_reboot") == "1"
 
 
 def sync_asusd(values: dict | None = None):
@@ -405,11 +402,12 @@ SESSION_COMMS = {"kwin_wayland", "kwin_x11", "Xorg", "Xwayland", "gnome-shell", 
 
 
 def gpu_device_nodes() -> set[str]:
-    """Device nodes whose open fds block powering the dGPU off: /dev/nvidia* (prefix) and the dGPU render node."""
+    """Device nodes whose open fds block powering the dGPU off: /dev/nvidia* (prefix) and the dGPU's DRM nodes
+    (render and card, as the root helper counts them)."""
     nodes = set()
     g = pci.dgpu()
-    if g and g.render_node:
-        nodes.add(g.render_node)
+    if g:
+        nodes.update(n for n in (g.render_node, g.card_node) if n)
     return nodes
 
 
@@ -422,17 +420,20 @@ def gpu_processes() -> list[tuple[int, str]]:
         try:
             if os.stat(f"{proc}/{pid}").st_uid != me or int(pid) == os.getpid():
                 continue
-            with open(f"{proc}/{pid}/comm") as f:
-                comm = f.read().strip()
-            if comm in SESSION_COMMS:       # the compositor may hold /dev/nvidia* too: killing it ends the session
+            comm = sysfs.proc_comm(pid)
+            if comm is None or comm in SESSION_COMMS:   # gone, or the compositor (killing it ends the session)
                 continue
-            for fd in os.listdir(f"{proc}/{pid}/fd"):
-                tgt = os.readlink(f"{proc}/{pid}/fd/{fd}")
-                if tgt.startswith("/dev/nvidia") or tgt in nodes:
-                    out.append((int(pid), comm))
-                    break
+            fds = os.listdir(f"{proc}/{pid}/fd")
         except OSError:
             continue
+        for fd in fds:
+            try:                            # GPU processes open and close fds all the time: one gone is no reason
+                tgt = os.readlink(f"{proc}/{pid}/fd/{fd}")     # to skip the whole process
+            except OSError:
+                continue
+            if tgt.startswith("/dev/nvidia") or tgt in nodes:
+                out.append((int(pid), comm))
+                break
     return out
 
 

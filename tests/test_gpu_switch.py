@@ -31,6 +31,9 @@ class Ctl:
     def mode(self):
         return "balanced"
 
+    def save(self):
+        pass
+
     def apply_mode_settings(self, m):
         self.st["log"].append(("apply", m))
 
@@ -61,6 +64,9 @@ def st(monkeypatch):
     monkeypatch.setattr(gfx, "disable_cardwire_battery_auto", lambda: st["log"].append(("cw_auto", False)) or True)
     monkeypatch.setattr(gpu_switch, "REAPPLY_DELAY_S", 0)
     monkeypatch.setattr(gpu_switch, "dgpu_display_connected", lambda: st["display"])
+    monkeypatch.setattr(gpu_switch, "dgpu_displays", lambda: list(st.get("displays", [])))
+    monkeypatch.setattr(gpu_switch, "wait_asleep", lambda timeout=None: not st.get("awake"))
+    monkeypatch.setattr(gpu_switch, "awake_reasons", lambda: list(st.get("why", [])))
     monkeypatch.setattr(xgm, "connected", lambda: st["xg"])
     return st
 
@@ -157,3 +163,62 @@ def test_cardwire_returns_to_smart_after_eco(monkeypatch):
     gfx._cardwire_set_mode("eco")                           # from Hybrid this time
     gfx._cardwire_set_mode("standard")
     assert calls == ["integrated", "smart", "integrated", "hybrid"]
+
+
+class FakeDesktop:
+    def __init__(self, st, fail=None):
+        self.st, self.fail = st, fail
+
+    def set_output_enabled(self, name, on):
+        if self.fail:
+            raise RuntimeError(self.fail)
+        self.st["log"].append(("output", name, on))
+
+
+@pytest.fixture
+def desk(st, monkeypatch):
+    from ghelper_linux import desktop
+    d = FakeDesktop(st)
+    monkeypatch.setattr(desktop, "get", lambda: d)
+    return d
+
+
+def test_a_monitor_on_the_dgpu_needs_confirmation_and_is_turned_off_then_back_on(st, desk):
+    st["procs"], st["displays"] = [], ["HDMI-A-1"]
+    ctl = Ctl(st)
+    p = gpu_switch.plan(ctl, "eco", False)
+    assert gpu_switch.needs_confirm(ctl, p) and "HDMI-A-1" in gpu_switch.confirm_text(ctl, p)
+    assert gpu_switch.run(ctl, "eco", False).skipped.startswith("a monitor")      # a hotkey never cuts it
+    res = gpu_switch.run(ctl, "eco", False, confirmed=True)
+    assert ("output", "HDMI-A-1", False) in st["log"] and not res.warning
+    assert ctl.cfg["eco_outputs_off"] == ["HDMI-A-1"]
+    gpu_switch.run(ctl, "standard", False)
+    assert ("output", "HDMI-A-1", True) in st["log"] and "eco_outputs_off" not in ctl.cfg
+
+
+def test_eco_that_leaves_the_dgpu_powered_says_why(st, desk):
+    st["procs"], st["awake"], st["why"] = [], True, ["a monitor is connected to its port (HDMI-A-1)"]
+    res = gpu_switch.run(Ctl(st), "eco", False)
+    assert res.warning.startswith("Eco is on, but the NVIDIA GPU is still powered: a monitor")
+    assert "still powered" in gpu_switch.describe(res)
+
+
+def test_a_monitor_that_cant_be_turned_off_is_reported(st, monkeypatch):
+    from ghelper_linux import desktop
+    monkeypatch.setattr(desktop, "get", lambda: FakeDesktop(st, fail="it's the only screen in use"))
+    st["procs"], st["displays"] = [], ["HDMI-A-1"]
+    ctl = Ctl(st)
+    res = gpu_switch.run(ctl, "eco", False, confirmed=True)
+    assert "only screen" in res.warning and "Unplug" in res.warning and "eco_outputs_off" not in ctl.cfg
+
+
+def test_dgpu_displays_names_connected_connectors(tmp_path, monkeypatch):
+    from ghelper_linux import sysfs
+    from ghelper_linux.backend import pci
+    for name, state in (("HDMI-A-1", "connected"), ("DP-1", "disconnected"), ("eDP-2", "disconnected")):
+        d = tmp_path / "sys/class/drm" / f"card0-{name}"
+        d.mkdir(parents=True)
+        (d / "status").write_text(state + "\n")
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(pci, "dgpu", lambda: type("G", (), {"card": "card0", "bdf": "0000:64:00.0"})())
+    assert gpu_switch.dgpu_displays() == ["HDMI-A-1"]

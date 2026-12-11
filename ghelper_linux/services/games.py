@@ -143,6 +143,7 @@ class GameMode(Service):
                     if remembered is not None:       # the AC mode to return to stays the user's own
                         self.ctl.cfg["mode_ac"] = remembered
                         self.ctl.save()
+                        self.ctl.keep_ac_profile(remembered)    # asusd's too (a replug restores it)
             return
         if self.active:
             self.active = False

@@ -20,10 +20,10 @@ class ToggleError(RuntimeError):
     pass
 
 
-def _run(argv: list[str], timeout: float = 5, check: bool = True) -> str:
+def _run(argv: list[str], timeout: float = 5, check: bool = True, c_locale: bool = False) -> str:
     from ..desktop.base import run
     try:
-        return run(argv, timeout=timeout, check=check)
+        return run(argv, timeout=timeout, check=check, c_locale=c_locale)
     except DisplayError as e:
         raise ToggleError(str(e)) from e
 
@@ -250,7 +250,7 @@ def mic_muted() -> bool | None:
         if _pw():
             return "[MUTED]" in _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"])
         if shutil.which("pactl"):
-            return "yes" in _run(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"])
+            return "yes" in _run(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"], c_locale=True)
     except ToggleError:
         return None
     return None
@@ -355,14 +355,29 @@ def calculator():
     raise ToggleError("No calculator application found")
 
 
+def main_backlight(devs: list[str]) -> str | None:
+    """The built-in screen's backlight: never the ScreenPad (asus_screenpad sorts before intel_backlight), the
+    kernel's preferred kinds first (raw/firmware over platform such as acpi_video), nvidia last."""
+    rank = {"raw": 0, "firmware": 1, "platform": 2}
+    devs = [d for d in devs if os.path.exists(d + "/brightness") and "screenpad" not in os.path.basename(d)]
+    if not devs:
+        return None
+
+    def key(d):
+        try:
+            with open(d + "/type") as f:
+                kind = f.read().strip()
+        except OSError:
+            kind = ""
+        return (os.path.basename(d).startswith("nvidia"), rank.get(kind, 3), d)
+    return sorted(devs, key=key)[0]
+
+
 def screen_brightness_step(delta_percent: int) -> int:
     """Built-in panel brightness +/- percent through logind (no root needed). Returns the new percent."""
-    base = glob.glob("/sys/class/backlight/*")
-    base = [b for b in base if os.path.basename(b) in ("intel_backlight", "amdgpu_bl0", "amdgpu_bl1", "acpi_video0")
-            or os.path.exists(b + "/brightness")]
-    if not base:
+    dev = main_backlight(glob.glob("/sys/class/backlight/*"))
+    if dev is None:
         raise ToggleError("No backlight device")
-    dev = sorted(base, key=lambda b: (os.path.basename(b).startswith("nvidia"), b))[0]
     mx = int(open(dev + "/max_brightness").read())
     cur = int(open(dev + "/brightness").read())
     new = max(1, min(mx, cur + round(mx * delta_percent / 100)))

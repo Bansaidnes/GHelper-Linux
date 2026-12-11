@@ -187,7 +187,7 @@ See [Speakers](features/speakers.md).
 
 Some behavior depends on the model name. These keys force a behavior by hand:
 
-`no_overdrive`, `force_miniled`, `no_rgb`, `no_gpu`, `stop_ac`, `sleep_reset`, `shutdown_reset`, `manual_mode`, `shutdown_gpu`, `mode_reapply`, `gpu_mode_force_set`, `standard_force_fix`
+`no_overdrive`, `force_miniled`, `no_rgb`, `no_gpu`, `sleep_reset`, `shutdown_reset`, `shutdown_gpu`, `mode_reapply`, `gpu_mode_force_set`, `standard_force_fix`
 
 Set one to `1` to switch it on. `mode_reapply` is on unless you set it to `0`. `shutdown_gpu`, `gpu_mode_force_set` and `standard_force_fix` are on by default only for the models that need them, and `0` turns those off. Use these only if you know why you need them.
 

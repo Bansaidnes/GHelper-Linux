@@ -9,6 +9,7 @@ on Vivobook/Zenbook. Duo keyboards take the mic-mute LED as a 0x5A HID report in
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -113,7 +114,7 @@ def mic_muted() -> bool | None:
         return None
     try:
         r = subprocess.run(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"], capture_output=True, text=True,
-                           timeout=2)
+                           timeout=2, env={**os.environ, "LC_ALL": "C"})     # "Mute: ja" in German
     except (OSError, subprocess.SubprocessError):
         return None
     out = r.stdout.strip().lower()

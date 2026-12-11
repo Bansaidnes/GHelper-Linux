@@ -167,8 +167,8 @@ def game_running(proc: str | None = None) -> bool:
         try:
             if os.stat(f"{root}/{pid}").st_uid != me:
                 continue
-            with open(f"{root}/{pid}/comm") as f:
-                if f.read().strip() in GAME_COMMS:
+            with open(f"{root}/{pid}/comm", "rb") as f:      # bytes: comm can end in half a UTF-8 character
+                if f.read().decode("utf-8", "replace").strip() in GAME_COMMS:
                     return True
         except OSError:
             continue

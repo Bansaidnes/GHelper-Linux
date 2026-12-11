@@ -143,6 +143,20 @@ class Controller:
         except Exception as e:  # noqa: BLE001 - optional nicety
             log.warning("remember mode: %s", e)
 
+    def keep_ac_profile(self, mode: str):
+        """Put `mode` back as asusd's profile for AC without switching now. Game mode switches to Turbo through
+        set_mode, which also makes Turbo asusd's AC profile; without this a charger replug during or after the
+        game would bring Turbo back every time."""
+        if not getattr(self.platform, "native_auto_switch", True):
+            return
+        try:
+            a = self.platform.auto_switch()
+            ac = power.base(self.cfg, mode)
+            if a["ac_mode"] != ac:
+                self.platform.set_auto_switch(a["on_ac"], a["on_battery"], ac, a["battery_mode"])
+        except Exception as e:  # noqa: BLE001 - optional nicety
+            log.warning("keep AC profile: %s", e)
+
     def apply_led_battery(self, on_battery: bool):
         """Extra > Backlight > Battery: keep a zone lit 'awake' on battery or not (asusd has no
         battery state, so the awake flag is switched when the power source changes)."""
@@ -582,6 +596,11 @@ class Controller:
             return True
         except Exception as e:  # noqa: BLE001
             log.warning("calibration: %s", e)
+            self.calibrating = False
+            try:                        # half started: the fans would stay at 100 % in Turbo
+                self.set_mode(self.cfg.get("performance_mode") or "balanced")
+            except Exception as e2:  # noqa: BLE001
+                log.warning("calibration undo: %s", e2)
             return False
 
     FAN_MAX_RANGE = (1000, 10300)       # RPM a user may type as a fan's maximum (FAN_INADEQUATE_MAX is 10400)

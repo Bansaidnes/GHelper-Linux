@@ -14,7 +14,6 @@ DEFAULTS = {
     "gpu_stop_apps": True,        # Eco stops the apps holding the dGPU without asking (toggle in Extra)
     "screen_auto": False,         # Auto refresh: 60 Hz on battery, max on AC
     "fan_rpm": False,             # header shows RPM instead of %
-    "startup": True,
     "kbd_brightness_ac": 3,
     "kbd_brightness_battery": 1,
     # per mode ("silent"/"balanced"/"turbo"): {"auto_apply_power": bool, "limits": {key: value},
@@ -40,7 +39,13 @@ def save(cfg: dict):
     time, each through its own temp file."""
     with _SAVE_LOCK:
         PATH.parent.mkdir(parents=True, exist_ok=True)
-        text = json.dumps(cfg, indent=2)
+        for attempt in range(5):
+            try:            # Python < 3.14 encodes indent= in pure Python, walking cfg lazily: another thread
+                text = json.dumps(cfg, indent=2)        # changing it meanwhile raises RuntimeError
+                break
+            except RuntimeError:
+                if attempt == 4:
+                    raise
         fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=PATH.parent)
         try:
             with os.fdopen(fd, "w") as f:
