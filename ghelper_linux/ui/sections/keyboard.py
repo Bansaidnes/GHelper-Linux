@@ -183,7 +183,7 @@ class KeyboardSection(Section):
             self._apply("Changing keyboard color")
 
     def pick_color2(self):
-        rgb = pick_color(self, self.lt.color2(), "Keyboard colour 2")
+        rgb = pick_color(self, self.lt.color2(), "Keyboard color 2")
         if rgb:
             self.lt.store(aura_color2=rgb)
             self._apply("Changing keyboard color")
@@ -207,7 +207,7 @@ class KeyboardSection(Section):
             self.win.err("Rear light", e)
 
     def pick_rear(self):
-        rgb = pick_color(self, P.int_color(self.ctl.cfg.get("rear_color", -1)), "Rear light colour")
+        rgb = pick_color(self, P.int_color(self.ctl.cfg.get("rear_color", -1)), "Rear light color")
         if rgb:
             self.lt.store(rear_color=rgb)
             try:

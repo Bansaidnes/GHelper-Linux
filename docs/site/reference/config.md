@@ -126,6 +126,16 @@ See [Battery](features/battery.md).
 | `kbd_timeout_ac`, `kbd_timeout_battery` | Seconds of inactivity before the backlight turns off. 0 means off. |
 | `aura_mode`, `aura_color`, `aura_speed`, `aura_layout`, `aura_keys` | Keyboard lighting state. See [Keyboard lighting](features/keyboard-lighting.md). |
 | `backlight_ambient_lux` | Lux threshold of the ambient light backlight. Default `10`. |
+| `backlight_ambient` | The keyboard backlight follows the ambient light sensor. |
+| `keyboard_awake`, `keyboard_boot`, `keyboard_sleep`, `keyboard_awake_bat` | When the keyboard light is on: awake, at boot and shutdown, asleep, and awake on battery. `0` is off; missing means on. The logo, lightbar and lid lights use the same keys with `_logo`, `_bar` or `_lid` added, for example `keyboard_awake_logo` and `keyboard_awake_logo_bat`. |
+| `kbd_awake`, `kbd_battery` | Older versions' per-zone light settings. Moved to the keys above at start. |
+| `aura_refresh` | Milliseconds between frames of the app-driven lighting modes. Default `100` on Strix models, `300` on others. |
+| `audio_decay` | How fast the music lighting falls back, in percent per frame. Default `70`. |
+| `temp_freeze`, `temp_cold`, `temp_warm`, `temp_hot` | Heatmap lighting temperatures in degrees C. Defaults `20`, `40`, `65`, `90`. |
+| `color_freeze`, `color_cold`, `color_warm`, `color_hot` | Heatmap lighting colors as `#RRGGBB`, one per temperature above. |
+| `color_eco`, `color_standard`, `color_ultimate` | GPU mode lighting colors as `#RRGGBB`. Defaults green, yellow, red. |
+| `rear_color` | The Z13 rear light's color. |
+| `skip_aura` | Z13: skip the lighting controller's start-up message. |
 | `disable_tablet` | Turns off tablet-mode handling. |
 
 See [Keys and Extra](features/keys-and-extra.md).
@@ -179,13 +189,16 @@ See [Speakers](features/speakers.md).
 
 | Key | Meaning |
 | --- | --- |
-| `matrix_*` | AniMe Matrix and Slash state. See [AniMe Matrix and Slash](features/anime-and-slash.md). |
+| `matrix_*` | AniMe Matrix and Slash state, for example `matrix_brightness` (0 to 3), `matrix_running`, `matrix_interval`, `matrix_picture`. See [AniMe Matrix and Slash](features/anime-and-slash.md). |
 | `slash_custom`, `slash_dim` | The custom Slash pattern and the dimming level on low battery. |
 | `mouse_battery` | Show the mouse battery percentage on the main window. Default on. |
 | `mouse_aura_sync` | Copy the laptop keyboard lighting to mice. |
+| `mouse_rapidfire_left`, `mouse_rapidfire_right`, `mouse_rapidfire_scroll` | Rapid-fire speeds sent with a rapid-fire button binding. Defaults `50`, `0`, `0`. |
+| `miniled` | The Mini LED mode last set. |
+| `screenpad` | ScreenPad brightness in percent. Default `100`. |
 | `backlight_type`, `rear_mode` | Lighting details some keyboards and lightbars report or remember. Set by the app. |
 | `eco_outputs_off`, `eco_cw_display_switch` | Monitors on the NVIDIA GPU that Eco turned off, and whether it paused cardwire's external-display switch. Both are put back when you leave Eco. Set by the app. |
-| `ally` | An object with the ROG Ally controller settings. See [ROG Ally](features/ally.md). |
+| `ally` | An object with the ROG Ally controller settings: `controller_mode`, `controller_disabled`, `vibra`, `vibra_enhanced`, and button bindings as `bind_<button>` and `bind2_<button>`. See [ROG Ally](features/ally.md). |
 
 ### Model overrides
 

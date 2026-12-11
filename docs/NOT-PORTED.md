@@ -104,8 +104,8 @@ then hidraw (only while asusd isn't running).
   (HID `5A D0 7C`) are ported: the service follows the default source's mute state through `pactl`.
 - **Camera LED** (`AsusACPI.CameraLed`): only read (`leds.camera_led()`), as upstream only reads it for the
   camera toast. The camera toggle itself belongs to the hotkeys stream.
-- **Peripheral sync** (`PeripheralsProvider.SyncMiceWithKeyboardAura`, `StreamMouseColor`, ...): this belongs to
-  the peripherals stream. (The XG Mobile light, `XGM.LightMode`, is called from Aura.apply like upstream.)
+- **Peripheral color streaming** (`PeripheralsProvider.StreamMouseColor`): see the mice section. Mice do follow
+  the keyboard's mode, color and speed when "Sync with laptop" is on (`SyncMiceWithKeyboardAura`). (The XG Mobile light, `XGM.LightMode`, is called from Aura.apply like upstream.)
 - **Session lock pause** (`Aura.sessionLock`): upstream stops Ambient/Audio updates while Windows is locked.
   Updates continue on Linux, but stop while the backlight is off (idle timeout or lid closed).
 - **AsusLampArray while asusd runs**: asusd owns the keyboard's hidraw node and has no LampArray API, so
@@ -209,7 +209,8 @@ in the config file.
   hidden when MangoHud is not installed.
 - **Controller-mode / FPS-limit / Auto-TDP hotkeys on the Ally's own buttons (ToggleModeHotkey, BindToggleMode and
   friends)** — the firmware sends those key codes as keyboard events; `AllyControl.toggle_mode_hotkey()` and
-  `toggle_fps()` exist but no Linux input listener is wired to them yet (belongs to the input workstream).
+  `toggle_fps()` exist but no Linux input listener is wired to the Ally's buttons. Bind
+  `ghelper-linux --action controller` or `--action ally_fps` to a desktop shortcut instead.
 - **Binding actions that are Windows shortcuts (Task Manager, Win-Tab, AMD Overlay, Project Mode...)** — the codes
   are sent unchanged (the firmware emits the key combination); what they do depends on the desktop.
 - **SetBacklightAuto on init (InputDispatcher)** — the Ally keyboard backlight is only cycled, not auto-dimmed.
@@ -251,7 +252,7 @@ writes use the hidraw node directly and need access to it (`packaging/70-ghelper
 - **StrixEvolve** (`Mouse/Models/StrixEvolve.cs`) — not part of upstream's detection list either.
 - **Button combos group** (`Mouse/Bindings` Combos, F13-F24 chords) — needs a synthetic-keyboard output path that Wayland/X11 differ on.
 - **Input-report event listener** (`PeripheralEventListener`, profile/DPI button feedback) — replaced by a 2 s profile poll while the mouse window is open.
-- **Mouse colour streaming from the lighting engine** (`StreamMouseColor`) — the API exists (`Peripherals.stream_color`, `sync_mice_with_aura`) but the lighting service doesn't call it yet.
+- **Mouse color streaming from the lighting engine** (`StreamMouseColor`) — mice take the keyboard's mode, color and speed when it changes (`sync_mice_with_aura`, "Sync with laptop"), but the per-frame colors of the app-driven modes (music, heatmap, ambient) aren't streamed to them: `Peripherals.stream_color` exists, the lighting service doesn't call it yet.
 - **Hotplug by udev events** (HidSharp device-list change) — hidraw has no change event without udev bindings, so it is polling-based.
 - **Windows-only battery/power-saving popups and tray icon battery** (`PeripheralsProvider` notifications) — no tray battery surface here; only the panel percentage ("mouse_battery" config, on by default).
 
@@ -335,7 +336,7 @@ Upstream: `app/Display/*` (ScreenControl, VisualControl, ScreenCCD, ColorProfile
 - **Per-monitor toast DPI, narrator** (ToastForm.cs) - Windows-only.
 - **Ally AMD overlay button** (Settings.cs) - opens the overlay config here instead.
 - **Overlay and OSD placement outside KDE** - placement relies on the KWin script; other compositors only get hints.
-- **Lighting hook to Peripherals.stream_color / sync_mice_with_aura** - not trivial from the shell layer; not wired.
+- **Lighting hook to Peripherals.stream_color** - the per-frame colors of app-driven lighting modes aren't sent to mice. Mode, color and speed changes are (`sync_mice_with_aura`).
 
 ### Ported but untested on real hardware
 

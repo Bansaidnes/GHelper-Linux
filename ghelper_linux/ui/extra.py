@@ -13,6 +13,7 @@ from .. import hotkeys, kwin
 from ..backend import display, screenpad, toggles
 from .extra_backlight import BacklightPanel
 from .theme import (BORDER_MAIN, BUTTON_MAIN, GRAY_TEXT, HeaderBar, Picture, RButton, combo, px)
+from .. import errors
 
 log = logging.getLogger("ghelper")
 HELP_URL = "https://github.com/seerge/g-helper/wiki/Power-user-settings#custom-hotkey-actions"
@@ -372,7 +373,7 @@ class ExtraWindow(QWidget):
 
     def _err(self, what, e):
         log.warning("%s: %s", what, e)
-        QMessageBox.warning(self, "Extra", f"{what} failed:\n{e}")
+        QMessageBox.warning(self, "Extra", errors.explain(what, e))
 
     def _run(self, what, fn):
         """Quick changes (asusd, config), on the GUI thread."""

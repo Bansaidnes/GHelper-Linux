@@ -15,6 +15,7 @@ from ..backend import asusd, nvgpu, power, ryzen, sensors
 from ..controller import CPU_LIMITS  # noqa: F401 - kept for callers importing it from here
 from . import theme
 from .theme import RButton, TrackBar, apply_check, combo, fans_title, px, tip
+from .. import errors
 
 log = logging.getLogger("ghelper")
 MODES = list(power.BASES)
@@ -756,7 +757,7 @@ class FansWindow(QWidget):
 
     def _err(self, what, e):
         log.warning("%s: %s", what, e)
-        QMessageBox.warning(self, "Fans and Power", f"{what} failed:\n{e}")
+        QMessageBox.warning(self, "Fans and Power", errors.explain(what, e))
 
     def result(self, text: str, gray=False):
         """LabelFansResult."""

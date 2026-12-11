@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QMes
 from ..backend import speakers as sp
 from .sections.speakers import ACCENTS, _Worker
 from .theme import BUTTON_MAIN, CHART_GRID, COLOR_STANDARD, COLOR_TURBO, HeaderBar, RButton, px, tip
+from .. import errors
 
 
 class VSlider(QSlider):
@@ -288,7 +289,7 @@ class SpeakersWindow(QWidget):
             self.refresh()
             return
         if e is not None:
-            QMessageBox.warning(self, "Speakers", str(e))
+            QMessageBox.warning(self, "Speakers", errors.explain(None, e))
         else:
             sp.store_mode(self.ctl, mode)
         QTimer.singleShot(1500, self.refresh)

@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QLabel, QMessageBox, QScrollAr
 
 from ..backend import smart
 from .theme import GRAY_TEXT, RButton, px
+from .. import errors
 
 EMPTY = ("No apps yet. In Smart mode cardwire adds an app here the first time it asks for the NVIDIA GPU; "
          "until you allow it, it runs on the integrated GPU.")
@@ -58,7 +59,7 @@ class SmartApps(QDialog):
         try:
             smart.set_allowed(app.app_id, allowed)
         except smart.SmartError as e:
-            QMessageBox.warning(self, "Apps on the NVIDIA GPU", str(e))
+            QMessageBox.warning(self, "Apps on the NVIDIA GPU", errors.explain(None, e))
             box.blockSignals(True)
             box.setChecked(not allowed)
             box.blockSignals(False)

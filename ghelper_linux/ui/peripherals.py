@@ -22,6 +22,7 @@ from ..services.peripherals import bridge
 from .aura_widgets import pick_color
 from .peripherals_widgets import Background, DpiButton, ExpSlider, commit_on_release
 from .theme import FORE_MAIN, ColorButton, Picture, RButton, Slider, combo, draw_icon, enable, icon, px, title_row
+from .. import errors
 
 log = logging.getLogger("ghelper")
 
@@ -718,7 +719,7 @@ class MouseWindow(QWidget):
             fn()
         except Exception as e:  # noqa: BLE001
             log.warning("%s: %s", self.mouse.name, e)
-            QMessageBox.warning(self, self.mouse.name, str(e))
+            QMessageBox.warning(self, self.mouse.name, errors.explain(None, e))
 
     def on_changed(self):
         """Device list or battery changed (service thread, queued to the Qt thread)."""
@@ -951,7 +952,7 @@ class MouseWindow(QWidget):
                 with open(path, "wb") as f:
                     f.write(self.mouse.export_profile())
             except OSError as e:
-                QMessageBox.warning(self, self.mouse.name, str(e))
+                QMessageBox.warning(self, self.mouse.name, errors.explain(None, e))
 
     def on_import(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import Profile", "", "G-Helper Mouse Profile V1 (*.gmp1)")
@@ -961,7 +962,7 @@ class MouseWindow(QWidget):
             with open(path, "rb") as f:
                 data = f.read()
         except OSError as e:
-            QMessageBox.warning(self, self.mouse.name, str(e))
+            QMessageBox.warning(self, self.mouse.name, errors.explain(None, e))
             return
         ok = False
         try:

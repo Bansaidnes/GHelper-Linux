@@ -12,6 +12,7 @@ from ..backend.sensors import Snapshot
 from ..events import events
 from .sections import ORDER
 from .theme import px
+from .. import errors
 
 log = logging.getLogger("ghelper")
 
@@ -152,7 +153,7 @@ class SettingsWindow(QWidget):
     # ---------------------------------------------------------------- shared helpers for sections
     def err(self, what, e):
         log.warning("%s: %s", what, e)
-        QMessageBox.warning(self, "G-Helper Linux", f"{what} failed:\n{e}")
+        QMessageBox.warning(self, "G-Helper Linux", errors.explain(what, e))
 
     def fan_text(self, rpm):
         if rpm is None:

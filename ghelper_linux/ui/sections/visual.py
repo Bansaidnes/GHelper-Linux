@@ -30,11 +30,11 @@ class VisualSection(Section):
         self.combo = combo()                                       # comboVisual
         self.temp = combo()                                        # comboColorTemp
         self.gamut = combo()                                       # comboGamut
-        self.combo.setToolTip("Default: your gamut and colour temperature\nVivid: the panel's full native gamut\n"
+        self.combo.setToolTip("Default: your gamut and color temperature\nVivid: the panel's full native gamut\n"
                               f"Eyecare: warm white ({cv.EYECARE_K} K), Night Light where the desktop has one\n"
-                              "Disabled: no profile, no colour changes")
-        self.temp.setToolTip("Colour temperature of the white point (a VCGT in the display profile)")
-        self.gamut.setToolTip("Native: full panel gamut, untouched\nsRGB: colour-accurate sRGB (clamped to the "
+                              "Disabled: no profile, no color changes")
+        self.temp.setToolTip("Color temperature of the white point (a VCGT in the display profile)")
+        self.gamut.setToolTip("Native: full panel gamut, untouched\nsRGB: color-accurate sRGB (clamped to the "
                               "panel's real primaries)\nDCIP3: treat untagged content as DCI-P3")
         for c, col in ((self.combo, 0), (self.temp, 1), (self.gamut, 2)):
             g.addWidget(cell(c, px(7), px(8), px(7), px(4)), 0, col)

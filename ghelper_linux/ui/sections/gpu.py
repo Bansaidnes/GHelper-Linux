@@ -291,7 +291,7 @@ class GpuSection(Section):
         vms = any(gfx.is_vm(n) for _, n in procs)
         if on and procs and (vms or not self.ctl.cfg.get("gpu_stop_apps", True)):
             names = ", ".join(sorted({n for _, n in procs}))
-            if QMessageBox.question(self, "Enabling XG Mobile", f"These apps are using the dedicated GPU and must "
+            if QMessageBox.question(self, "Enabling XG Mobile", f"These apps are using the laptop's NVIDIA GPU and must "
                                     f"stop for the switch:\n{names}\n\nStop them?") != QMessageBox.Yes:
                 self.refresh()
                 return

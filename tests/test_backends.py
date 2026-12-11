@@ -236,6 +236,27 @@ def test_start_mode_restores_the_mode_for_the_power_source():
     assert c.start_mode(False) == "balanced" and calls[-1] == ("apply", "balanced", "silent")
 
 
+def test_calibration_that_fails_to_start_puts_the_mode_back():
+    """Turbo was set but a fan curve write failed: the fans must not stay at 100 % in Turbo, and later mode changes
+    must not be skipped as if a calibration were running."""
+    from types import SimpleNamespace as NS
+
+    from ghelper_linux.controller import Controller
+    c = Controller.__new__(Controller)
+    c.cfg = {"performance_mode": "silent"}
+    calls = []
+    c.set_base = lambda m: calls.append(("base", m))
+    c.backend_curves = lambda m: ["cpu", "gpu"]
+
+    def fail(*a):
+        raise RuntimeError("asusd: curve refused")
+    c.fans = NS(set=fail, set_enabled=lambda *a: calls.append(("enabled",) + a))
+    c.set_mode = lambda m: calls.append(("mode", m))
+    assert c.start_calibration() is False
+    assert c.calibrating is False
+    assert calls == [("base", "turbo"), ("mode", "silent")]
+
+
 def test_calibration_ignores_fans_that_never_reached_full_speed(monkeypatch):
     """Issue #3: a calibration that stored 5200/3400 RPM squeezed the fan scale. Results far below the model's
     maximum are dropped (with any earlier stored value); plausible ones are kept."""

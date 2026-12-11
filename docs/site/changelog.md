@@ -5,6 +5,17 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Changed
+- Error messages now say what to do for the common causes: asusd not running (with the command to start it), permission denied or missing system files (with the setup command). A dismissed password prompt shows as cancelled instead of an error.
+- Extra: the Backlight checkboxes, Animation Speed and timeouts line up with the rows under Other, and the speed list is as wide as the other lists.
+- US spelling ("color") in the Visual Mode, keyboard color and HDR tooltips, and "the laptop's NVIDIA GPU" in the XG Mobile prompt.
+
+### Docs
+- The config reference lists the keyboard light, heatmap and GPU-mode color, Mini LED, ScreenPad, rapid-fire and Ally keys.
+- "Not ported" no longer says mice can't follow the keyboard's lighting (they do, with Sync with laptop), and says how to run the Ally's controller and FPS actions from a shortcut.
+
 ## 0.5.7 (2026-12-11)
 
 ### Fixed

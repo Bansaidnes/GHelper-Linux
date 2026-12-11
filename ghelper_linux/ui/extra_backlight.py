@@ -78,7 +78,7 @@ class BacklightPanel(QWidget):
             cfg = ctl.cfg
             zones_model = ctl.model.is_backlight_zones
             g = QGridLayout()
-            g.setContentsMargins(0, px(5), 0, px(5))
+            g.setContentsMargins(px(10), px(5), 0, px(5))   # boxes line up with Other's
             g.setHorizontalSpacing(px(10))
             g.setVerticalSpacing(0)
             col = 0
@@ -114,11 +114,11 @@ class BacklightPanel(QWidget):
 
         # panelBacklightExtra
         ex = QGridLayout()
-        ex.setContentsMargins(px(16), px(11), px(21), px(5))
+        ex.setContentsMargins(px(26), px(11), px(11), px(5))   # same edges as Other's rows
         ex.setHorizontalSpacing(px(10))
         ex.setVerticalSpacing(px(8))
         self.combo_speed = combo()
-        self.combo_speed.setFixedWidth(px(293))
+        self.combo_speed.setFixedWidth(px(309))       # as wide as Other's combos
         for sp, label in P.SPEEDS.items():
             self.combo_speed.addItem(label, sp)
         self.combo_speed.setCurrentIndex(max(0, self.combo_speed.findData(self.lt.speed())))

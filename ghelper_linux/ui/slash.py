@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QMessageBox, QVBoxLayout, 
 from ..backend import slash as sl
 from ..services.matrix import control
 from .theme import HeaderBar, Slider, combo, px
+from .. import errors
 
 log = logging.getLogger("ghelper")
 
@@ -113,7 +114,7 @@ class SlashWindow(QWidget):
             fn()
         except Exception as e:  # noqa: BLE001 - never crash on a USB/D-Bus error
             log.warning("Slash: %s", e)
-            QMessageBox.warning(self, "Slash", str(e))
+            QMessageBox.warning(self, "Slash", errors.explain(None, e))
 
     def option(self, key, value, apply):
         self.ctl.cfg[key] = 1 if value else 0

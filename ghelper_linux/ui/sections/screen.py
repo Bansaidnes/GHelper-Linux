@@ -40,7 +40,7 @@ class ScreenSection(Section):
         self.extras = []
         for b, fn, text in ((self.btn_miniled, self.toggle_miniled, None),
                             (self.btn_fhd, self.toggle_fhd, lambda: f"Switch to {'UHD' if self.btn_fhd.text() == 'FHD' else 'FHD'} Mode"),
-                            (self.btn_hdr, self.toggle_hdr, lambda: "HDR for the laptop screen (desktop colour management)")):
+                            (self.btn_hdr, self.toggle_hdr, lambda: "HDR for the laptop screen (desktop color management)")):
             self.extras.append(b)
             b.clicked.connect(lambda _=False, fn=fn: fn())
             if text:
