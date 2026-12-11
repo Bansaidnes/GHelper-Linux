@@ -74,6 +74,8 @@ XGM_TIP = "XG Mobile toggle works only in Standard mode"
 XGM_SETTLE_MS = 15000            # ToggleXGM waits 15 s for the eGPU to appear or go away
 PARTIAL_TEXT = ("The XG Mobile is on, but the firmware didn't finish the switch by itself, so it will only switch "
                 "off after a restart. The XG Mobile stays on through the restart.")
+RESTART_TEXT = ("The XG Mobile was switched on in this boot without the firmware finishing it, so it can't be "
+                "switched off yet. Restart the laptop with the XG Mobile on (it stays on), then switch it off.")
 
 
 class GpuSection(Section):
@@ -270,6 +272,10 @@ class GpuSection(Section):
         from ...backend import screenpad, xgm, xgm_live
         from ..peripherals_widgets import Background
         on = not screenpad.xg_active()
+        if not on and xgm_live.partial():     # the helper would refuse: stop no apps and wait for no firmware
+            QMessageBox.information(self, "XG Mobile", RESTART_TEXT)
+            self.refresh()
+            return
         if not on:
             if QMessageBox.question(self, "Disabling XG Mobile",
                                     "Did you close all applications running on XG Mobile?") != QMessageBox.Yes:

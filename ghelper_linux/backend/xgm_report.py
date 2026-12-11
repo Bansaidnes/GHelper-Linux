@@ -160,25 +160,28 @@ def _journal(*args, lines=60) -> list[str]:
 
 
 def _port() -> list[str]:
-    """Each hotplug slot's root port: its runtime PM state and the ACPI node Linux bound every function below it to
-    (the 6850M dock's switch must be ...GPP0.SWUS for the firmware's switch-off to be answered)."""
+    """Every PCI hotplug slot (pciehp's and ACPI's: an ACPI slot on the dock GPU's own bus means Linux can answer
+    the firmware's eject request), then each root port that owns one: its runtime PM and power state, and the ACPI
+    node Linux bound every function below it to (the 6850M dock's switch should be ...GPP0.SWUS)."""
     import glob
-    out = []
-    for f in sorted(glob.glob(sysfs.p("/sys/bus/pci/slots/*/address"))):
-        slot = os.path.basename(os.path.dirname(f))
-        bus = _read(f"/sys/bus/pci/slots/{slot}/address").rsplit(":", 1)[0]
+    bdf = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
+    slots = {os.path.basename(f): _read(f"/sys/bus/pci/slots/{os.path.basename(f)}/address")
+             for f in sorted(glob.glob(sysfs.p("/sys/bus/pci/slots/*")))}
+    out = [f"slot {name}: {addr}" for name, addr in slots.items()]
+    for addr in slots.values():
+        bus = addr.rsplit(":", 1)[0]
         for b in sorted(glob.glob(sysfs.p(f"/sys/devices/pci*/*/pci_bus/{bus}"))):
             port = b.split("/")[-3]
-            out.append(f"slot {slot} ({bus}) on {port}: power/control {_read(f'{PCI}/{port}/power/control')}, "
-                       f"runtime_status {_read(f'{PCI}/{port}/power/runtime_status')}")
-            top = os.path.dirname(os.path.dirname(b))
-            for d, dirs, _files in os.walk(top):
-                for n in sorted(dirs):
-                    if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", n):
-                        out.append(f"  {n} -> {_read(f'{PCI}/{n}/firmware_node/path') or '-'}")
-                dirs[:] = [n for n in dirs if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", n)]
+            out.append(f"port {port} ({bus}): power/control {_read(f'{PCI}/{port}/power/control')}, "
+                       f"runtime_status {_read(f'{PCI}/{port}/power/runtime_status')}, "
+                       f"power_state {_read(f'{PCI}/{port}/power_state')}")
+            for d, dirs, _files in os.walk(os.path.dirname(os.path.dirname(b))):
+                dirs[:] = sorted(n for n in dirs if bdf.fullmatch(n))
+                out += [f"  {n} -> {_read(f'{PCI}/{n}/firmware_node/path') or '-'}" for n in dirs]
     out.append(f"partly finished switch-on in this boot: {'yes' if os.path.exists(sysfs.p(PARTIAL)) else 'no'}")
-    return out or ["(no hotplug slot)"]
+    awake = sysfs.read("/run/ghelper-linux/xgm-awake") or ""
+    out.append(f"ports kept awake while the dock is on: {', '.join(awake.splitlines()) or 'none'}")
+    return out
 
 
 def build() -> str:

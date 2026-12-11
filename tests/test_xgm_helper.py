@@ -746,38 +746,71 @@ def test_dock_off_logs_which_acpi_node_each_function_is_bound_to(helper, x16, mo
     assert "firmware node 0000:02:00.0 -> -" in steps
 
 
-def test_dock_root_port_is_kept_awake_for_the_switch_and_put_back(helper, x16, monkeypatch):
-    """The firmware polls the dock through its root port for 20 s: a runtime-suspended port answers nothing and the
-    switch-on ends "partial" (GV301RA tables; the GV301QH fix in asusctl #320)."""
-    root, m = x16
-    _empty_dock_port(root)
+def _slot(root):
     (root / "sys/bus/pci/slots/0").mkdir(parents=True)
     (root / "sys/bus/pci/slots/0/address").write_text("0000:01:00\n")
-    (root / "sys/devices/pci0000:00" / PORT / "pci_bus/0000:01").mkdir(parents=True)
+    (root / "sys/devices/pci0000:00" / PORT / "pci_bus/0000:01").mkdir(parents=True, exist_ok=True)
+
+
+def test_dock_root_port_stays_awake_while_the_dock_is_on(helper, x16, monkeypatch):
+    """The firmware polls the dock through its root port for 20 s: a runtime-suspended port answers nothing and the
+    switch-on ends "partial" (GV301RA tables). The port stays awake while the dock is on, as in the GV301QH fix
+    (asusctl #320), and gets its old setting back when the dock is switched off."""
+    root, m = x16
+    _empty_dock_port(root)
+    _slot(root)
     pm = _port_pm(root)
     seen = []
     _writes(monkeypatch, helper, [None], on_write=lambda v: seen.append((pm / "control").read_text().strip()))
     _bus(monkeypatch, helper, {IGPU}, {IGPU, DOCK})
     assert helper.XgmSwitch().run("on2") == 0
     assert seen == ["on"]                                              # awake during the firmware call
-    assert (pm / "control").read_text().strip() == "auto"              # and put back afterwards
+    assert (pm / "control").read_text().strip() == "on"                # and while the dock is on
+    assert (root / "run/ghelper-linux/xgm-awake").read_text() == f"{PORT} auto\n"
     steps = _steps(root)
-    assert f"root port {PORT}: power/control auto, runtime_status suspended" in steps
-    assert f"kept {PORT} awake for the switch" in steps
+    assert f"root port {PORT}: power/control auto, runtime_status suspended, power_state ?" in steps
+    assert f"keeping {PORT} awake while the XG Mobile is on" in steps
+
+    attr(root, "egpu_enable", "2")                                     # the fake firmware write doesn't store it
+    _bus(monkeypatch, helper, {IGPU, DOCK}, {IGPU})                    # switched off: the old setting is back
+    assert helper.XgmSwitch().run("off") == 0
+    assert (pm / "control").read_text().strip() == "auto"
+    assert not (root / "run/ghelper-linux/xgm-awake").exists()
+
+
+def test_failed_switch_on_lets_the_port_sleep_again(helper, x16, monkeypatch):
+    root, m = x16
+    _empty_dock_port(root)
+    _slot(root)
+    pm = _port_pm(root)
+    _writes(monkeypatch, helper, [errno.ETIMEDOUT])
+    assert helper.XgmSwitch().run("on2") == 6
+    assert (pm / "control").read_text().strip() == "auto"
+    assert not (root / "run/ghelper-linux/xgm-awake").exists()
+
+
+def test_refused_switch_off_keeps_the_port_as_it_was(helper, x16, monkeypatch):
+    root, m = x16
+    _gv301ra(root)
+    pm = _port_pm(root, "on", "active")
+    (root / "run/ghelper-linux").mkdir(parents=True, exist_ok=True)
+    (root / "run/ghelper-linux/xgm-awake").write_text(f"{PORT} auto\n")
+    _writes(monkeypatch, helper, [errno.EBUSY])
+    assert helper.XgmSwitch().run("off") == 10
+    assert (pm / "control").read_text().strip() == "on"                # the dock is still on
+    assert (root / "run/ghelper-linux/xgm-awake").read_text() == f"{PORT} auto\n"
 
 
 def test_port_that_is_already_awake_is_left_alone(helper, x16, monkeypatch):
     root, m = x16
     _empty_dock_port(root)
-    (root / "sys/bus/pci/slots/0").mkdir(parents=True)
-    (root / "sys/bus/pci/slots/0/address").write_text("0000:01:00\n")
-    (root / "sys/devices/pci0000:00" / PORT / "pci_bus/0000:01").mkdir(parents=True)
+    _slot(root)
     pm = _port_pm(root, "on", "active")
     _writes(monkeypatch, helper, [None])
     _bus(monkeypatch, helper, {IGPU}, {IGPU, DOCK})
     assert helper.XgmSwitch().run("on2") == 0
     assert (pm / "control").read_text().strip() == "on"
-    assert "kept" not in _steps(root)
+    assert "kept" not in _steps(root) and not (root / "run/ghelper-linux/xgm-awake").exists()
 
 
 def test_partial_switch_on_is_remembered_and_said(helper, x16, monkeypatch):

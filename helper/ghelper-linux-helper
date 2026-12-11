@@ -334,6 +334,9 @@ XGM_DOCK_PORT = "/var/lib/ghelper-linux/xgm-dock-port"
 # restart clears it. Until then the firmware refuses to switch the dock off (GV301RA, issue #1).
 XGM_PARTIAL = XGM_STATE_DIR + "/xgm-partial"
 PARTIAL_TEXT = "a reboot is strongly advised"
+# "<port> <power/control before>" of root ports kept awake while the dock is on (the GV301QH fix keeps the port awake
+# the whole time the dock is in use); put back when the dock is switched off. /run: a restart starts over.
+XGM_AWAKE = XGM_STATE_DIR + "/xgm-awake"
 XGM_RESTART_FIRST = ("The XG Mobile was switched on in this boot without the firmware finishing it, and the firmware "
                      "refuses to switch it off until a restart. Restart with the XG Mobile on (it stays on), then "
                      "switch it off")
@@ -434,8 +437,9 @@ def functions_below(port):
 
 
 def port_power(port):
-    """(power/control, power/runtime_status) of a PCI port; '?' where the file is missing."""
-    return (_read(f"{PCI}/{port}/power/control") or "?", _read(f"{PCI}/{port}/power/runtime_status") or "?")
+    """(power/control, power/runtime_status, power_state) of a PCI port; '?' where the file is missing."""
+    return (_read(f"{PCI}/{port}/power/control") or "?", _read(f"{PCI}/{port}/power/runtime_status") or "?",
+            _read(f"{PCI}/{port}/power_state") or "?")
 
 
 def acpi_nodes(port):
@@ -937,7 +941,9 @@ class XgmSwitch:
                 port = next((ports_before.get(g) for g in sorted(changed) if ports_before.get(g)), None)
                 if port:
                     self.save_dock_port(port)
+                self.let_sleep()
             else:
+                self.keep_awake()
                 port = next((root_port_of(g) for g in sorted(changed) if root_port_of(g)), None)
                 for line in acpi_nodes(port) if port else []:
                     self.record(f"firmware node {line}")
@@ -987,8 +993,8 @@ class XgmSwitch:
         if BDF_RE.fullmatch(saved) and saved in ports:
             ports = [saved]
         for port in ports:
-            ctl, status = port_power(port)
-            self.record(f"root port {port}: power/control {ctl}, runtime_status {status}")
+            ctl, status, state = port_power(port)
+            self.record(f"root port {port}: power/control {ctl}, runtime_status {status}, power_state {state}")
             if ctl not in ("on", "?") and _write_sys(f"{PCI}/{port}/power/control", "on"):
                 self.woken.append((port, ctl))
         woken = [p for p, _ in self.woken]
@@ -997,7 +1003,30 @@ class XgmSwitch:
                 break
             self.pause(0.1)
         for p in woken:
-            self.record(f"kept {p} awake for the switch (runtime_status {port_power(p)[1]})")
+            self.record(f"kept {p} awake for the switch (runtime_status {port_power(p)[1]}, "
+                        f"power_state {port_power(p)[2]})")
+
+    def keep_awake(self):
+        """Switched on: the ports woken for it stay awake while the dock is on (finish() would put them back)."""
+        if self.woken:
+            try:
+                with open(rp(XGM_AWAKE), "a") as f:
+                    f.writelines(f"{p} {old}\n" for p, old in self.woken)
+            except OSError:
+                return
+            self.record("keeping " + ", ".join(p for p, _ in self.woken) + " awake while the XG Mobile is on")
+        self.woken = []
+
+    def let_sleep(self):
+        """Switched off: the ports kept awake since the switch-on get their old setting back (in finish())."""
+        for line in (_read(XGM_AWAKE) or "").splitlines():
+            port, _, old = line.partition(" ")
+            if BDF_RE.fullmatch(port) and old in ("auto", "on") and port not in (p for p, _ in self.woken):
+                self.woken.append((port, old))
+        try:
+            os.remove(rp(XGM_AWAKE))
+        except OSError:
+            pass
 
     def partial(self, pending, started):
         """The firmware's own check that the dock came up timed out: it returns 2, asus-armoury logs PARTIAL_TEXT
