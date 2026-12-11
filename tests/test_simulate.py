@@ -21,6 +21,7 @@ def test_windows_build(fixture):
         r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120)
         assert r.returncode == 0, r.stderr[-3000:]
         assert len(os.listdir(shots)) == 4, r.stderr[-3000:]
+        assert "squashed" not in r.stderr, r.stderr[-3000:]      # the docs pictures must show whole windows
 
 
 FOLLOW_MODE = r"""

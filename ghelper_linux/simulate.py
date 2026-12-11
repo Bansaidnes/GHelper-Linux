@@ -75,9 +75,16 @@ def run(fixture: str, shots: str | None = None, windows=None) -> int:
 
     def snap():
         for n, w in built.items():
+            fit = getattr(w, "fit", None)
+            if callable(fit):
+                fit()               # the main window re-fits its height on a 2 s timer; panels may have appeared
             if n != "fans":
                 w.adjustSize()
-                w.resize(w.width(), max(w.height(), w.sizeHint().height()))  # offscreen's 800x600 screen caps it
+                w.resize(w.width(), max(w.height(), w.sizeHint().height()))  # offscreen's 800x800 screen caps it
+            app.processEvents()
+            if w.height() < w.minimumSizeHint().height():
+                print(f"{n}: squashed, {w.height()} px tall for {w.minimumSizeHint().height()} px of content",
+                      file=sys.stderr)
             w.grab().save(os.path.join(shots, f"{os.path.basename(fixture)}-{n}.png"))
         app.quit()
     QTimer.singleShot(1500, snap)

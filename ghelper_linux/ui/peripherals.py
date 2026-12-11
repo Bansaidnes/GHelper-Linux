@@ -138,6 +138,8 @@ class MouseWindow(QWidget):
         QTimer.singleShot(0, self.fit)
 
     def fit(self):
+        if self.mouse is None:          # "No ASUS mouse connected." has a fixed size
+            return
         scr = QApplication.primaryScreen()
         h = self.body.sizeHint().height() + 4
         w = self.body.sizeHint().width() + 4

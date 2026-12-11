@@ -5,6 +5,11 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Fixed
+- Docs pictures of the main window were squashed: the screenshot tool took them before the window had grown to fit panels that appear after it opens, so the mode buttons were cut off and the Screen panel was missing. The app itself re-fits within 2 seconds, so only the pictures were affected.
+
 ## 0.5.10 (2026-12-11)
 
 ### Added
