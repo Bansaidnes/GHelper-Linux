@@ -100,7 +100,7 @@ ghelper-linux --mode custom3
 Other ways to cycle:
 
 - **Fn+F5.** The default action of this key is Mode, if the app can read the ASUS hotkey device. The binding can be changed in Extra. On recent kernels `asus-wmi` handles Fn+F5 itself: it switches the power profile (Silent, Balanced, Turbo) and the app never sees the key. The app then follows the change, see the next point.
-- **Changes made outside the app.** When the power profile changes without the app (Fn+F5 handled by the kernel, `asusctl`, asusd's AC and battery profiles, the desktop's power profile menu), the app switches to that mode too: it shows the "Turbo mode" popup and applies the mode's fan curves, power limits and clocks again. It checks every 2 seconds.
+- **Changes made outside the app.** When the power profile changes without the app (Fn+F5 handled by the kernel, `asusctl`, asusd's AC and battery profiles, the desktop's power profile menu), the app switches to that mode too: it shows the "Turbo mode" popup and applies the mode's fan curves, power limits and clocks again. It checks twice a second, also while the main window is closed.
 - **Ctrl+Shift+F5.** On KDE and GNOME the app registers this global shortcut for `--mode next`.
 
 When you cycle with a key, the on-screen display changes at once, but the mode is applied only after the key has been left alone for the mode delay (the `mode_delay` key in `config.json`, 1000 ms by default). A quick run of presses applies only the last mode.

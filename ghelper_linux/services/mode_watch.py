@@ -5,7 +5,8 @@ asusd's AC/battery profiles and the desktop's power profile menu change it the s
 When the firmware mode stops matching the app's mode, the app takes it over like a mode switch of its own
 (ModeControl.SetPerformanceMode): the mode's fan curves, power limits and clocks are applied again (a
 platform_profile write drops a custom fan curve), and the "<Mode> mode" popup shows, as for Fn+F5 on Windows.
-Checked on every sensor tick (2 s) by reading one sysfs file; the mode itself is only looked up when it changed."""
+Checked every half second by reading one sysfs file, with or without the window (the sensor tick slows to 10 s
+while the window is hidden, which made the popup late or missing); the mode itself is only looked up when it changed."""
 from __future__ import annotations
 
 import logging
@@ -14,6 +15,7 @@ import threading
 from . import Service, register
 
 log = logging.getLogger("ghelper")
+CHECK_MS = 500
 PROFILE_FILES = ("/sys/firmware/acpi/platform_profile", "/sys/devices/platform/asus-nb-wmi/throttle_thermal_policy")
 
 
@@ -35,15 +37,15 @@ class ModeWatch(Service):
     def start(self):
         if self.last is None:
             return                      # no firmware mode to watch (fixture or unsupported model)
-        from ..events import events
-        events().tick.connect(self.on_tick)
+        from PySide6.QtCore import QTimer
+        self.timer = QTimer()
+        self.timer.timeout.connect(self.on_tick)
+        self.timer.start(CHECK_MS)
 
     def stop(self):
-        from ..events import events
-        try:
-            events().tick.disconnect(self.on_tick)
-        except (RuntimeError, TypeError):
-            pass
+        timer = getattr(self, "timer", None)
+        if timer is not None:
+            timer.stop()
 
     def on_tick(self, _snap=None):
         now = read_profile()
