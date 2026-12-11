@@ -447,6 +447,46 @@ def test_standard_half_state_powers_the_missing_dgpu_on_again(helper, x16, monke
 
 
 
+def test_dgpu_on_keeps_its_root_port_awake_for_the_firmware_call(helper, x16, monkeypatch):
+    """The firmware powers the dGPU on, then polls it through its root port (GV301RA SHGM/WAT2): the port is awake
+    for the write and gets its old setting back afterwards, so runtime PM can suspend it again."""
+    root, _m = x16
+    eco_ready(root)
+    pci = root / "sys/bus/pci/devices"
+    for f in ("0000:01:00.0", "0000:01:00.1"):
+        (pci / f).unlink()
+    _slot(root)
+    pm = _port_pm(root)
+    port = root / "sys/devices/pci0000:00" / PORT
+    real, seen = helper._write_sys, []
+
+    def write(path, value):
+        if path.endswith("dgpu_disable/current_value"):
+            seen.append((pm / "control").read_text().strip())
+        if path == "/sys/bus/pci/rescan" and not (pci / "0000:01:00.0").exists():
+            (pci / "0000:01:00.0").symlink_to(port / "0000:01:00.0")
+            return True
+        return real(path, value)
+    monkeypatch.setattr(helper, "_write_sys", write)
+    sw = helper.DgpuSwitch()
+    assert sw.run("on") == 0 and sw.last_msg == "dGPU on"
+    assert seen == ["on"]
+    assert (pm / "control").read_text().strip() == "auto"
+
+
+def test_dgpu_that_never_appears_lets_its_port_sleep_again(helper, x16, monkeypatch):
+    """A port left on 'on' would keep the dGPU's port out of D3cold: on failure the old setting is back too."""
+    root, _m = x16
+    eco_ready(root)
+    for f in ("0000:01:00.0", "0000:01:00.1"):
+        (root / "sys/bus/pci/devices" / f).unlink()
+    _slot(root)
+    pm = _port_pm(root)
+    monkeypatch.setattr(helper.DgpuSwitch, "pause", lambda self, s: None)
+    assert helper.DgpuSwitch().run("on") == 6
+    assert (pm / "control").read_text().strip() == "auto"
+
+
 def test_already_on_and_present_is_left_alone(helper, x16):
     root, _m = x16
     eco_ready(root)

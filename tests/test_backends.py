@@ -244,6 +244,7 @@ def test_calibration_that_fails_to_start_puts_the_mode_back():
     from ghelper_linux.controller import Controller
     c = Controller.__new__(Controller)
     c.cfg = {"performance_mode": "silent"}
+    c.delay_scale = 0
     calls = []
     c.set_base = lambda m: calls.append(("base", m))
     c.backend_curves = lambda m: ["cpu", "gpu"]

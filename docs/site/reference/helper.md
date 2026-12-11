@@ -56,7 +56,7 @@ The helper must run as root, and it refuses to run otherwise. It accepts these c
 | `ryzenadj FLAGS` | Runs ryzenadj with allowlisted flags. |
 | `xgm on|on2|off` | Switches the XG Mobile without a reboot: starts `ghelper-linux-xgm@MODE.service` and prints its result. `on2` is the activation value of the 6850M dock. |
 | `xgm-switch on|on2|off` | The switch itself, run by that unit. See [GPU](features/gpu.md#switching-without-a-reboot). |
-| `dgpu on` | Sets `dgpu_disable` to 0 and rescans the PCI bus: the GU605/H7606 start-up fix for a dGPU missing in Standard. `dgpu off` is refused: Eco is cardwire's Integrated mode. |
+| `dgpu on` | Sets `dgpu_disable` to 0 and rescans the PCI bus: the GU605/H7606 start-up fix for a dGPU missing in Standard. As a precaution, the PCIe root ports with a hotplug slot are kept awake during the firmware call and get their old power setting back afterwards: in the GV301RA's firmware, powering the dGPU on waits for it to answer through its port. `dgpu off` is refused: Eco is cardwire's Integrated mode. |
 | `restart-cardwire` | Restarts `cardwired.service`, so it detects the laptop's GPUs again (it offers Eco only when it recognises a laptop at start). |
 | `disable-conflict UNIT` | Runs `systemctl disable --now` on a service that fights the app over CPU and power settings. Only `tlp.service`, `auto-cpufreq.service` and `tuned.service` are accepted. |
 | `use-cardwire` | Keeps cardwire as the GPU-mode service: refuses unless `cardwired.service` is installed, then disables and stops `supergfxd.service`, sets `dgpu_disable` to 0 with a PCI rescan if it was 1 (not while the XG Mobile is on), and enables and starts `cardwired.service`. The app runs it at every start when cardwired isn't running. |

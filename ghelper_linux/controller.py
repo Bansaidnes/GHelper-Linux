@@ -590,6 +590,9 @@ class Controller:
         the fans would slow down mid-measurement (how a 5300/3500 RPM result came about)."""
         try:
             self.set_base("turbo")
+            # The firmware's mode switch sends the embedded controller several commands and the next write is
+            # dropped while it is busy (WEBC gives up after 20 ms): wait as _sequence does before the curves.
+            self._sleep(0.1)
             full = [20, 30, 40, 50, 60, 70, 80, 90]
             for fan in self.backend_curves("turbo"):
                 self.fans.set("turbo", asusd.FanCurve(fan.upper(), full, [255] * 8, True))

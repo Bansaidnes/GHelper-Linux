@@ -5,6 +5,12 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Changed
+- dGPU missing in Standard (GU605, H7606): as a precaution, the root helper's fix keeps the PCIe root ports with a hotplug slot awake while it sets the firmware's dGPU switch again, then gives them their old power setting back. In the GV301RA's firmware tables, powering the dGPU on waits up to 20 seconds for it to answer through its root port, the same check a sleeping port broke for the XG Mobile (issue #1). The GU605's and H7606's firmware wasn't read, and this is untested on a laptop in that state.
+- Fan calibration waits 100 ms after switching to Turbo before writing the full-speed curves, as mode changes already do. In the GV301RA's tables, the mode switch sends the embedded controller several commands, and a write that finds it busy for 20 ms is dropped.
+
 ## 0.5.8 (2026-12-11)
 
 ### Changed
