@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.5.11 (2026-12-11)
 
 ### Fixed
 - Eco left the NVIDIA GPU powered when LACT was installed: `lactd` opens every GPU at boot, before cardwire switches to Eco, and keeps waking the NVIDIA GPU while it holds it. As a system service it was never among the apps Eco stops. The app now restarts `lactd` whenever it holds the GPU in Eco: at the switch, and within a minute when the laptop started in Eco. cardwire then keeps it off the GPU. Leaving Eco restarts it again, since LACT doesn't pick the NVIDIA GPU up again by itself. The "still powered" message names it as a system service.
