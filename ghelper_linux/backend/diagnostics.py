@@ -51,10 +51,10 @@ def _app_log() -> list[str]:
 
 def _headsets() -> list[str]:
     """ASUS headsets: every hidraw node of a ported model, and what the app made of it."""
-    from .. import hid
-    from .peripherals import HEADSETS, peripherals
     rows = []
     try:
+        from .. import hid
+        from .peripherals import HEADSETS, peripherals
         for d in hid.find_all(hid.ASUS_VID, list(HEADSETS)):
             rows.append(f"{d.node} {d.pid:04x} {d.name!r} interface {d.interface or '?'} "
                         f"output {sorted(f'{k:#04x}:{v}' for k, v in d.reports.output.items())}")

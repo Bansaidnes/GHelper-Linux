@@ -173,14 +173,20 @@ def test_reset():
 
 
 # ------------------------------------------------------------------------------------------ transport
-def test_a_refused_command_raises_and_is_traced():
-    h = make(lambda _d, p: bytes([0xCC, 0xFF, 0xAA]) + bytes(61))
-    with pytest.raises(HeadsetError, match="refused"):
-        h.reset_to_defaults()
-    assert h.last_echo is False and any(t.startswith("IN  CC-FF-AA") for t in h.trace)
+def test_a_refused_command_is_recorded_and_the_change_goes_on():
+    """Upstream ignores the answers of a Delta S sequence, so one FF AA must not stop it."""
+    def responder(_d, p):
+        if p[6] == 0x01 and p[8] == 0x55:                # the first commit is refused
+            return bytes([0xCC, 0xFF, 0xAA]) + bytes(61)
+        return echo(_d, p)
+    h = make(responder)
+    h.set_lighting(LightMode.STATIC, (1, 2, 3))
+    assert len(h.sent) == 40 and h.cfg["headset_mode_DeltaS"] == 1
+    assert list(h.refused)[0] == "CC-80-00-CC-00-01-01-01" and h.last_echo is True
+    assert any(r.startswith("refused commands: CC-80-00-CC") for r in h.diagnostics())
     h = make(lambda _d, p: p[:5] + bytes([0xFF, 0xAA]) + bytes(57))
-    with pytest.raises(HeadsetError, match="refused"):
-        h.reset_to_defaults()
+    h.reset_to_defaults()
+    assert len(h.refused) == 1
 
 
 def test_a_silent_headset_stops_the_lighting_change_at_the_first_request():

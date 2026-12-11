@@ -3,13 +3,15 @@ Models/DeltaS.cs). Only the ROG Delta S is ported so far, from upstream's source
 real headset yet.
 
 Protocol (upstream): 64-byte reports with id 0xCC on the headset's vendor HID interface. Every command is echoed
-back (bytes 1-2 match the command); FF AA at bytes 1-2 or 5-6 is the firmware refusing it. The Delta S has no
-readable state, so its lighting and noise cancellation settings live in the config, as upstream keeps them.
+back (bytes 1-2 match the command); FF AA at bytes 1-2 or 5-6 is the firmware refusing it. Upstream ignores every
+answer of a Delta S sequence, so a refused command is recorded (for diagnostics) and the sequence goes on, as on
+Windows; only silence stops it. The Delta S has no readable state, so its lighting and noise cancellation settings
+live in the config, as upstream keeps them.
 
 Each earcup's LEDs sit behind their own controller (0xCC, 0xCE) on an I2C bridge: a lighting change pauses the
 bus, writes the LED colours (R, B, G order) and the effect to both controllers, commits with 55 then AA and
-resumes the bus. One change is about 34 request/answer pairs, so the first one that fails stops the change
-instead of waiting out every timeout."""
+resumes the bus. One change is up to 40 request/answer pairs, so the first one that gets no answer stops the
+change instead of waiting out every timeout."""
 from __future__ import annotations
 
 import logging
@@ -49,7 +51,7 @@ AURA_TO_HEADSET = {1: LightMode.BREATHING, 2: LightMode.COLOR_CYCLE, 3: LightMod
 
 
 class HeadsetError(RuntimeError):
-    """A request got no echo, or the firmware refused it."""
+    """A request got no answer (or no echo of its command)."""
 
 
 def argb(color: Color) -> int:
@@ -82,7 +84,8 @@ class AsusHeadset:
         self.cfg = cfg if cfg is not None else {}
         self._save = save or (lambda: None)
         self.channel = Channel(dev, self.report_id, self.packet_size, timeout=self.timeout)
-        self.lock = threading.RLock()
+        self.lock = threading.RLock()          # one request/answer at a time
+        self.op_lock = threading.RLock()       # one whole change at a time (window, Aura sync, music)
         self.ready = False
         self.battery = -1
         self.charging = False
@@ -93,7 +96,8 @@ class AsusHeadset:
         self.nc_level = 0
         self.open_error = ""
         self.last_echo: bool | None = None          # did the last request get its echo (diagnostics)
-        self.trace: deque[str] = deque(maxlen=12)  # last requests and answers (diagnostics)
+        self.trace: deque[str] = deque(maxlen=100)  # last requests and answers (diagnostics): one whole change
+        self.refused: deque[str] = deque(maxlen=8)   # commands the firmware answered with FF AA
         self.on_change = None
         self._music: threading.Thread | None = None
         self._music_stop = threading.Event()
@@ -121,7 +125,8 @@ class AsusHeadset:
     # ---------------------------------------------------------------- transport
     def write_for_response(self, packet: bytes) -> bytes:
         """WriteForResponse: send one report and read until its echo (up to three stray reports are skipped).
-        Raises HeadsetError when nothing answers or the firmware refuses the command."""
+        Raises HeadsetError when nothing answers; a refusal (FF AA) is recorded and returned, since upstream's
+        sequences carry on past it."""
         size = self.packet_size
         packet = bytes(packet)[:size].ljust(size, b"\0")
         with self.lock:
@@ -148,8 +153,10 @@ class AsusHeadset:
             self.trace.append("IN  " + hexs(resp[:16]))
             log.debug("%s IN:  %s", self.name, hexs(resp[:16]))
             if resp[1:3] == b"\xff\xaa" or resp[5:7] == b"\xff\xaa":
-                self.last_echo = False
-                raise HeadsetError(f"{self.name} refused the command")
+                self.last_echo = True
+                self.refused.append(hexs(packet[:8]))
+                log.info("%s: refused %s", self.name, hexs(packet[:8]))
+                return resp
             if resp[1:3] != packet[1:3]:
                 self.last_echo = False
                 raise HeadsetError(f"{self.name} did not answer")
@@ -228,7 +235,10 @@ class AsusHeadset:
 
     def set_lighting(self, mode: LightMode, color: Color):
         """SetLighting: Off, Music or an effect in a colour."""
-        mode = LightMode(mode)
+        with self.op_lock:
+            self._set_lighting(LightMode(mode), color)
+
+    def _set_lighting(self, mode: LightMode, color: Color):
         if mode != LightMode.MUSIC:
             self.stop_music()
         if mode == LightMode.OFF:
@@ -320,7 +330,8 @@ class AsusHeadset:
 
     def reset_to_defaults(self):
         """ResetToDefaults."""
-        self.write_for_response(bytes([self.report_id, 0x50, 0x40]))
+        with self.op_lock:
+            self.write_for_response(bytes([self.report_id, 0x50, 0x40]))
         log.info("%s: reset to defaults", self.name)
 
     # ---------------------------------------------------------------- diagnostics
@@ -330,7 +341,8 @@ class AsusHeadset:
                 f"output reports {sorted(f'{k:#04x}:{v}' for k, v in d.reports.output.items())} "
                 f"input reports {sorted(f'{k:#04x}:{v}' for k, v in d.reports.input.items())}",
                 f"opened: {'yes' if self.ready else 'no ' + self.open_error}",
-                f"last request echoed: {({True: 'yes', False: 'no', None: 'none sent'})[self.last_echo]}",
+                f"last request answered: {({True: 'yes', False: 'no', None: 'none sent'})[self.last_echo]}",
+                f"refused commands: {', '.join(self.refused) or 'none'}",
                 f"lighting {self.mode.name} {self.color}, noise cancellation "
                 f"{NC_LEVELS[self.nc_level] if self.nc_enabled else 'off'}"]
         return rows + list(self.trace)
@@ -354,9 +366,10 @@ class Clavis(AsusHeadset):
     def set_noise_reduction(self, enabled: bool, level: int):
         """The registers are write only, so the setting is also kept in the config."""
         level = max(0, min(int(level), len(NC_LEVELS) - 1))
-        self._write_ai_nc(0x00, 1 if enabled else 0)
-        if enabled:
-            self._write_ai_nc(0x14, level + 1)
+        with self.op_lock:
+            self._write_ai_nc(0x00, 1 if enabled else 0)
+            if enabled:
+                self._write_ai_nc(0x14, level + 1)
         self._set("nc", level if enabled else -1)
         self.nc_enabled, self.nc_level = bool(enabled), level
         log.info("%s: AI noise cancellation %s level=%d", self.name, "on" if enabled else "off", level)
