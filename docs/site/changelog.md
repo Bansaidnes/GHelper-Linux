@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.5.13 (2026-12-11)
 
 - **Check for Updates** button at the bottom of the main window: asks GitHub now and installs a newer release, or says you're up to date.
 - Updates are checked about once an hour instead of every 6 hours.
