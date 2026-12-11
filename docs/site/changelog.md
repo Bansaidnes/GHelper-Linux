@@ -30,6 +30,9 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 - ROG Ally: a MangoHud `fps_limit_method` line was read as the FPS limit and removed when the limit was changed; Auto TDP now also reads the iGPU's power on kernels that only report `power1_input`.
 - The root helper's saved GPU offsets could be lost after a power cut during a save.
 - Game mode: a process that exited while the app looked for games stopped that check with an error, so a game starting then was noticed a check later.
+- Windows froze while slow changes ran: the XG Mobile switch without the live helper (about 40 seconds), Stop GPU Applications, Copy XG Mobile report, Factory Defaults and CPU Boost in the fan window (each can ask for the password), Advanced > Apply, and Extra's Smart, Clamshell, Fn-Lock, Boot Sound, MiniLED and iGPU memory settings. They now run in the background.
+- Extra: a setting that failed stayed ticked (or showed the new choice) although nothing changed. It now goes back, and errors name the setting instead of its internal key. The iGPU memory "restart to take effect" notice only appears when the change worked.
+- Extra: moving the keyboard brightness slider did a full sensor read on every step.
 - Extra: the "While a game runs" checkbox sat out of line with the ones above it and was drawn cut off.
 
 ## 0.5.5 (2026-12-10)

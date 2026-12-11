@@ -13,7 +13,6 @@ from .. import idle
 from ..backend import aura_proto as P
 from ..backend import leds
 from ..backend.aura import lighting
-from ..backend.sensors import Sensors
 from .theme import HeaderBar, Slider, combo, px
 
 log = logging.getLogger("ghelper")
@@ -154,8 +153,14 @@ class BacklightPanel(QWidget):
 
     # ------------------------------------------------------------------ handlers
     def _on_battery(self) -> bool:
+        """The events loop's last reading: a full sensor read (NVML included) per slider tick froze the window."""
+        from ..events import events
         try:
-            return Sensors().read().on_battery
+            ob = events().on_battery
+            if ob is None:
+                from ..backend import sensors
+                ob = sensors.on_battery()
+            return bool(ob)
         except Exception:  # noqa: BLE001
             return False
 

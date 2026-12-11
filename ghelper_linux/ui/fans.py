@@ -862,6 +862,25 @@ class FansWindow(QWidget):
             self._err(what, e)
         self.after_apply()
 
+    def _bg(self, fn, what, done=None, failed=None):
+        """A change through the root helper (pkexec may ask for the password) on a worker thread, so the window
+        keeps repainting. done(result) / failed() run on the GUI thread."""
+        from .peripherals_widgets import Background
+        job = Background()
+        self._jobs = getattr(self, "_jobs", set())
+        self._jobs.add(job)
+
+        def finished(res):
+            self._jobs.discard(job)
+            if isinstance(res, Exception):
+                if failed:
+                    failed()
+                self._err(what, res)
+            elif done:
+                done(res)
+        job.done.connect(finished)
+        job.run(fn)
+
     def factory_defaults(self):
         """ButtonReset_Click: firmware curves, no custom fans/power, default GPU and Ryzen settings."""
         m, base = self.mode, self.ctl.mode_base()
@@ -893,15 +912,24 @@ class FansWindow(QWidget):
         self.ctl.seed_mode(m)
         mc["auto_apply"] = False
         self.ctl.save()
-        try:
-            self.ctl.reset_ryzen()
-            if nvgpu.gpu_present() and (old or self.row_core.value() or self.row_mem.value() or self.row_clk.value()):
-                nvgpu.apply_offsets(0, 0)
-                nvgpu.set_clock_limit(0)
-        except Exception as e:  # noqa: BLE001
-            log.warning("reset gpu: %s", e)
-        self.switch_mode_apply()
-        self.init_all()
+        gpu_reset = nvgpu.gpu_present() and bool(old or self.row_core.value() or self.row_mem.value()
+                                                 or self.row_clk.value())
+
+        def reset():                    # ryzenadj and two root-helper calls: off the GUI thread
+            try:
+                self.ctl.reset_ryzen()
+                if gpu_reset:
+                    nvgpu.apply_offsets(0, 0)
+                    nvgpu.set_clock_limit(0)
+            except Exception as e:  # noqa: BLE001
+                log.warning("reset gpu: %s", e)
+
+        def finish(_res=None):
+            self.result("")
+            self.switch_mode_apply()
+            self.init_all()
+        self.result("Resetting...", gray=True)
+        self._bg(reset, "Factory defaults", done=finish, failed=finish)
 
     # ------------------------------------------------------------------ calibration (FanSensorControl)
     CALIB_MIN_S, CALIB_STEADY_S, CALIB_MAX_S = 20, 15, 90
@@ -1121,12 +1149,18 @@ class FansWindow(QWidget):
 
     def set_boost(self, _i):
         mc = self.mc()
-        mc["cpu_boost"] = int(self.combo_boost.currentData())
-        self.ctl.save()
-        try:
-            self.ctl.set_cpu_boost(bool(mc["cpu_boost"]))
-        except Exception as e:  # noqa: BLE001
-            self._err("Setting CPU boost", e)
+        new = int(self.combo_boost.currentData())
+        prev = mc.get("cpu_boost", 1 - new)
+
+        def saved(_res):
+            mc["cpu_boost"] = new
+            self.ctl.save()
+
+        def back():
+            self.combo_boost.blockSignals(True)
+            self.combo_boost.setCurrentIndex(max(0, self.combo_boost.findData(prev)))
+            self.combo_boost.blockSignals(False)
+        self._bg(lambda: self.ctl.set_cpu_boost(bool(new)), "Setting CPU boost", done=saved, failed=back)
 
     def set_epp(self, _i):
         val = int(self.combo_epp.currentData())
@@ -1169,11 +1203,14 @@ class FansWindow(QWidget):
         self.ctl.save()
 
     def apply_advanced(self):
-        text = self.ctl.set_ryzen(self.mode)
-        self.check_uv.setEnabled(True)
-        if text:
-            self.lab_risky.setText(text)
-            self.lab_risky.show()
+        mode = self.mode
+
+        def shown(text):
+            self.check_uv.setEnabled(True)
+            if text:
+                self.lab_risky.setText(text)
+                self.lab_risky.show()
+        self._bg(lambda: self.ctl.set_ryzen(mode), "Applying Ryzen settings", done=shown)
 
     def toggle_uv(self, on):
         self.mc()["auto_uv"] = bool(on)

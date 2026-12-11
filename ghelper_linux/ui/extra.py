@@ -45,6 +45,8 @@ class ExtraWindow(QWidget):
         root.setContentsMargins(px(15), px(15), px(15), px(15))
         root.setSpacing(0)
         self.combos: dict[str, tuple] = {}
+        self._origin = None                 # see check(): the control whose change is running
+        self._jobs: set = set()             # background changes in flight (kept alive until they finish)
 
         # ---------------- Bindings
         if hotkeys.available()[0]:
@@ -68,7 +70,14 @@ class ExtraWindow(QWidget):
             c.setChecked(bool(checked))
             if tip:
                 c.setToolTip(tip)
-            c.toggled.connect(slot)
+
+            def toggled(v, c=c, slot=slot):
+                self._origin = c            # the box to put back if a background change fails
+                try:
+                    slot(v)
+                finally:
+                    self._origin = None
+            c.toggled.connect(toggled)
             lay.addWidget(c)
             return c
 
@@ -94,7 +103,7 @@ class ExtraWindow(QWidget):
             check("Disable screen overdrive", ctl.cfg.get("no_overdrive"), self.set_no_overdrive)
         check("Keep app window always on top", ctl.cfg.get("topmost"), self.set_topmost)
         check("Auto Toggle Clamshell Mode", display.clamshell(),
-              lambda v: self._run("Clamshell mode", lambda: display.set_clamshell(v)),
+              lambda v: self._bg("Clamshell mode", lambda: display.set_clamshell(v)),
               "Closing the lid doesn't sleep while an external monitor is connected")
         # Linux additions for switches the Windows form reaches through ACPI
         if screenpad.MCU_POWERSAVE.available():
@@ -259,9 +268,12 @@ class ExtraWindow(QWidget):
         root.addWidget(w)
 
     def set_apu(self, _i):
-        self._hw(screenpad.APU_MEM, int(self.apu.currentData()))
-        QMessageBox.information(self, "Memory assigned to iGPU",
-                                "Restart the computer for the new iGPU memory size to take effect.")
+        prev = screenpad.APU_MEM.get()
+        self._hw(screenpad.APU_MEM, int(self.apu.currentData()),
+                 revert=lambda: self._set_combo(self.apu, prev),
+                 done=lambda: QMessageBox.information(
+                     self, "Memory assigned to iGPU",
+                     "Restart the computer for the new iGPU memory size to take effect."))
 
     def optimal_combo(self):
         """panelOptimalBrightness: Off / On always / On battery (ScreenControl.SetOptimalBrightness)."""
@@ -335,7 +347,13 @@ class ExtraWindow(QWidget):
         for v in opts:
             c.addItem(names.get(v, str(v)), v)
         c.setCurrentIndex(max(0, c.findData(screenpad.MINI_LED.get())))
-        c.currentIndexChanged.connect(lambda _i: self._hw(screenpad.MINI_LED, int(c.currentData())))
+        prev = {"v": screenpad.MINI_LED.get()}
+
+        def changed(_i):
+            v, back = int(c.currentData()), prev["v"]
+            prev["v"] = v
+            self._hw(screenpad.MINI_LED, v, revert=lambda: (self._set_combo(c, back), prev.update(v=back)))
+        c.currentIndexChanged.connect(changed)
         row.addWidget(c)
         self.lay.addLayout(row)
 
@@ -344,13 +362,51 @@ class ExtraWindow(QWidget):
         QMessageBox.warning(self, "Extra", f"{what} failed:\n{e}")
 
     def _run(self, what, fn):
+        """Quick changes (asusd, config), on the GUI thread."""
         try:
             fn()
         except Exception as e:
             self._err(what, e)
 
-    def _hw(self, attr, v):
-        self._run(attr.key, lambda: attr.set(v, self.ctl.armoury))
+    def _bg(self, what, fn, revert=None, done=None):
+        """A change that can block (the root helper's password prompt, cardwire, kwriteconfig) on a worker thread.
+        If it fails, the control is put back (`revert`, or the checkbox that was clicked) and the error shown."""
+        from .peripherals_widgets import Background
+        box = self._origin
+        if revert is None and box is not None:
+            revert = lambda: self._set_check(box, not box.isChecked())      # noqa: E731
+        job = Background()
+        self._jobs.add(job)
+
+        def finished(res):
+            self._jobs.discard(job)
+            if isinstance(res, Exception):
+                if revert:
+                    revert()
+                self._err(what, res)
+            elif done:
+                done()
+        job.done.connect(finished)
+        job.run(fn)
+
+    @staticmethod
+    def _set_check(box, on):
+        box.blockSignals(True)
+        box.setChecked(on)
+        box.blockSignals(False)
+
+    @staticmethod
+    def _set_combo(c, data):
+        c.blockSignals(True)
+        c.setCurrentIndex(max(0, c.findData(data)))
+        c.blockSignals(False)
+
+    HW_LABELS = {"boot_sound": "Boot Sound", "mcu_powersave": "MCU power saving", "apu_mem": "Memory assigned to iGPU",
+                 "mini_led_mode": "MiniLED mode"}
+
+    def _hw(self, attr, v, revert=None, done=None):
+        self._bg(self.HW_LABELS.get(attr.key, attr.key.replace("_", " ").capitalize()),
+                 lambda: attr.set(v, self.ctl.armoury), revert, done)
 
     def set_cfg(self, key, v):
         self.ctl.cfg[key] = bool(v)
@@ -358,9 +414,11 @@ class ExtraWindow(QWidget):
 
     def set_smart(self, v):
         from ..backend import gfx
-        self.ctl.cfg["cw_smart"] = bool(v)
-        self.ctl.save()
-        self._run("Smart mode", lambda: gfx.set_standard_smart(bool(v)))
+
+        def saved():
+            self.ctl.cfg["cw_smart"] = bool(v)          # only once cardwire took it
+            self.ctl.save()
+        self._bg("Smart mode", lambda: gfx.set_standard_smart(bool(v)), done=saved)
 
     def smart_apps(self):
         from .smart_apps import SmartApps
@@ -452,36 +510,39 @@ class ExtraWindow(QWidget):
         self._fbg.run(lambda: conflicts.fix(c, again))
 
     def copy_xgm_report(self):
+        """journalctl and PCI probes take seconds: built on a worker, copied on the GUI thread."""
         from PySide6.QtGui import QGuiApplication
 
         from ..backend import xgm_report
-        try:
-            text = xgm_report.build()
-        except Exception as e:  # noqa: BLE001
-            QMessageBox.warning(self, "XG Mobile report", str(e))
-            return
-        QGuiApplication.clipboard().setText(text)
-        QMessageBox.information(self, "XG Mobile report", "Copied. Paste it into the GitHub issue.\n\n"
-                                "From a terminal: ghelper-linux --xgm-report")
+        from .peripherals_widgets import Background
+        self._xbg = Background()
+
+        def done(res):
+            if isinstance(res, Exception):
+                QMessageBox.warning(self, "XG Mobile report", str(res))
+                return
+            QGuiApplication.clipboard().setText(res)
+            QMessageBox.information(self, "XG Mobile report", "Copied. Paste it into the GitHub issue.\n\n"
+                                    "From a terminal: ghelper-linux --xgm-report")
+        self._xbg.done.connect(done)
+        self._xbg.run(xgm_report.build)
 
     def set_xgm_light(self, v):
         """CheckXGM_CheckedChanged."""
         from ..backend import xgm
         self.ctl.cfg["xmg_light"] = int(bool(v))
         self.ctl.save()
-        self._run("XG Mobile light", lambda: xgm.set_light(bool(v)))
+        self._bg("XG Mobile light", lambda: xgm.set_light(bool(v)))
 
     def set_fnlock(self, v):
-        def go():
-            toggles.fnlock_set(bool(v), self.ctl.model.is_inverted_fn_lock)
-            self.set_cfg("fn_lock", v)
-        self._run("Fn-Lock", go)
+        self._bg("Fn-Lock", lambda: toggles.fnlock_set(bool(v), self.ctl.model.is_inverted_fn_lock),
+                 done=lambda: self.set_cfg("fn_lock", v))
 
     def set_no_overdrive(self, v):
         self.ctl.cfg["no_overdrive"] = bool(v)
         self.ctl.save()
         if v:
-            self._run("panel_overdrive", lambda: self.ctl.armoury.set("panel_overdrive", 0))
+            self._bg("Screen overdrive", lambda: self.ctl.armoury.set("panel_overdrive", 0))
 
     def set_topmost(self, v):
         self.ctl.cfg["topmost"] = bool(v)

@@ -208,28 +208,41 @@ class GpuSection(Section):
         if xgm_live.available():
             self._toggle_xgm_live()
             return
+        from ..peripherals_widgets import Background
         pending_before = screenpad.pending_reboot()
-        try:
-            if screenpad.xg_active():
-                if QMessageBox.question(self, "Disabling XG Mobile",
-                                        "Did you close all applications running on XG Mobile?") != QMessageBox.Yes:
-                    self.refresh()
-                    return
+        on = not screenpad.xg_active()
+        if not on and QMessageBox.question(self, "Disabling XG Mobile",
+                                           "Did you close all applications running on XG Mobile?") != QMessageBox.Yes:
+            self.refresh()
+            return
+        value = screenpad.xg_enable_value(self.ctl.cfg) if on else 0
+
+        def work():                     # the firmware call takes ~40 s, stopping apps up to 3 s: off the GUI thread
+            if not on:
                 xgm.reset_fan()
                 gfx.stop_gpu_apps()
-                screenpad.XG_MOBILE.set(0)
-                gfx.sync_asusd()
-            else:
-                screenpad.XG_MOBILE.set(screenpad.xg_enable_value(self.ctl.cfg))
-                gfx.sync_asusd()
+            screenpad.XG_MOBILE.set(value)
+            gfx.sync_asusd()
+
+        def done(res):
+            self._xgm_busy = False
+            self.b_xgm.setEnabled(True)
+            self.tip.setText("")
+            if isinstance(res, Exception):
+                self.win.err("XG Mobile", res)
+            elif on:
                 xgm.init(bool(self.ctl.cfg.get("xmg_light", 1)))
                 QTimer.singleShot(XGM_SETTLE_MS, self._xgm_settled)
-        except Exception as e:  # noqa: BLE001
-            self.win.err("XG Mobile", e)
-        self.refresh()
-        if screenpad.pending_reboot() and not pending_before:     # set by this switch, not an older one
-            QMessageBox.information(self, "XG Mobile", "The firmware switched the XG Mobile only partly. "
-                                    "Reboot to finish the switch.")
+            self.refresh()
+            if screenpad.pending_reboot() and not pending_before:     # set by this switch, not an older one
+                QMessageBox.information(self, "XG Mobile", "The firmware switched the XG Mobile only partly. "
+                                        "Reboot to finish the switch.")
+        self._xgm_busy = True
+        self.b_xgm.setEnabled(False)
+        self.tip.setText(f"{'Enabling' if on else 'Disabling'} XG Mobile...")
+        self._xgm_job = Background()
+        self._xgm_job.done.connect(done)
+        self._xgm_job.run(work)
 
     def _toggle_xgm_live(self):
         """The switch on a worker thread (~40 s, most of it in the firmware call); the button shows the helper's
@@ -258,7 +271,6 @@ class GpuSection(Section):
                                     f"stop for the switch:\n{names}\n\nStop them?") != QMessageBox.Yes:
                 self.refresh()
                 return
-        gfx.stop_gpu_apps(include_vms=on and vms)
         self._xgm_busy = True
         self.b_xgm.setEnabled(False)
         self.b_xgm.setChecked(on)
@@ -272,7 +284,12 @@ class GpuSection(Section):
         self._xgm_job.done.connect(lambda res, on=on: self._xgm_live_done(on, res))
         value = screenpad.xg_enable_value(self.ctl.cfg) if on else 0
         self._xgm_value = value
-        self._xgm_job.run(lambda: xgm_live.switch(on, value))
+        stop_vms = on and vms
+
+        def work():                     # stopping apps waits up to 3 s: on the worker, before the switch
+            gfx.stop_gpu_apps(include_vms=stop_vms)
+            return xgm_live.switch(on, value)
+        self._xgm_job.run(work)
 
     def _xgm_live_done(self, on, res):
         from PySide6.QtCore import QTimer
@@ -362,10 +379,25 @@ class GpuSection(Section):
         self.refresh()
 
     def stop_apps(self):
-        names = gfx.stop_gpu_apps()
-        vms = sorted({n for _, n in gfx.gpu_processes() if gfx.is_vm(n)})
-        text = f"Stopped: {', '.join(sorted(set(names)))}" if names else "No apps were using the dGPU"
-        self.tip.setText(text + (f"; left running: {', '.join(vms)}" if vms else ""))
+        """SIGTERM, then up to 3 s of waiting: on a worker thread."""
+        from ..peripherals_widgets import Background
+
+        def work():
+            names = gfx.stop_gpu_apps()
+            return names, sorted({n for _, n in gfx.gpu_processes() if gfx.is_vm(n)})
+
+        def done(res):
+            self.b_stop.setEnabled(True)
+            if isinstance(res, Exception):
+                self.win.err("Stop GPU applications", res)
+                return
+            names, vms = res
+            text = f"Stopped: {', '.join(sorted(set(names)))}" if names else "No apps were using the NVIDIA GPU"
+            self.tip.setText(text + (f"; left running: {', '.join(vms)}" if vms else ""))
+        self.b_stop.setEnabled(False)
+        self._stop_job = Background()
+        self._stop_job.done.connect(done)
+        self._stop_job.run(work)
 
     def sensors(self, s):
         gpu = f": {s.gpu_temp}°C" if s.gpu_temp is not None else ""
