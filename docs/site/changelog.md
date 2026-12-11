@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.5.12 (2026-12-11)
 
 ### Fixed
 - The ROG Delta S wasn't found when its control interface has 64-byte reports without a report number, as on FrenchThylacine's headset. Upstream's packets put `0xCC` where the report number goes, and its source doesn't settle how such an interface takes them. The first command is sent with `0xCC` dropped (as the Delta S Wireless's receiver takes them) and, if nothing answers, with `0xCC` as the first byte; the one that answers is kept. Untested on hardware. Headsets with a numbered `0xCC` report work as before.
