@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.5.14 (2026-12-11)
 
 - **Fn+F5 popup and settings:** on recent kernels the kernel switches the power profile on Fn+F5 itself, so the app never saw the key: no "Turbo mode" popup, and the mode's fan curves and power limits weren't applied. The app now follows any profile change made outside it (Fn+F5, asusctl, the desktop's power menu): it shows the popup and applies the mode.
 

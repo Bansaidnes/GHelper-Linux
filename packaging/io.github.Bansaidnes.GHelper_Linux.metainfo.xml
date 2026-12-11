@@ -90,6 +90,11 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.5.14" date="2026-12-11">
+      <description>
+        <p>Fn+F5 shows the performance mode popup again and applies the mode's fan curves and power limits, also when the mode is changed by asusctl or the desktop's power menu.</p>
+      </description>
+    </release>
     <release version="0.5.13" date="2026-12-11">
       <description>
         <p>A Check for Updates button, hourly update checks, and every ASUS headset Windows G-Helper supports: ROG Delta II, Pelta, Clavis, Cetra RGB, Cetra SpeedNova and Strix Go 2.4.</p>
