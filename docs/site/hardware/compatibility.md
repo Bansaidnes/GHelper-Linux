@@ -7,7 +7,16 @@ description: Which ASUS laptops the app targets, how features are detected, and 
 
 > [!WARNING]
 > G-Helper Linux was developed and tested on one machine: an ROG Zephyrus G16 (GU605CW) with an Intel CPU, an RTX 5080 Laptop GPU, a Slash bar and KDE Plasma 6.
-> Every other model is untested on hardware.
+> Every other model is untested on hardware, apart from the user reports below.
+
+### Reports from users
+
+| Model | What was tested |
+|---|---|
+| ROG Flow X16 (GV601RE) with the XG Mobile GC31 (RTX 3070) | XG Mobile on and off without a reboot, both directions ([#2](https://github.com/Bansaidnes/GHelper-Linux/pull/2), by jkocon). |
+| ROG Flow X13 (GV301RA) with the XG Mobile RX 6850M XT | XG Mobile on without a reboot works (0.5.2). Off works when the dock was on since boot; off after a live switch-on is still being tested (0.5.5, [#1](https://github.com/Bansaidnes/GHelper-Linux/issues/1)). |
+
+Tried another model? Open an [issue](https://github.com/Bansaidnes/GHelper-Linux/issues) with what worked and the output of **Copy diagnostics** (Extra).
 
 For other models the code follows the model checks and byte layouts of upstream G-Helper. It is exercised against simulated sysfs trees. A passing simulation shows that the right controls appear and that the code paths run. It does not show that your laptop's firmware accepts the writes. Treat features on other models as likely to work but unproven.
 
@@ -19,7 +28,7 @@ The app targets the same families as upstream G-Helper. Detection is done by sub
 |---|---|
 | ROG Zephyrus (G14, G16, Duo and others) | G16 GU605CW tested on hardware. Others: untested on hardware. |
 | ROG Strix and Scar | Per-zone keyboard lighting and Strix-specific key layouts. Untested on hardware. |
-| ROG Flow (including Z13) | Model checks exist for Z13: detachable keyboard, rear light, backlight zones. No simulation fixture. Untested on hardware. |
+| ROG Flow (including Z13) | Model checks exist for Z13: detachable keyboard, rear light, backlight zones. No simulation fixture. XG Mobile tested by users on the Flow X16 and X13 (above); everything else untested on hardware. |
 | TUF Gaming | Kernel `kbd_rgb_mode` keyboard lighting, Fn+number-pad keys, inverted Fn lock. Untested on hardware. |
 | Vivobook, Zenbook, ExpertBook, ProArt | Hardware Fn lock, Fn+F12 as the M4 key, kernel keyboard lighting. No simulation fixture. Untested on hardware. |
 | ROG Zephyrus Duo | Duo key rows and M4 button rules. Untested on hardware. |

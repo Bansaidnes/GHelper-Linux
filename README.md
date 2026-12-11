@@ -122,7 +122,7 @@ Backends are tried in order: **asusd** (asusctl) over D-Bus, then the **kernel's
 </details>
 
 > [!IMPORTANT]
-> **Hardware coverage:** developed and tested on a ROG Zephyrus G16 (GU605CW, Intel + RTX 5080, Slash, KDE Plasma 6). Every other model family is checked against G-Helper's byte layouts and simulated hardware (`--simulate`), not on real hardware. Reports from other models are very welcome: please [open an issue](https://github.com/Bansaidnes/GHelper-Linux/issues).
+> **Hardware coverage:** developed and tested on a ROG Zephyrus G16 (GU605CW, Intel + RTX 5080, Slash, KDE Plasma 6). Users have tested the XG Mobile switch on the Flow X16 (GV601RE) and Flow X13 (GV301RA). Every other model family is checked against G-Helper's byte layouts and simulated hardware (`--simulate`), not on real hardware. Reports from other models are very welcome: please [open an issue](https://github.com/Bansaidnes/GHelper-Linux/issues).
 
 ### Other install methods
 

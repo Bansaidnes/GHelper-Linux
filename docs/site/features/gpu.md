@@ -40,7 +40,7 @@ If neither exists, the app reports that there is no GPU switching on this laptop
 
 ### Eco
 
-Apps that use the NVIDIA GPU block Eco. When you choose Eco, the app lists them and asks whether to stop them. They get SIGTERM, then SIGKILL after three seconds. Compositors and X servers are never offered. If you turn on **Stop all apps using GPU when switching to Eco** in Extra, the app stops them without asking.
+Apps that use the NVIDIA GPU block Eco. By default the app stops them without asking: with cardwire the dGPU is blocked first, then the apps get SIGTERM (SIGKILL after three seconds), so apps that restart their GPU process, like Chrome, come back on the integrated GPU. Turn off **Stop all apps using GPU when switching to Eco** in Extra to see the list and be asked first. Compositors and X servers are never stopped. Virtual machines using the dGPU (QEMU, VirtualBox) are never stopped without asking: Eco lists them and asks, even with the setting on.
 
 On models whose dGPU cannot be switched off, a **Stop GPU Applications** button takes the place of Eco.
 

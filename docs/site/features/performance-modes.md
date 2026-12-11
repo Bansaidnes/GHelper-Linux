@@ -78,7 +78,7 @@ When power-profiles-daemon or tuned-ppd is involved, the mode buttons carry a to
 
 ## Mode per power source
 
-G-Helper Linux remembers the last mode you used on AC and the last mode you used on battery. When the power source changes, it restores the remembered mode.
+G-Helper Linux remembers the last mode you used on AC and the last mode you used on battery. When the power source changes, it restores the remembered mode. The app also starts in the mode last used on the current power source, instead of the one the firmware booted in.
 
 - With asusd, the app keeps asusd's per-source profile (AC and battery) up to date. asusd switches built-in modes itself.
 - Custom modes are not known to asusd, so the app applies the remembered custom mode itself.
