@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.5.15 (2026-12-11)
 
 - **The Fn+F5 popup only showed with the main window open:** while the window is closed the app checks sensors only every 10 seconds, and the mode check ran with them, so the popup came late or not at all. The mode is now checked twice a second on its own.
 
