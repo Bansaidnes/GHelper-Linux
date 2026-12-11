@@ -38,7 +38,7 @@ The installer adds the udev rule `70-ghelper-linux-hid.rules`. It gives the logg
 
 ## Main window
 
-A panel appears on the main window when a mouse or headset is connected. It has up to three buttons, one per connected device, each with a battery gauge and the name of the device. The percentage is shown unless the config key `mouse_battery` is `0`. A charging mouse is marked as charging.
+A panel appears on the main window when a mouse or headset is connected. It has up to three buttons, one per connected device, each with a battery gauge and the name of the device. As on Windows, the percentage is hidden unless the config key `mouse_battery` is `1`. A charging mouse is marked as charging.
 
 Click a button to open its settings window. Click again while it is open to close it. A mouse that is not ready shows no percentage. Hovering over it asks it for its battery again.
 

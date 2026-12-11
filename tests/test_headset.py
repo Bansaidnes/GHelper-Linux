@@ -252,6 +252,40 @@ def test_a_node_without_the_0xcc_output_report_is_not_the_headset():
     assert not matches(DeltaS, dev)
     dev.reports = hid.Reports(output={0xCC: 63})
     assert matches(DeltaS, dev)
+    dev.reports = hid.Reports(output={0x00: 64})          # FrenchThylacine's Delta S: no report id
+    assert matches(DeltaS, dev)
+    dev.reports = hid.Reports(output={0x00: 8})
+    assert not matches(DeltaS, dev)
+
+
+def test_without_a_report_id_the_0xcc_is_dropped_on_the_wire(monkeypatch):
+    """hidraw on an interface without report ids: write 0 + 64 bytes of command (the kernel drops the 0), read
+    64 bytes back. Windows drops upstream's 0xCC the same way, so the command starts one byte earlier."""
+    from ghelper_linux.backend.peripherals import headset as hs_mod
+    dev = SimpleNamespace(node="/dev/hidraw7", vid=0x0B05, pid=0x1943, fake=False, sys="", interface="1.4",
+                          name="Asus ROG DELTA S", reports=hid.Reports(output={0x00: 64}, input={0x00: 64}))
+    h = DeltaS(dev, {}, None)
+    assert not h.numbered and h.channel.rid == 0
+    wrote, pending = [], []
+
+    def fake_write(fd, data):
+        wrote.append(bytes(data))
+        pending.append(bytes(data[1:3]) + bytes(62))      # the headset echoes the command, 64 bytes
+        return len(data)
+
+    def fake_read(fd, n):
+        return pending.pop(0)
+    monkeypatch.setattr(channel.os, "open", lambda *a: 99)
+    monkeypatch.setattr(channel.os, "write", fake_write)
+    monkeypatch.setattr(channel.os, "read", fake_read)
+    monkeypatch.setattr(channel.select, "select", lambda r, w, x, t: (r if pending else [], [], []))
+    resp = h.write_for_response(bytes([0xCC, 0x51, 0x10, 0x00, 0x00, 0x01]))
+    assert wrote == [bytes([0x00, 0x51, 0x10, 0x00, 0x00, 0x01]) + bytes(59)] and len(wrote[0]) == 65
+    assert resp[1:3] == b"\x51\x10" and h.last_echo is True
+    assert any("no report id" in r for r in h.diagnostics())
+    h.write_stream(bytes([0xCC, 0x60, 0x20, 0x00, 0x00, 1, 2, 3]))
+    assert wrote[-1][:8] == bytes([0x00, 0x60, 0x20, 0x00, 0x00, 1, 2, 3]) and len(wrote[-1]) == 65
+    assert hs_mod.has_numbered_report(DeltaS, dev) is False
 
 
 def test_headset_sync_follows_its_own_setting(fx):

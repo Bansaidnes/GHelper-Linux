@@ -2,7 +2,11 @@
 Models/DeltaS.cs). Only the ROG Delta S is ported so far, from upstream's source: it has not been tried on a
 real headset yet.
 
-Protocol (upstream): 64-byte reports with id 0xCC on the headset's vendor HID interface. Every command is echoed
+Protocol (upstream): 64-byte reports with id 0xCC on the headset's vendor HID interface. Some headsets (the ROG
+Delta S's control interface, the Delta S Wireless receiver) have 64-byte reports without a report id instead:
+Windows then drops the 0xCC that sits in the report-id slot, so the command starts one byte earlier on the wire;
+here the 0xCC becomes hidraw's 0 for "no report id" (and answers get the 0 back in front, so indices stay the
+same). Every command is echoed
 back (bytes 1-2 match the command); FF AA at bytes 1-2 or 5-6 is the firmware refusing it. Upstream ignores every
 answer of a Delta S sequence, so a refused command is recorded (for diagnostics) and the sequence goes on, as on
 Windows; only silence stops it. The Delta S has no readable state, so its lighting and noise cancellation settings
@@ -83,7 +87,9 @@ class AsusHeadset:
         self.dev = dev
         self.cfg = cfg if cfg is not None else {}
         self._save = save or (lambda: None)
-        self.channel = Channel(dev, self.report_id, self.packet_size, timeout=self.timeout)
+        self.numbered = has_numbered_report(type(self), dev)
+        self.channel = (Channel(dev, self.report_id, self.packet_size, timeout=self.timeout) if self.numbered else
+                        Channel(dev, 0, self.packet_size + 1, timeout=self.timeout))
         self.lock = threading.RLock()          # one request/answer at a time
         self.op_lock = threading.RLock()       # one whole change at a time (window, Aura sync, music)
         self.ready = False
@@ -123,6 +129,13 @@ class AsusHeadset:
         self._save()
 
     # ---------------------------------------------------------------- transport
+    def _wire(self, packet: bytes) -> bytes:
+        """A protocol packet (0xCC first) as hidraw takes it: as is with a numbered report; with an unnumbered one,
+        0 (no report id) and then the command, 64 bytes of it."""
+        if self.numbered:
+            return packet
+        return b"\0" + packet[1:] + b"\0"
+
     def write_for_response(self, packet: bytes) -> bytes:
         """WriteForResponse: send one report and read until its echo (up to three stray reports are skipped).
         Raises HeadsetError when nothing answers; a refusal (FF AA) is recorded and returned, since upstream's
@@ -135,7 +148,7 @@ class AsusHeadset:
             self.trace.append("OUT " + hexs(packet[:16]))
             log.debug("%s OUT: %s", self.name, hexs(packet[:16]))
             try:
-                ch.write(packet)
+                ch.write(self._wire(packet))
                 resp = ch.read()
                 for _ in range(3):
                     if resp[1:3] == packet[1:3] or resp[1:3] == b"\xff\xaa":
@@ -168,7 +181,7 @@ class AsusHeadset:
         size = self.packet_size
         with self.lock:
             try:
-                self.channel.write(bytes(packet)[:size].ljust(size, b"\0"))
+                self.channel.write(self._wire(bytes(packet)[:size].ljust(size, b"\0")))
             except (ChannelTimeout, hid.HidError):
                 pass
 
@@ -339,7 +352,8 @@ class AsusHeadset:
         d = self.dev
         rows = [f"{self.name} on {d.node} (usb interface {d.interface or '?'})",
                 f"output reports {sorted(f'{k:#04x}:{v}' for k, v in d.reports.output.items())} "
-                f"input reports {sorted(f'{k:#04x}:{v}' for k, v in d.reports.input.items())}",
+                f"input reports {sorted(f'{k:#04x}:{v}' for k, v in d.reports.input.items())}, "
+                f"{'report id 0xCC' if self.numbered else 'no report id (0xCC dropped)'}",
                 f"opened: {'yes' if self.ready else 'no ' + self.open_error}",
                 f"last request answered: {({True: 'yes', False: 'no', None: 'none sent'})[self.last_echo]}",
                 f"refused commands: {', '.join(self.refused) or 'none'}",
@@ -463,9 +477,15 @@ class DeltaS(Clavis):
 HEADSETS: dict[int, type[AsusHeadset]] = {DeltaS.pid: DeltaS}
 
 
+def has_numbered_report(cls: type[AsusHeadset], dev: hid.Device) -> bool:
+    return dev.reports.output.get(cls.report_id, 0) >= cls.packet_size - 1
+
+
 def matches(cls: type[AsusHeadset], dev: hid.Device) -> bool:
-    """FindVendorDevice: the hidraw node of the headset that takes 64-byte reports with id 0xCC. The report
-    descriptor's first usage page is often Consumer Control on headsets, so the output report decides."""
+    """FindVendorDevice: the hidraw node of the headset that takes 64-byte output reports, with id 0xCC or
+    without a report id (GetMaxOutputReportLength >= 64 either way). The report descriptor's first usage page is
+    often Consumer Control on headsets, so the output report decides: only the control interface has one this
+    big (the Delta S's audio-control and button interfaces have none)."""
     if dev.vid != hid.ASUS_VID or dev.pid != cls.pid:
         return False
-    return dev.reports.output.get(cls.report_id, 0) >= cls.packet_size - 1
+    return has_numbered_report(cls, dev) or dev.reports.output.get(0, 0) >= cls.packet_size

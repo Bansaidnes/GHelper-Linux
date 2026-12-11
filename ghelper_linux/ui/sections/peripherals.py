@@ -1,5 +1,5 @@
-"""panelPeripherals (app/Settings.Designer.cs): one button per connected ASUS device, with a battery gauge and
-percentage; a click opens the device's settings window. Hidden while nothing is connected (Visible = false)."""
+"""panelPeripherals (app/Settings.Designer.cs): one button per connected ASUS device, with a battery gauge (and the
+percentage, with mouse_battery); a click opens the device's settings window. Hidden while nothing is connected (Visible = false)."""
 from __future__ import annotations
 
 import logging
@@ -54,7 +54,7 @@ class PeripheralsSection(Section):
         try:
             devs = self.visible_devices()
             self.setVisible(bool(devs))
-            show_pct = int(self.win.ctl.cfg.get("mouse_battery", 1)) != 0
+            show_pct = int(self.win.ctl.cfg.get("mouse_battery", 0)) != 0     # AppConfig.Is: off unless set
             for i, b in enumerate(self.buttons):
                 if i >= len(devs):
                     b.hide()

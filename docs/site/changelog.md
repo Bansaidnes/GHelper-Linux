@@ -5,6 +5,14 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Fixed
+- The ROG Delta S wasn't found when its control interface has 64-byte reports without a report number, as on FrenchThylacine's headset. Upstream's packets start with `0xCC` in the report-number slot, which Windows drops on such an interface, so the commands now go out the same way: `0xCC` dropped, the rest unchanged. Headsets with a numbered `0xCC` report work as before.
+
+### Changed
+- The battery percentage under each mouse or headset on the main window is hidden by default, as on Windows. The battery gauge stays; set `mouse_battery` to `1` in the config to show the percentage again.
+
 ## 0.5.11 (2026-12-11)
 
 ### Fixed

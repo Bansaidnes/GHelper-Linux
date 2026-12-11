@@ -192,7 +192,7 @@ See [Speakers](features/speakers.md).
 | --- | --- |
 | `matrix_*` | AniMe Matrix and Slash state, for example `matrix_brightness` (0 to 3), `matrix_running`, `matrix_interval`, `matrix_picture`. See [AniMe Matrix and Slash](features/anime-and-slash.md). |
 | `slash_custom`, `slash_dim` | The custom Slash pattern and the dimming level on low battery. |
-| `mouse_battery` | Show the mouse battery percentage on the main window. Default on. |
+| `mouse_battery` | Show the battery percentage under each device on the main window, as `1`. Default off, as on Windows: the button still shows a battery gauge. |
 | `mouse_aura_sync` | Copy the laptop keyboard lighting to mice. |
 | `headset_aura_sync` | Copy the laptop keyboard lighting to the headset. |
 | `headset_mode_DeltaS`, `headset_color_DeltaS` | The Delta S lighting effect (0 Off, 1 Static, 2 Breathe, 3 Strobe, 4 Color Cycle, 5 Rainbow) and color, as G-Helper last set them. |
