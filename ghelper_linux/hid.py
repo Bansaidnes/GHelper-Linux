@@ -25,6 +25,7 @@ from . import sysfs
 
 ASUS_VID = 0x0B05
 FAKE_LOG: list[tuple[str, str, bytes]] = []   # (devnode, "feature"|"output", data) when running on fixtures
+FEATURE_RESPONDER = None   # fixtures: (device, report id, length) -> a feature report answer, or None
 
 
 class HidError(RuntimeError):
@@ -137,7 +138,8 @@ class Device:
     def get_feature(self, rid: int, length: int | None = None) -> bytes:
         n = length or self.feature_len(rid)
         if self.fake:
-            return bytes([rid]) + b"\0" * (n - 1)
+            answer = FEATURE_RESPONDER(self, rid, n) if FEATURE_RESPONDER else None
+            return answer or bytes([rid]) + b"\0" * (n - 1)
         buf = bytearray(n)
         buf[0] = rid
         fd = self._open()

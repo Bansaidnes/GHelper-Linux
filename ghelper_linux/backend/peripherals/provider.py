@@ -285,13 +285,16 @@ class Peripherals:
             except Exception as e:  # noqa: BLE001
                 log.info("%s: battery refresh failed: %s", m.name, e)
         for h in self.headset_snapshot():
-            if h.ready:
-                continue
             try:
-                h.synchronize()
+                if not h.ready:
+                    h.synchronize()           # a wireless headset that was off, or a node that didn't open
+                elif h.has_battery():
+                    h.read_battery()
+                else:
+                    continue
                 self._notify()
             except Exception as e:  # noqa: BLE001
-                log.debug("%s: still not ready: %s", h.name, e)
+                log.debug("%s: battery refresh failed: %s", h.name, e)
 
     # ---------------------------------------------------------------- Aura
     def sync_mice_with_aura(self, mode: int, color, speed: int):

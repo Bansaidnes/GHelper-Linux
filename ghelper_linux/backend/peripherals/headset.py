@@ -1,6 +1,6 @@
-"""ASUS headsets over hidraw: the port of app/Peripherals/Headset (AsusHeadset.cs, Models/Clavis.cs and
-Models/DeltaS.cs). Only the ROG Delta S is ported so far, from upstream's source: it has not been tried on a
-real headset yet.
+"""ASUS headsets over hidraw: the port of app/Peripherals/Headset (AsusHeadset.cs, AsusHeadsetSettings.cs and
+Models/*.cs): ROG Delta II (and KJP), Pelta, Clavis, Delta S, Cetra RGB, Cetra SpeedNova and Strix Go 2.4, from
+upstream's source. None has been tried on a real headset here yet.
 
 Protocol (upstream): 64-byte reports with id 0xCC on the headset's vendor HID interface. Some headsets (the ROG
 Delta S's control interface, the Delta S Wireless receiver) have 64-byte reports without a report id instead:
@@ -51,6 +51,39 @@ MODE_NAMES = {LightMode.OFF: "Off", LightMode.STATIC: "Static", LightMode.BREATH
               LightMode.STROBING: "Strobe", LightMode.COLOR_CYCLE: "Color Cycle", LightMode.RAINBOW: "Rainbow",
               LightMode.MQA: "MQA Indicator", LightMode.MUSIC: "Music"}
 NC_LEVELS = ["Low", "Medium", "High"]
+EQ_BANDS = 10
+EQ_LABELS = ["32", "64", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"]
+MIC_TYPES = ["Boom", "Inline", "External"]
+VOICE_PROMPTS = [(1, "English"), (2, "Chinese"), (0, "Prompt sound")]      # value sent, label
+ANC_MODES = ["Off", "On", "Ambient"]
+ANC_LEVELS = ["Auto", "Low", "Medium", "High"]
+DEFAULT_EQ_PRESETS: tuple[tuple[str, tuple[int, ...]], ...] = (
+    ("Default", (50, 50, 50, 50, 50, 50, 50, 50, 50, 50)),
+    ("Classic", (50, 50, 100, 100, 50, 50, 50, 50, 66, 66)),
+    ("Hip hop", (50, 50, 90, 58, 40, 40, 50, 50, 82, 82)),
+    ("Jazz", (50, 50, 50, 74, 74, 74, 50, 66, 82, 82)),
+    ("Metal", (50, 50, 50, 50, 50, 50, 74, 50, 74, 58)),
+    ("Rock", (50, 50, 66, 74, 40, 40, 50, 50, 82, 82)),
+    ("Techno", (50, 50, 82, 40, 40, 32, 50, 50, 90, 90)),
+    ("Vocal", (50, 50, 66, 58, 50, 50, 50, 50, 32, 8)),
+)
+PELTA_EQ_PRESETS: tuple[tuple[str, tuple[int, ...]], ...] = (
+    ("Default", (12, 12, 12, 12, 12, 12, 12, 12, 12, 12)),
+    ("Classic", (12, 12, 16, 16, 12, 12, 12, 12, 14, 14)),
+    ("Hip hop", (11, 16, 17, 13, 12, 12, 12, 12, 16, 16)),
+    ("Jazz", (12, 12, 12, 15, 15, 15, 12, 14, 16, 16)),
+    ("Metal", (10, 12, 12, 12, 12, 12, 15, 12, 15, 13)),
+    ("Rock", (11, 13, 14, 15, 11, 11, 12, 12, 16, 16)),
+    ("Techno", (10, 13, 16, 11, 11, 10, 12, 12, 16, 16)),
+    ("Vocal", (10, 12, 14, 13, 12, 12, 12, 12, 10, 7)),
+    ("Communication", (2, 10, 10, 11, 13, 14, 14, 13, 8, 9)),
+    ("Immersive", (14, 14, 15, 14, 12, 13, 13, 14, 13, 13)),
+    ("Movie", (15, 16, 15, 13, 11, 14, 14, 14, 11, 11)),
+    ("Music", (14, 14, 14, 12, 11, 12, 13, 14, 14, 13)),
+    ("CS2", (12, 12, 12, 15, 12, 13, 14, 18, 13, 13)),
+    ("FPS", (0, 8, 10, 9, 12, 13, 15, 15, 10, 10)),
+)
+CUSTOM_PRESETS = 3
 # laptop Aura mode -> headset effect (SyncFromLaptopAura); anything else is Static
 AURA_TO_HEADSET = {1: LightMode.BREATHING, 2: LightMode.COLOR_CYCLE, 3: LightMode.RAINBOW, 10: LightMode.STROBING}
 
@@ -71,18 +104,41 @@ def hexs(b: bytes) -> str:
 
 
 class AsusHeadset:
-    """AsusHeadset: the transport and the settings every model shares. Subclasses give the product id and
-    override what their firmware does differently."""
+    """AsusHeadset: the transport and the settings every model shares; its defaults are the ROG Delta II's
+    (battery, lighting, equalizer, sidetone, noise reduction, voice prompts, power settings). Models override the
+    capabilities (has_*) and what their firmware does differently."""
     name = "ASUS headset"
     pid = 0
     report_id = 0xCC
     packet_size = 64
     timeout = 2.0                       # USBTimeout 2000 ms
+    write_only = False                  # Cetra RGB: nothing answers, every packet is just written
     modes: tuple[LightMode, ...] = (LightMode.STATIC, LightMode.BREATHING, LightMode.STROBING,
                                     LightMode.COLOR_CYCLE, LightMode.RAINBOW)
+    battery_headset = True              # HasBattery
+    has_rgb = True
+    has_brightness = True
+    has_equalizer = True
+    max_eq_gain = 100
+    eq_presets: tuple[tuple[str, tuple[int, ...]], ...] = DEFAULT_EQ_PRESETS
+    has_sidetone = True
+    max_sidetone = 20
     has_noise_reduction = True
     has_noise_level = True
+    has_mic_type = False
+    has_voice_prompt = True
+    has_anc = False
+    has_dirac = False
+    has_low_battery_warning = True
+    sleep_timers: tuple[int, ...] = (2, 3, 5, 10, 15, 0)
     has_reset = True
+
+    @classmethod
+    def fits(cls, dev) -> bool:
+        """FindVendorDevice: the node that takes packet_size output reports, with the report id or without one
+        (GetMaxOutputReportLength >= packet_size either way). The report descriptor's first usage page is often
+        Consumer Control on headsets, so the output report decides: only the control interface has one this big."""
+        return has_numbered_report(cls, dev) or dev.reports.output.get(0, 0) >= cls.packet_size
 
     def __init__(self, dev: hid.Device, cfg: dict | None = None, save=None):
         self.dev = dev
@@ -90,6 +146,8 @@ class AsusHeadset:
         self._save = save or (lambda: None)
         self.numbered = has_numbered_report(type(self), dev)
         self.framing: str | None = None        # without a report id: DROP or KEEP, once the headset answered
+        if self.write_only and not self.numbered:
+            self.framing = self.DROP               # nothing answers to tell: 0xCC dropped, as most headsets take it
         self.channel = (Channel(dev, self.report_id, self.packet_size, timeout=self.timeout) if self.numbered else
                         Channel(dev, 0, self.packet_size + 1, timeout=self.timeout))
         self.lock = threading.RLock()          # one request/answer at a time
@@ -99,9 +157,23 @@ class AsusHeadset:
         self.charging = False
         self.mode = LightMode.STATIC
         self.effect = LightMode.STATIC
+        self.brightness = 100
         self.color: Color = RED
+        self.eq_enabled = False
+        self.eq_gains: list[int] = [0] * EQ_BANDS
+        self.sidetone_enabled = False
+        self.sidetone = 0
         self.nc_enabled = False
         self.nc_level = 0
+        self.mic_type = 0
+        self.voice_prompt = 0
+        self.anc_mode = -1
+        self.anc_level = -1
+        self.adaptive_anc = False
+        self.dirac = False
+        self.sleep_timer = 0
+        self.low_battery_warning = 0
+        self.low_battery_prompt = True
         self.open_error = ""
         self.last_echo: bool | None = None          # did the last request get its echo (diagnostics)
         self.trace: deque[str] = deque(maxlen=100)  # last requests and answers (diagnostics): one whole change
@@ -121,7 +193,14 @@ class AsusHeadset:
         return (type(self).__name__, self.dev.node)
 
     def has_battery(self) -> bool:
-        return False
+        return self.battery_headset
+
+    @property
+    def has_power_settings(self) -> bool:
+        return self.battery_headset
+
+    def battery_text(self) -> str:
+        return f"{self.battery}%"
 
     def _cfg_key(self, what: str) -> str:
         return f"headset_{what}_{type(self).__name__}"
@@ -129,6 +208,24 @@ class AsusHeadset:
     def _set(self, what: str, value):
         self.cfg[self._cfg_key(what)] = value
         self._save()
+
+    def _cfg_int(self, what: str, default: int) -> int:
+        try:
+            return int(self.cfg.get(self._cfg_key(what), default))
+        except (TypeError, ValueError):
+            return default
+
+    def ask(self, *cmd: int) -> bytes | None:
+        """A read (WriteForResponse whose answer is used): None when the firmware refuses it (FF AA), as upstream's
+        null. No answer at all raises HeadsetError, so a headset that stopped answering stops the whole sequence
+        at once instead of waiting out every read."""
+        resp = self.write_for_response(bytes([self.report_id, *cmd]))
+        if len(resp) < 7 or b"\xff\xaa" in (resp[1:3], resp[5:7]):
+            return None
+        return resp
+
+    def send(self, *cmd: int):
+        self.write_for_response(bytes([self.report_id, *cmd]))
 
     # ---------------------------------------------------------------- transport
     # Without a report id, which of two framings the headset takes isn't known from Windows G-Helper's source: the
@@ -176,9 +273,18 @@ class AsusHeadset:
 
     def write_for_response(self, packet: bytes) -> bytes:
         """WriteForResponse: send one report and read until its echo. Raises HeadsetError when nothing answers; a
-        refusal (FF AA) is recorded and returned, since upstream's sequences carry on past it."""
+        refusal (FF AA) is recorded and returned, since upstream's sequences carry on past it. A write-only headset
+        (Cetra RGB) is only written to, and b"" comes back."""
         size = self.packet_size
         packet = bytes(packet)[:size].ljust(size, b"\0")
+        if self.write_only:
+            with self.lock:
+                self.trace.append("OUT " + hexs(self._wire(packet)[:17]))
+                try:
+                    self.channel.write(self._wire(packet))
+                except ChannelTimeout as e:
+                    raise HeadsetError(f"{self.name} did not take the command") from e
+            return b""
         with self.lock:
             tries = [None] if self.numbered or self.framing else [self.DROP, self.KEEP]
             resp = b""
@@ -221,7 +327,8 @@ class AsusHeadset:
 
     # ---------------------------------------------------------------- connection
     def synchronize(self):
-        """SynchronizeDevice for a headset without battery: it is ready when its control interface opens."""
+        """SynchronizeDevice: open the control interface; a headset with a battery is ready when it answers the
+        battery query (a wireless one whose headset is off doesn't), one without when the interface opens."""
         try:
             self.channel.open()
         except hid.HidError as e:
@@ -229,10 +336,18 @@ class AsusHeadset:
             self.ready = False
             raise
         self.open_error = ""
-        self.ready = True
-        self.read_lighting()
-        self.read_noise_reduction()
-        if int(self.cfg.get(self._cfg_key("music"), 0) or 0):
+        if self.has_battery():
+            self.read_battery()
+        else:
+            self.ready = True
+        if not self.ready:
+            return
+        try:
+            self.read_lighting()
+            self.read_audio()
+        except HeadsetError as e:
+            log.info("%s: settings not read: %s", self.name, e)
+        if self.has_rgb and self._cfg_int("music", 0):
             self.mode = LightMode.MUSIC
             try:
                 self.start_music()
@@ -240,9 +355,37 @@ class AsusHeadset:
                 log.info("%s: music lighting not restored: %s", self.name, e)
 
     def read_battery(self):
-        """Devices without a battery are re-checked by opening them again (the panel calls this on hover)."""
-        if not self.ready:
-            self.synchronize()
+        """ReadBattery (12 07, then 12 08 for charging). Without a battery: opened again if it wasn't ready (the
+        panel calls this on hover)."""
+        if not self.has_battery():
+            if not self.ready:
+                self.synchronize()
+            return
+        with self.op_lock:
+            try:
+                resp = self.ask(0x12, 0x07)
+                ok = resp is not None and self.battery_valid(resp)
+                self.battery, self.charging = -1, False
+                if ok:
+                    self.parse_battery(resp)
+                    charging = self.ask(0x12, 0x08)
+                    if charging is not None:
+                        self.charging = self.parse_charging(charging)
+            except HeadsetError:
+                ok, self.battery, self.charging = False, -1, False
+        self.ready = ok
+
+    def battery_valid(self, resp: bytes) -> bool:
+        return resp[6] <= 100
+
+    def parse_battery(self, resp: bytes):
+        self.battery = resp[6]
+        self.sleep_timer = resp[5]
+        self.low_battery_warning = resp[7]
+        self.low_battery_prompt = resp[8] == 1
+
+    def parse_charging(self, resp: bytes) -> bool:
+        return resp[5] == 1
 
     def close(self):
         self._stop_music_thread()
@@ -250,11 +393,26 @@ class AsusHeadset:
 
     # ---------------------------------------------------------------- lighting
     def read_lighting(self):
-        """The Delta S lighting is write-only: take the last setting from the config, as upstream does."""
-        stored = self.cfg.get(self._cfg_key("mode"), int(LightMode.STATIC))
+        """ReadLighting: on/off (12 13) and the effect, brightness and colour (12 03)."""
+        if not self.has_rgb:
+            return
+        status = self.ask(0x12, 0x13)
+        config = self.ask(0x12, 0x03)
+        if config is not None:
+            self.parse_lighting(config)
+        self.mode = LightMode.OFF if status is not None and status[5] == 0 else self.effect
+
+    def parse_lighting(self, config: bytes):
+        if 1 <= config[5] <= 5:
+            self.effect = LightMode(config[5])
+        self.brightness = min(config[6], 100)
+        self.color = (config[7], config[8], config[9])
+
+    def read_lighting_from_config(self):
+        """Headsets whose lighting can't be read back (Delta S, Cetra RGB) keep the last setting in the config."""
         try:
-            mode = LightMode(int(stored))
-        except (TypeError, ValueError):
+            mode = LightMode(self._cfg_int("mode", int(LightMode.STATIC)))
+        except ValueError:
             mode = LightMode.STATIC
         self.mode = mode
         if mode not in (LightMode.OFF, LightMode.MUSIC):
@@ -262,14 +420,22 @@ class AsusHeadset:
         from ..aura_proto import int_color
         self.color = int_color(self.cfg.get(self._cfg_key("color")), RED)
 
-    def write_lighting(self, mode: LightMode, color: Color):
-        raise NotImplementedError
+    def lighting_packet(self, mode: LightMode, brightness: int, color: Color) -> bytes:
+        r, g, b = color
+        return bytes([self.report_id, 0x51, 0x28, 0x00, 0x00, int(mode), brightness & 0xFF, r, g, b])
 
-    def turn_lighting_on(self):
+    def apply_lighting(self):
         pass
 
+    def write_lighting(self, mode: LightMode, color: Color):
+        self.write_for_response(self.lighting_packet(mode, self.brightness, color))
+        self.apply_lighting()
+
+    def turn_lighting_on(self):
+        self.send(0x51, 0x10, 0x00, 0x00, 0x01)
+
     def turn_lighting_off(self):
-        raise NotImplementedError
+        self.send(0x51, 0x10, 0x00, 0x00, 0x00)
 
     def enter_music(self):
         pass
@@ -278,11 +444,13 @@ class AsusHeadset:
         pass
 
     def write_music_color(self, color: Color):
-        raise NotImplementedError
+        self.write_stream(self.lighting_packet(LightMode.STATIC, self.brightness, color))
 
-    def set_lighting(self, mode: LightMode, color: Color):
-        """SetLighting: Off, Music or an effect in a colour."""
+    def set_lighting(self, mode: LightMode, color: Color, brightness: int | None = None):
+        """SetLighting: Off, Music or an effect in a colour (and brightness, where the headset has it)."""
         with self.op_lock:
+            if brightness is not None and self.has_brightness:
+                self.brightness = max(0, min(int(brightness), 100))
             self._set_lighting(LightMode(mode), color)
 
     def _set_lighting(self, mode: LightMode, color: Color):
@@ -304,7 +472,7 @@ class AsusHeadset:
 
     def sync_from_keyboard_aura(self, aura_mode: int, color: Color) -> bool:
         """SyncFromLaptopAura: copy the laptop keyboard's effect and colour."""
-        if not self.ready:
+        if not self.ready or not self.has_rgb:
             return False
         mode = AURA_TO_HEADSET.get(int(aura_mode), LightMode.STATIC)
         if mode not in self.modes:
@@ -364,21 +532,134 @@ class AsusHeadset:
             self.exit_music()
 
     # ---------------------------------------------------------------- audio
+    def read_audio(self):
+        """ReadAudio: equalizer (12 21), sidetone (12 24, level 12 19), noise reduction, voice prompt (12 28)."""
+        if self.has_equalizer:
+            eq = self.ask(0x12, 0x21)
+            if eq is not None:
+                self.eq_enabled = eq[5] == 1
+                self.eq_gains = list(eq[6:6 + EQ_BANDS])
+        if self.has_sidetone:
+            st = self.ask(0x12, 0x24)
+            if st is not None:
+                self.sidetone_enabled = st[5] == 1
+            level = self.ask(0x12, 0x19)
+            if level is not None:
+                self.sidetone = min(level[5], self.max_sidetone)
+        if self.has_noise_reduction:
+            self.read_noise_reduction()
+        if self.has_voice_prompt:
+            vp = self.ask(0x12, 0x28)
+            if vp is not None:
+                self.voice_prompt = vp[5]
+
     def read_noise_reduction(self):
-        try:
-            stored = int(self.cfg.get(self._cfg_key("nc"), -1))
-        except (TypeError, ValueError):
-            stored = -1
+        nc = self.ask(0x41, 0x20)
+        if nc is not None:
+            self.nc_enabled = nc[5] == 1
+            self.nc_level = min(nc[6], len(NC_LEVELS) - 1)
+
+    def read_noise_reduction_from_config(self):
+        """Write-only noise reduction (Clavis, Delta S): the last setting is kept in the config (-1 = off)."""
+        stored = self._cfg_int("nc", -1)
         self.nc_enabled = stored >= 0
         self.nc_level = max(0, min(stored, len(NC_LEVELS) - 1))
 
     def set_noise_reduction(self, enabled: bool, level: int):
+        level = max(0, min(int(level), len(NC_LEVELS) - 1))
+        with self.op_lock:
+            self.send(0x41, 0x02, 0x00, 0x00, 1 if enabled else 0)
+            if self.has_noise_level:
+                self.send(0x41, 0x10, 0x00, 0x00, level)
+        self.nc_enabled, self.nc_level = bool(enabled), level
+
+    def set_mic_type(self, mic_type: int):
         raise NotImplementedError
+
+    def set_equalizer(self, enabled: bool):
+        with self.op_lock:
+            self.send(0x41, 0x03, 0x00, 0x00, 1 if enabled else 0)
+        self.eq_enabled = bool(enabled)
+
+    def set_eq_band(self, band: int, gain: int):
+        gain = max(0, min(int(gain), self.max_eq_gain))
+        with self.op_lock:
+            if not self.eq_enabled:
+                self.set_equalizer(True)
+            self.send(0x41, 0x06, 0x00, 0x00, band, gain)
+        self.eq_gains[band] = gain
+
+    def set_eq_gains(self, gains):
+        """SetEqualizerGains: the table right after the enable is ignored by the firmware, so pause, send the
+        table and then every band as well."""
+        gains = [max(0, min(int(g), self.max_eq_gain)) for g in gains][:EQ_BANDS]
+        with self.op_lock:
+            self.send(0x41, 0x03, 0x00, 0x00, 0x01)
+            time.sleep(0.1)
+            self.send(0x41, 0x04, 0x00, 0x00, *gains)
+            for band, gain in enumerate(gains):
+                self.send(0x41, 0x06, 0x00, 0x00, band, gain)
+        self.eq_enabled, self.eq_gains = True, list(gains)
+
+    def custom_preset(self, slot: int) -> list[int]:
+        """GetCustomPreset: 'a,b,...' in headset_eq<slot>_<Model>; flat (half the range) when unset."""
+        flat = [self.max_eq_gain // 2] * EQ_BANDS
+        saved = self.cfg.get(f"headset_eq{slot}_{type(self).__name__}")
+        if not isinstance(saved, str):
+            return flat
+        gains = []
+        for v in saved.split(","):
+            try:
+                gains.append(max(0, min(int(v), 255)))
+            except ValueError:
+                gains.append(0)
+        return gains if len(gains) == EQ_BANDS else flat
+
+    def save_custom_preset(self, slot: int, gains):
+        self.cfg[f"headset_eq{slot}_{type(self).__name__}"] = ",".join(str(int(g)) for g in gains)
+        self._save()
+
+    def set_sidetone(self, enabled: bool, level: int):
+        level = max(0, min(int(level), self.max_sidetone))
+        with self.op_lock:
+            self.send(0x41, 0x11, 0x00, 0x00, 1 if enabled else 0)
+            self.send(0x61, 0x11, 0x00, 0x00, level)
+        self.sidetone_enabled, self.sidetone = bool(enabled), level
+
+    def set_voice_prompt(self, value: int):
+        with self.op_lock:
+            self.send(0x41, 0x0A, 0x00, 0x00, value)
+        self.voice_prompt = value
+
+    def set_anc(self, mode: int):
+        """ANC Off / On / Ambient. The level is only kept while ANC is on, so it is sent again when it comes back."""
+        with self.op_lock:
+            self.send(0x41, 0x08, 0x00, 0x00, mode)
+            self.anc_mode = mode
+            if mode == 1 and self.anc_level >= 0:
+                self.set_anc_level(self.adaptive_anc, self.anc_level)
+
+    def set_anc_level(self, adaptive: bool, level: int):
+        with self.op_lock:
+            self.send(0x41, 0x0D, 0x00, 0x00, 1 if adaptive else 0)
+            self.send(0x41, 0x0C, 0x00, 0x00, level)
+        self.adaptive_anc, self.anc_level = bool(adaptive), level
+
+    def set_dirac(self, enabled: bool):
+        with self.op_lock:
+            self.send(0x41, 0x05, 0x00, 0x00, 1 if enabled else 0)
+        self.dirac = bool(enabled)
+
+    def set_energy(self, low_battery_warning: int, sleep_timer: int):
+        """SetEnergySettings: auto power off (minutes, 0 = never) and the low battery warning (%)."""
+        with self.op_lock:
+            self.send(0x51, 0x37, 0x00, 0x00, sleep_timer, low_battery_warning, 1 if self.low_battery_prompt else 0)
+        self.sleep_timer, self.low_battery_warning = sleep_timer, low_battery_warning
 
     def reset_to_defaults(self):
         """ResetToDefaults."""
         with self.op_lock:
-            self.write_for_response(bytes([self.report_id, 0x50, 0x40]))
+            self.send(0x50, 0x40)
         log.info("%s: reset to defaults", self.name)
 
     # ---------------------------------------------------------------- diagnostics
@@ -387,21 +668,64 @@ class AsusHeadset:
         rows = [f"{self.name} on {d.node} (usb interface {d.interface or '?'})",
                 f"output reports {sorted(f'{k:#04x}:{v}' for k, v in d.reports.output.items())} "
                 f"input reports {sorted(f'{k:#04x}:{v}' for k, v in d.reports.input.items())}, "
-                f"{'report id 0xCC' if self.numbered else 'no report id, ' + (self.framing or 'framing not found yet')}",
+                f"{self.layout()}",
                 f"report descriptor {descriptor_hex(d)}",
                 f"opened: {'yes' if self.ready else 'no ' + self.open_error}",
                 f"last request answered: {({True: 'yes', False: 'no', None: 'none sent'})[self.last_echo]}",
-                f"refused commands: {', '.join(self.refused) or 'none'}",
-                f"lighting {self.mode.name} {self.color}, noise cancellation "
-                f"{NC_LEVELS[self.nc_level] if self.nc_enabled else 'off'}"]
+                f"refused commands: {', '.join(self.refused) or 'none'}"]
+        if self.has_battery():
+            rows.append(f"battery {self.battery_text()}{' charging' if self.charging else ''}")
+        if self.has_rgb:
+            rows.append(f"lighting {self.mode.name} {self.color} brightness {self.brightness}")
+        if self.has_noise_reduction:
+            rows.append(f"noise reduction {NC_LEVELS[self.nc_level] if self.nc_enabled else 'off'}")
+        if self.has_equalizer:
+            rows.append(f"equalizer {'on' if self.eq_enabled else 'off'} {self.eq_gains}")
         return rows + list(self.trace)
+
+    def layout(self) -> str:
+        if self.numbered:
+            return f"report id {self.report_id:#04x}"
+        if self.write_only:
+            return f"no report id, {self.framing} (write only, not confirmed)"
+        return "no report id, " + (self.framing or "framing not found yet")
+
+
+class DeltaII(AsusHeadset):
+    """Models/DeltaII.cs: the base headset as it is."""
+    name = "ROG Delta II"
+    pid = 0x1AFA
+
+
+class DeltaIIKjp(DeltaII):
+    name = "ROG Delta II KJP"
+    pid = 0x1D41
+
+
+class Pelta(AsusHeadset):
+    """Models/Pelta.cs: its own equalizer scale (0-24) and presets, sidetone up to 100, no noise level."""
+    name = "ROG Pelta"
+    pid = 0x1B84
+    modes = (LightMode.STATIC, LightMode.BREATHING, LightMode.STROBING, LightMode.COLOR_CYCLE)
+    max_eq_gain = 24
+    has_noise_level = False
+    max_sidetone = 100
+    eq_presets = PELTA_EQ_PRESETS
 
 
 class Clavis(AsusHeadset):
-    """Models/Clavis.cs: AI noise cancellation through a DSP register transaction, no battery, no equalizer,
-    no sidetone and no voice prompts."""
+    """Models/Clavis.cs: AI noise cancellation and the microphone type through a DSP register transaction (write
+    only, so kept in the config), no battery, equalizer, sidetone or voice prompts, its own lighting packet."""
     name = "ROG Clavis"
     pid = 0x195B
+    battery_headset = False
+    has_voice_prompt = False
+    has_equalizer = False
+    has_sidetone = False
+    has_mic_type = True
+    has_brightness = False
+    modes = (LightMode.STATIC, LightMode.BREATHING, LightMode.STROBING, LightMode.COLOR_CYCLE, LightMode.MUSIC,
+             LightMode.MQA)
 
     def _write_ai_nc(self, parameter: int, value: int):
         """DSP register transaction: 0x10 = value, 0x0C = parameter, 0x08 = apply, then a read back."""
@@ -411,6 +735,10 @@ class Clavis(AsusHeadset):
         self.write_for_response(head + bytes([0x0C, 0x04, parameter & 0xFF, 0x00, 0x00, 0x21]))
         self.write_for_response(head + bytes([0x08, 0x04, 0x01]))
         self.write_for_response(bytes([rid, 0x80, 0x01, 0xBA, 0x00, 0x04, 0x2A, 0x0C, 0x20, 0x08, 0x04]))
+
+    def read_noise_reduction(self):
+        self.mic_type = max(self._cfg_int("mic", 0), 0)
+        self.read_noise_reduction_from_config()
 
     def set_noise_reduction(self, enabled: bool, level: int):
         """The registers are write only, so the setting is also kept in the config."""
@@ -423,14 +751,54 @@ class Clavis(AsusHeadset):
         self.nc_enabled, self.nc_level = bool(enabled), level
         log.info("%s: AI noise cancellation %s level=%d", self.name, "on" if enabled else "off", level)
 
+    def set_mic_type(self, mic_type: int):
+        with self.op_lock:
+            self._write_ai_nc(0x0C, mic_type)
+        self._set("mic", int(mic_type))
+        self.mic_type = int(mic_type)
+
+    def parse_lighting(self, config: bytes):
+        if 1 <= config[5] <= 6:
+            self.effect = LightMode(config[5])
+        self.color = (config[10], config[11], config[12])
+
+    def lighting_packet(self, mode: LightMode, brightness: int, color: Color) -> bytes:
+        r, g, b = color
+        animated = 1 if mode in (LightMode.BREATHING, LightMode.COLOR_CYCLE) else 0
+        return bytes([self.report_id, 0x51, 0x28, 0x00, 0x00, int(mode), animated, 0x04, 0x00, 0x00, r, g, b])
+
+    def apply_lighting(self):
+        self.send(0x50, 0x55)
+
+    def write_lighting(self, mode: LightMode, color: Color):
+        """The mode only starts when it is first written with the colour zeroed."""
+        self.write_for_response(self.lighting_packet(mode, self.brightness, BLACK))
+        self.apply_lighting()
+        self.write_for_response(self.lighting_packet(mode, self.brightness, color))
+        self.apply_lighting()
+
+    def turn_lighting_off(self):
+        """No LED switch: off is Static in black."""
+        self.write_for_response(self.lighting_packet(LightMode.STATIC, 0, BLACK))
+        self.apply_lighting()
+
 
 class DeltaS(Clavis):
-    """Models/DeltaS.cs: LEDs behind two I2C controllers, one per earcup; no microphone type."""
+    """Models/DeltaS.cs: LEDs behind two I2C controllers, one per earcup (write only, so the setting is kept in
+    the config); no microphone type."""
     name = "ROG Delta S"
     pid = 0x1943
     modes = (LightMode.STATIC, LightMode.BREATHING, LightMode.STROBING, LightMode.COLOR_CYCLE,
              LightMode.RAINBOW, LightMode.MUSIC)
+    has_mic_type = False
     CONTROLLERS = (0xCC, 0xCE)
+
+    def read_lighting(self):
+        """Write-only lighting: the last setting from the config, as upstream keeps it."""
+        self.read_lighting_from_config()
+
+    def turn_lighting_on(self):
+        pass
 
     def write_register(self, controller: int, register: int, *data: int):
         rid = self.report_id
@@ -508,8 +876,168 @@ class DeltaS(Clavis):
         self.write_stream(bytes([self.report_id, 0x60, 0x20, 0x00, 0x00]) + bytes([r, b, g]) * 16)
 
 
-# ported models, by product id (DetectAllAsusHeadsets); the others in upstream's list are not ported yet
-HEADSETS: dict[int, type[AsusHeadset]] = {DeltaS.pid: DeltaS}
+class CetraRgb(AsusHeadset):
+    """Models/CetraRgb.cs: 32-byte packets that nothing answers (every one is just written), lighting kept in the
+    config; no battery, brightness, equalizer, sidetone, noise reduction or voice prompts."""
+    name = "ROG Cetra RGB"
+    pid = 0x1965
+    packet_size = 32
+    write_only = True
+    battery_headset = False
+    has_brightness = False
+    has_equalizer = False
+    has_sidetone = False
+    has_noise_reduction = False
+    has_voice_prompt = False
+    modes = (LightMode.STATIC, LightMode.BREATHING, LightMode.COLOR_CYCLE, LightMode.MUSIC)
+
+    def read_lighting(self):
+        self.read_lighting_from_config()
+
+    def lighting_packet(self, mode: LightMode, brightness: int, color: Color) -> bytes:
+        """Color cycle is ignored unless the colour is zero."""
+        animated = 1 if mode in (LightMode.BREATHING, LightMode.COLOR_CYCLE) else 0
+        r, g, b = BLACK if mode == LightMode.COLOR_CYCLE else color
+        return bytes([self.report_id, 0x51, 0x28, 0x00, 0x00, int(mode), animated, 0x00, 0xFF, 0x00, r, g, b])
+
+    def apply_lighting(self):
+        self.send(0x50, 0x55)
+
+    def write_lighting(self, mode: LightMode, color: Color):
+        super().write_lighting(mode, color)
+        self._set("mode", int(mode))
+        self._set("color", argb(tuple(color)))
+
+    def turn_lighting_on(self):
+        pass
+
+    def turn_lighting_off(self):
+        """No LED switch: off is Static in black."""
+        self.write_for_response(self.lighting_packet(LightMode.STATIC, 0, BLACK))
+        self.apply_lighting()
+        self._set("mode", int(LightMode.OFF))
+
+
+class CetraSpeedNova(AsusHeadset):
+    """Models/CetraSpeedNova.cs: earbuds with a battery each and one in the case, ANC and Dirac; no brightness,
+    sidetone, noise reduction or power settings."""
+    name = "ROG Cetra SpeedNova"
+    pid = 0x1AD3
+    modes = (LightMode.STATIC, LightMode.BREATHING, LightMode.STROBING, LightMode.COLOR_CYCLE)
+    has_brightness = False
+    has_sidetone = False
+    has_noise_reduction = False
+    has_anc = True
+    has_dirac = True
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.battery_left = self.battery_right = self.battery_case = -1
+
+    @property
+    def has_power_settings(self) -> bool:
+        return False
+
+    def parse_lighting(self, config: bytes):
+        if 1 <= config[6] <= 4:
+            self.effect = LightMode(config[6])
+        self.color = (config[7], config[8], config[9])
+
+    def lighting_packet(self, mode: LightMode, brightness: int, color: Color) -> bytes:
+        r, g, b = color
+        return bytes([self.report_id, 0x51, 0x28, 0x00, 0x00, 0x01, int(mode), r, g, b])
+
+    def apply_lighting(self):
+        self.send(0x50, 0x55)
+
+    def parse_battery(self, resp: bytes):
+        self.battery_left, self.battery_right, self.battery_case = resp[6], resp[7], resp[8]
+        self.battery = min(self.battery_left, self.battery_right)
+
+    def parse_charging(self, resp: bytes) -> bool:
+        return (resp[5] & 0x03) != 0
+
+    def battery_text(self) -> str:
+        return f"L {self.battery_left}%  R {self.battery_right}%  Case {self.battery_case}%"
+
+
+class StrixGo24(AsusHeadset):
+    """Models/StrixGo24.cs: its 2.4 GHz dongle talks through feature reports with id 0xFF (set, 35 ms, get); the
+    battery comes as millivolts. AI noise cancellation without a level (kept in the config) and auto power off;
+    no lighting, equalizer, sidetone, voice prompts, low battery warning or reset."""
+    name = "ROG Strix Go 2.4"
+    pid = 0x18D6
+    report_id = 0xFF
+    has_rgb = False
+    has_equalizer = False
+    has_sidetone = False
+    has_noise_level = False
+    has_voice_prompt = False
+    has_low_battery_warning = False
+    sleep_timers = (2, 3, 5, 10, 15, 30)
+    has_reset = False
+
+    @classmethod
+    def fits(cls, dev) -> bool:
+        """WindowsUsbProvider picks the node whose feature report is at least 64 bytes; here, report 0xFF."""
+        return dev.reports.feature.get(cls.report_id, 0) >= cls.packet_size - 1
+
+    def layout(self) -> str:
+        return "feature reports, id 0xFF"
+
+    def write_for_response(self, packet: bytes) -> bytes:
+        size = self.dev.feature_len(self.report_id, self.packet_size)
+        packet = bytes(packet)[:size].ljust(size, b"\0")
+        with self.lock:
+            self.trace.append("SET " + hexs(packet[:17]))
+            try:
+                self.dev.set_feature(packet, pad=False)
+                time.sleep(0.035)
+                resp = self.dev.get_feature(self.report_id, size)
+            except hid.HidError as e:
+                self.last_echo = False
+                self.trace.append("I/O error")
+                raise HeadsetError(f"{self.name}: {e}") from e
+            self.trace.append("GET " + hexs(resp[:17]))
+            self.last_echo = True
+            return bytes(resp).ljust(self.packet_size, b"\0")
+
+    def read_battery(self):
+        with self.op_lock:
+            try:
+                resp = self.write_for_response(bytes([0xFF, 0x08, 0x00, 0xFD, 0x04, 0x12, 0xF1, 0x03, 0x52, 0x01]))
+            except HeadsetError:
+                resp = None
+        ok = resp is not None and resp[1] == 0x1B
+        mv = (resp[12] << 8) | resp[11] if ok else 0
+        self.battery = (100 if mv >= 4100 else 75 if mv >= 3800 else 50 if mv >= 3700 else 25 if mv >= 3500
+                        else 10 if ok else -1)
+        self.charging = ok and resp[9] == 0x0A
+        self.ready = ok
+        if ok:
+            self.sleep_timer = ((resp[22] << 8) | resp[21]) // 60
+
+    def set_energy(self, low_battery_warning: int, sleep_timer: int):
+        seconds = int(sleep_timer) * 60
+        with self.op_lock:
+            self.write_for_response(bytes([0xFF, 0x0A, 0x00, 0xFF, 0x04, 0x12, 0xF1, 0x05, 0x52, 0x0B,
+                                           seconds & 0xFF, (seconds >> 8) & 0xFF]))
+        self.sleep_timer = int(sleep_timer)
+
+    def read_noise_reduction(self):
+        self.nc_enabled = self._cfg_int("nc", 0) == 1
+
+    def set_noise_reduction(self, enabled: bool, level: int = 0):
+        with self.op_lock:
+            self.write_for_response(bytes([0xFF, 0x08, 0x00, 0xFF, 0x04, 0x12, 0xF1, 0x03, 0x52,
+                                           0x0D if enabled else 0x0C]))
+        self._set("nc", 1 if enabled else 0)
+        self.nc_enabled = bool(enabled)
+
+
+# ported models, by product id (DetectAllAsusHeadsets)
+HEADSETS: dict[int, type[AsusHeadset]] = {c.pid: c for c in (DeltaII, DeltaIIKjp, Pelta, Clavis, DeltaS, CetraRgb,
+                                                             CetraSpeedNova, StrixGo24)}
 
 
 def descriptor_hex(dev) -> str:
@@ -526,10 +1054,7 @@ def has_numbered_report(cls: type[AsusHeadset], dev: hid.Device) -> bool:
 
 
 def matches(cls: type[AsusHeadset], dev: hid.Device) -> bool:
-    """FindVendorDevice: the hidraw node of the headset that takes 64-byte output reports, with id 0xCC or
-    without a report id (GetMaxOutputReportLength >= 64 either way). The report descriptor's first usage page is
-    often Consumer Control on headsets, so the output report decides: only the control interface has one this
-    big (the Delta S's audio-control and button interfaces have none)."""
+    """The hidraw node of a headset model that its transport can use (AsusHeadset.fits)."""
     if dev.vid != hid.ASUS_VID or dev.pid != cls.pid:
         return False
-    return has_numbered_report(cls, dev) or dev.reports.output.get(0, 0) >= cls.packet_size
+    return cls.fits(dev)

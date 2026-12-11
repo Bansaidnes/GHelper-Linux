@@ -29,10 +29,8 @@ def spec_for(dev: hid.Device) -> MouseSpec | None:
 
 
 def respond(dev: hid.Device, packet: bytes) -> bytes | None:
-    if dev.pid in HEADSETS:                                 # headsets echo every command
-        out = bytearray(len(packet))
-        out[0:5] = packet[0:5]
-        return bytes(out)
+    if dev.pid in HEADSETS:
+        return headset_response(dev, packet)
     if dev.pid == OMNI_PID and packet[0] == 0x01:           # pair list
         out = bytearray(64)
         out[0:4] = packet[0:4]
@@ -125,10 +123,52 @@ def mouse_response(spec: MouseSpec, packet: bytes) -> bytes:
     return bytes(out)
 
 
+def headset_response(dev: hid.Device, packet: bytes) -> bytes:
+    """Headsets echo every command; the reads answer with upstream's test data (AsusHeadset.FakeResponse)."""
+    out = bytearray(len(packet))
+    out[0:5] = packet[0:5]
+    # the protocol bytes start after the report id slot; without a report id the channel puts a 0 in front
+    cmd = bytes(packet[1:3])
+    speednova = dev.pid == 0x1AD3
+    if cmd == b"\x12\x07":
+        out[5:9] = bytes([0, 80, 75, 60]) if speednova else bytes([5, 77, 20, 1])
+    elif cmd == b"\x12\x08":
+        out[5] = 1
+    elif cmd == b"\x12\x13":
+        out[5] = 1
+    elif cmd == b"\x12\x03":
+        out[5:10] = bytes([0, 2, 255, 0, 64]) if speednova else bytes([1, 100, 255, 0, 64])
+    elif cmd == b"\x12\x21":
+        out[5] = 1
+        out[6:16] = bytes([50, 50, 100, 100, 50, 50, 50, 50, 66, 66])
+    elif cmd == b"\x12\x24":
+        out[5] = 1
+    elif cmd == b"\x12\x19":
+        out[5] = 10
+    elif cmd == b"\x41\x20":
+        out[5:7] = bytes([1, 1])
+    elif cmd == b"\x12\x28":
+        out[5] = 1
+    return bytes(out)
+
+
+def feature_response(dev: hid.Device, rid: int, n: int) -> bytes | None:
+    """The Strix Go 2.4 dongle's battery answer: 3.9 V (75 %), auto power off after 10 minutes."""
+    if dev.pid != 0x18D6 or rid != 0xFF:
+        return None
+    out = bytearray(n)
+    out[0], out[1] = 0xFF, 0x1B
+    out[11], out[12] = 3900 & 0xFF, 3900 >> 8
+    out[21], out[22] = 600 & 0xFF, 600 >> 8
+    return bytes(out)
+
+
 def install():
     from . import channel
     if channel.RESPONDER is None:
         channel.RESPONDER = respond
+    if hid.FEATURE_RESPONDER is None:
+        hid.FEATURE_RESPONDER = feature_response
 
 
 _ = (Mode, Zone, HARPE2_PID)

@@ -5,6 +5,10 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+- **More ASUS headsets:** ROG Delta II (and KJP), Pelta, Clavis, Cetra RGB, Cetra SpeedNova and Strix Go 2.4 are ported from Windows G-Helper, with battery, brightness, equalizer and presets, sidetone, microphone type, voice prompts, ANC, Dirac and power settings where the model has them. None has been tried on a real headset yet.
+
 ## 0.5.12 (2026-12-11)
 
 ### Fixed
