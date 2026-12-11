@@ -77,6 +77,7 @@ def run(fixture: str, shots: str | None = None, windows=None) -> int:
         for n, w in built.items():
             if n != "fans":
                 w.adjustSize()
+                w.resize(w.width(), max(w.height(), w.sizeHint().height()))  # offscreen's 800x600 screen caps it
             w.grab().save(os.path.join(shots, f"{os.path.basename(fixture)}-{n}.png"))
         app.quit()
     QTimer.singleShot(1500, snap)

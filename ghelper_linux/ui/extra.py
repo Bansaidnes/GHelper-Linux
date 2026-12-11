@@ -294,8 +294,9 @@ class ExtraWindow(QWidget):
     def game_mode_row(self):
         """Linux addition: a performance mode while a game runs on AC (services/games.py)."""
         row = QHBoxLayout()
-        row.setContentsMargins(px(5), px(3), 0, px(3))
+        row.setContentsMargins(0, 0, 0, 0)                # lined up with the checkboxes above
         box = QCheckBox("While a game runs (on charger), switch to")
+        box.setFixedHeight(px(42))
         box.setChecked(bool(self.ctl.cfg.get("game_mode")))
         box.setToolTip("Steam and Proton games, Windows games under Wine, and the process names listed in "
                        "config.json's game_apps. The previous mode comes back when the game exits")

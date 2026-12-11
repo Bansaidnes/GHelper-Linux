@@ -73,8 +73,10 @@ class Scanner:
             return []
         for pid in pids:
             alive.add(pid)
-            comm = _read(f"{proc}/{pid}/comm") or ""
-            if self.seen.get(pid, ("",))[0] != comm:
+            comm = _read(f"{proc}/{pid}/comm")
+            if comm is None:            # exited since listdir
+                continue
+            if pid not in self.seen or self.seen[pid][0] != comm:
                 try:
                     mine = os.stat(f"{proc}/{pid}").st_uid == me
                 except OSError:

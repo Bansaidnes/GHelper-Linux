@@ -53,6 +53,13 @@ def test_a_launcher_that_execs_the_game_is_seen_again(root):
     assert s.scan() == ["game"]
 
 
+def test_a_process_that_exits_during_the_scan_is_skipped(root):
+    """Seen in the tray's log: a pid listed by listdir but gone before its comm was read raised KeyError and lost
+    the whole check."""
+    proc(root, 50, "Celeste", ["/g/Celeste"], ["SteamAppId=1"])
+    (root / "proc" / "51").mkdir()                     # no comm: exited between listdir and the read
+    assert games.Scanner().scan() == ["Celeste"]
+
 def test_exited_processes_are_forgotten(root):
     proc(root, 20, "Celeste", ["/g/Celeste"], ["SteamAppId=1"])
     s = games.Scanner()
