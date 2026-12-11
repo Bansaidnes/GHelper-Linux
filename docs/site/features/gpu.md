@@ -44,7 +44,7 @@ Apps that use the NVIDIA GPU block Eco. By default the app stops them without as
 
 Only programs that hold the NVIDIA GPU itself count (`/dev/nvidia0`, its `/dev/dri` nodes). Apps that load NVIDIA's libraries but render on the integrated GPU, like Chrome or Discord, only hold the shared `/dev/nvidiactl`, which doesn't keep the GPU powered, so Eco leaves them running.
 
-GPU monitoring daemons that start at boot, before cardwire switches to Eco, open every GPU and keep the NVIDIA GPU powered: [LACT](https://github.com/ilya-zlobintsev/LACT)'s `lactd` does. The app restarts `lactd` through the root helper when it's what keeps the GPU on in Eco, both when you switch and, once per session, when the laptop started in Eco. cardwire then keeps it off the NVIDIA GPU, so the GPU powers down and LACT goes on with the integrated GPU. Turn this off with `eco_restart_gpu_monitors: false` in the config.
+GPU monitoring daemons that start at boot, before cardwire switches to Eco, open every GPU and keep waking the NVIDIA GPU: [LACT](https://github.com/ilya-zlobintsev/LACT)'s `lactd` does. The app restarts `lactd` through the root helper whenever it holds the NVIDIA GPU in Eco: when you switch, and within a minute when the laptop started in Eco. cardwire then keeps it off the NVIDIA GPU, and LACT goes on with the integrated GPU. Leaving Eco restarts it again, because LACT doesn't pick the NVIDIA GPU up again by itself. Turn this off with `eco_restart_gpu_monitors: false` in the config.
 
 On models whose dGPU cannot be switched off, a **Stop GPU Applications** button takes the place of Eco.
 
