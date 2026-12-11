@@ -74,6 +74,8 @@ def st(monkeypatch):
     monkeypatch.setattr(gfx, "set_cardwire_display_switch",
                         lambda on: st["log"].append(("cw_display", on)) or st.update(cw_display=on) or True)
     monkeypatch.setattr(xgm, "connected", lambda: st["xg"])
+    monkeypatch.setattr(gpu_switch, "dgpu_holders", lambda: [])          # never this machine's cardwire
+    monkeypatch.setattr(gpu_switch, "active_monitor_units", lambda: [])
     return st
 
 
@@ -280,15 +282,20 @@ def test_is_shared_nvidia_node():
         assert not gfx.is_shared_nvidia_node(n)
 
 
-def test_lact_is_restarted_when_it_keeps_the_dgpu_on(st, desk, monkeypatch):
+def test_lact_is_restarted_in_eco_and_again_on_leaving_it(st, desk, monkeypatch):
     from ghelper_linux import sysfs
     st["procs"] = []
-    calls, power = [], iter([False, True])
-    monkeypatch.setattr(gpu_switch, "wait_asleep", lambda timeout=None: next(power))
+    calls = []
     monkeypatch.setattr(gpu_switch, "dgpu_holders", lambda: ["lact"])
+    monkeypatch.setattr(gpu_switch, "active_monitor_units", lambda: ["lactd.service"])
     monkeypatch.setattr(sysfs, "run_helper", lambda *a: calls.append(a) or "")
-    res = gpu_switch.run(Ctl(st), "eco", False, check_sleep=True)
+    ctl = Ctl(st)
+    res = gpu_switch.run(ctl, "eco", False)         # every path, not only the ones that wait for sleep
     assert calls == [("restart-gpu-monitor", "lactd.service")] and not res.warning
+    gpu_switch.run(ctl, "standard", False)          # LACT doesn't pick the dGPU up again by itself
+    assert len(calls) == 2
+    gpu_switch.run(ctl, "standard", False)          # Standard to Standard: nothing
+    assert len(calls) == 2
 
 
 def test_lact_restart_can_be_turned_off_and_is_named_in_the_warning(st, desk, monkeypatch):

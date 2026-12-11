@@ -107,9 +107,10 @@ def dgpu_display_connected() -> bool:
 
 
 SYSTEM_USERS = {"cardwired", "nvidia-powerd", "nvidia-persistenced", "systemd", "systemd-logind"}
-# system daemons that open every GPU at boot (often before cardwire switches to Eco) and then keep the dGPU
-# powered: process name -> systemd unit. Restarted, they can't reopen the dGPU in Eco (cardwire blocks it), so it
-# powers off and the daemon goes on with the iGPU. The root helper restarts only these units.
+# system daemons that open every GPU at boot (often before cardwire switches to Eco) and then hold the dGPU, which
+# keeps waking it: process name -> systemd unit. Restarted in Eco, they can't reopen the dGPU (cardwire blocks it)
+# and go on with the iGPU; restarted again on leaving Eco, they pick the dGPU up again (they don't by themselves).
+# The root helper restarts only these units.
 GPU_MONITORS = {"lact": "lactd.service"}
 
 
@@ -164,21 +165,35 @@ def dgpu_holders() -> list[str]:
     return [u for u in names if u not in SYSTEM_USERS and u not in gfx.SESSION_COMMS]
 
 
-def release_monitors(holders: list[str] | None = None) -> list[str]:
-    """Restart the GPU_MONITORS daemons among the dGPU's holders (root helper). Returns the units restarted."""
-    done: list[str] = []
-    for name in (dgpu_holders() if holders is None else holders):
-        unit = GPU_MONITORS.get(name)
-        if not unit or unit in done:
-            continue
+def active_monitor_units() -> list[str]:
+    """GPU_MONITORS units that are running (systemctl is-active needs no root)."""
+    import subprocess
+    units = sorted(set(GPU_MONITORS.values()))
+    try:
+        r = subprocess.run(["systemctl", "is-active", *units], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [u for u, st in zip(units, r.stdout.split()) if st == "active"]
+
+
+def restart_monitor_units(units: list[str], why: str) -> list[str]:
+    done = []
+    for unit in units:
         try:
             sysfs.run_helper("restart-gpu-monitor", unit)
         except sysfs.SysfsError as e:
-            log.warning("Eco: %s keeps the NVIDIA GPU powered and couldn't be restarted: %s", unit, e)
+            log.warning("%s: couldn't restart %s: %s", why, unit, e)
             continue
-        log.info("Eco: restarted %s, which kept the NVIDIA GPU powered", unit)
+        log.info("%s: restarted %s", why, unit)
         done.append(unit)
     return done
+
+
+def release_monitors(holders: list[str] | None = None) -> list[str]:
+    """Restart the GPU_MONITORS daemons among the dGPU's holders (root helper). Returns the units restarted."""
+    units = list(dict.fromkeys(GPU_MONITORS[n] for n in (dgpu_holders() if holders is None else holders)
+                               if n in GPU_MONITORS))
+    return restart_monitor_units(units, "Eco, holding the NVIDIA GPU")
 
 
 def wait_asleep(timeout: float = None) -> bool | None:
@@ -318,11 +333,11 @@ def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = 
                 _stop(res, include_vms=confirmed)
         except gfx.GfxError:
             pass
+    if (p.target == "eco" and res.action == "nothing" and gfx.backend() == "cardwire"
+            and ctl.cfg.get("eco_restart_gpu_monitors", True)):
+        release_monitors()          # a daemon holding the dGPU keeps waking it, even if it is asleep right now
     if p.target == "eco" and res.action == "nothing" and gfx.backend() == "cardwire" and check_sleep:
-        asleep = wait_asleep()      # cardwire blocks new opens; the dGPU still has to power itself down
-        if asleep is False and ctl.cfg.get("eco_restart_gpu_monitors", True) and release_monitors():
-            asleep = wait_asleep()
-        if asleep is False:
+        if wait_asleep() is False:  # cardwire blocks new opens; the dGPU still has to power itself down
             why = awake_reasons(p.displays)
             if why:                 # nothing to name: no dialog (it may just be slow to settle)
                 res.warning = res.warning or "Eco is on, but the NVIDIA GPU is still powered: " + "; ".join(why)
@@ -331,6 +346,9 @@ def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = 
     elif p.target != "eco" and before == "eco" and (ctl.cfg.get("eco_outputs_off")
                                                       or ctl.cfg.get("eco_cw_display_switch")):
         outputs_on(ctl)
+    if (p.target != "eco" and before == "eco" and res.action == "nothing" and gfx.backend() == "cardwire"
+            and ctl.cfg.get("eco_restart_gpu_monitors", True)):
+        restart_monitor_units(active_monitor_units(), "Leaving Eco")   # so they control the NVIDIA GPU again
     if before == "eco" and p.target == "standard" and res.action == "nothing" and ctl.model.is_mode_reapply:
         time.sleep(REAPPLY_DELAY_S)
         try:

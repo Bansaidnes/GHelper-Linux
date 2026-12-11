@@ -68,3 +68,38 @@ def test_fallen_off_the_bus_told_once(line, alerts):
     w.on_line(line)
     w.on_line(line)
     assert len(alerts) == 1 and "restart" in alerts[0][1]
+
+
+def test_eco_restarts_lact_once_per_stay_in_eco(monkeypatch):
+    from ghelper_linux.backend import gpu_switch
+    st = {"mode": "eco", "holders": ["lact"], "calls": []}
+    monkeypatch.setattr(gfx, "backend", lambda: "cardwire")
+    monkeypatch.setattr(gfx, "mode", lambda: st["mode"])
+    monkeypatch.setattr(gpu_switch, "dgpu_holders", lambda: list(st["holders"]))
+    monkeypatch.setattr(gpu_switch, "release_monitors", lambda h: st["calls"].append(list(h)) or h)
+
+    class T:                                    # run the check inline instead of on a thread
+        def __init__(self, target, daemon):
+            self.target = target
+
+        def start(self):
+            self.target()
+    monkeypatch.setattr(gw.threading, "Thread", T)
+    svc = gw.EcoMonitorRelease(NS(cfg={}))
+
+    def tick():
+        svc.last = -1e9
+        svc.on_tick(None)
+    tick()
+    assert st["calls"] == [["lact"]]
+    tick()                                      # still held in the same stay in Eco: not again
+    assert st["calls"] == [["lact"]]
+    st["mode"] = "standard"
+    tick()                                      # left Eco: re-armed
+    st["mode"] = "eco"
+    tick()                                      # asleep right now, but held: it keeps waking it
+    assert st["calls"] == [["lact"], ["lact"]]
+    svc.ctl.cfg["eco_restart_gpu_monitors"] = False
+    svc.done.clear()
+    tick()
+    assert len(st["calls"]) == 2

@@ -1,7 +1,8 @@
 """dGPU watchers (ideas from the other Linux tools):
-- In Eco, a GPU daemon that opened the dGPU before cardwire switched (LACT's lactd starts before it at boot) keeps
-  it powered: it is restarted once per app session, after which cardwire keeps it off the dGPU. Checked once a
-  minute (cardwire answers the power state without waking the GPU).
+- In Eco, a GPU daemon that opened the dGPU before cardwire switched (LACT's lactd starts before it at boot, and
+  reopens GPUs after a resume in Standard) holds it and wakes it up again and again: it is restarted once per stay
+  in Eco, after which cardwire keeps it off the dGPU. Checked once a minute (cardwire lists the dGPU's open files
+  from /proc, without waking it).
 - On battery, an app keeping the NVIDIA GPU awake: one notification per app per session (Eco or closing it
   saves power). Checked once a minute, without waking the GPU (runtime_status is read, nothing is opened).
 - The dGPU "fell off the bus" (Xid 79 / "GPU has fallen off the bus"): one notification saying a restart
@@ -98,7 +99,7 @@ class EcoMonitorRelease(Service):
     def __init__(self, ctl):
         super().__init__(ctl)
         self.last = time.monotonic()        # first look a minute after start: cardwire may still be switching
-        self.done: set[str] = set()
+        self.done: set[str] = set()         # units restarted during this stay in Eco
         self.busy = False
 
     def start(self):
@@ -120,6 +121,7 @@ class EcoMonitorRelease(Service):
         from ..backend import gfx
         try:
             if gfx.backend() != "cardwire" or gfx.mode() != "eco":   # on the GUI thread, like every cardwire call
+                self.done.clear()           # out of Eco: the daemon may reopen the dGPU, so the next Eco re-arms
                 return
         except Exception:  # noqa: BLE001
             return
@@ -129,8 +131,6 @@ class EcoMonitorRelease(Service):
     def check(self):
         from ..backend import gpu_switch
         try:
-            if gpu_switch._power() != "D0":
-                return
             holders = [h for h in gpu_switch.dgpu_holders()
                        if h in gpu_switch.GPU_MONITORS and gpu_switch.GPU_MONITORS[h] not in self.done]
             if holders:
