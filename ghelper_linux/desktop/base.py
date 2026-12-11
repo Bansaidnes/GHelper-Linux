@@ -143,6 +143,7 @@ class HelperIdleWatcher:
         self.on_idle, self.on_resume = on_idle, on_resume
         self.proc: subprocess.Popen | None = None
         self.seconds = 0
+        self.quick_exits = 0                # restarts after a crash, capped so a broken helper can't loop
 
     def set_timeout(self, seconds: int):
         alive = self.proc is not None and self.proc.poll() is None
@@ -163,6 +164,7 @@ class HelperIdleWatcher:
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 
     def _read(self, proc):
+        started = time.monotonic()
         for line in proc.stdout:
             cb = self.on_idle if line.strip() == "idle" else self.on_resume
             if cb:
@@ -171,6 +173,10 @@ class HelperIdleWatcher:
                 except Exception:
                     pass
         # the helper died (compositor restart): start it again, or the backlight timeout stops working
+        self.quick_exits = self.quick_exits + 1 if time.monotonic() - started < 60 else 0
+        if self.quick_exits > 5:
+            log.warning("idle helper keeps exiting: keyboard backlight timeout off until the next change")
+            return
         time.sleep(5)
         if self.proc is proc and self.seconds > 0:
             log.info("idle helper exited: starting it again")

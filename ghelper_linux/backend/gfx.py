@@ -6,6 +6,7 @@ reboot, the dGPU is blocked with eBPF; Ultimate stays the firmware MUX); the ASU
 from __future__ import annotations
 
 import os
+import re
 import time
 import subprocess
 
@@ -202,6 +203,49 @@ def _cardwire_cli(*args: str) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout if r.returncode == 0 else None
+
+
+def cardwire_dgpu_id() -> str | None:
+    """cardwire's id of the offload dGPU (`cardwire list`: the DISCRETE row that isn't DEFAULT)."""
+    out = _cardwire_cli("list") or ""
+    for line in out.splitlines():
+        cols = line.split()
+        if cols and cols[0].isdigit() and "(*)" in line:
+            flags = re.findall(r"\((\*| )\)", line)       # DEFAULT, DISCRETE
+            if len(flags) >= 2 and flags[0] == " " and flags[1] == "*":
+                return cols[0]
+    return None
+
+
+def cardwire_dgpu_power() -> str | None:
+    """The dGPU's power state as cardwired reads it (D0, D3Hot, D3Cold). In Eco cardwire hides the dGPU's sysfs
+    entries from everyone else, so this is the only way to see whether it powered down."""
+    gid = cardwire_dgpu_id()
+    out = _cardwire_cli("gpu", "--power", gid) if gid else None
+    return out.strip() or None if out else None
+
+
+def cardwire_dgpu_users() -> list[str]:
+    """Process names with the dGPU's device nodes open (`cardwire gpu --lsof`)."""
+    gid = cardwire_dgpu_id()
+    out = _cardwire_cli("gpu", "--lsof", gid) if gid else None
+    names = set()
+    for line in (out or "").splitlines():
+        names.update(re.findall(r'"([^"]+)"', line))
+    return sorted(names)
+
+
+def cardwire_display_switch() -> bool:
+    """cardwire's ExternalDisplayAutoSwitch: Integrated goes back to Hybrid while a monitor is on the dGPU."""
+    out = _cardwire_cli("config", "external-display-auto-switch")
+    return bool(out and out.strip().lower().endswith("true"))
+
+
+def set_cardwire_display_switch(on: bool) -> bool:
+    if _cardwire_cli("config", "external-display-auto-switch", "true" if on else "false") is None:
+        return False
+    _cardwire_cli("config", "save")
+    return True
 
 
 def cardwire_battery_auto() -> bool:

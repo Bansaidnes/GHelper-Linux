@@ -144,9 +144,11 @@ class Controller:
             log.warning("remember mode: %s", e)
 
     def keep_ac_profile(self, mode: str):
-        """Put `mode` back as asusd's profile for AC without switching now. Game mode switches to Turbo through
-        set_mode, which also makes Turbo asusd's AC profile; without this a charger replug during or after the
-        game would bring Turbo back every time."""
+        """Put `mode` back as asusd's profile for AC. Only on battery: on AC asusd applies it at once. Game mode
+        switches to Turbo through set_mode, which also makes Turbo asusd's AC profile; when the charger is pulled
+        mid-game the game exit can't restore it, and every replug would bring Turbo back."""
+        if not sensors.on_battery():
+            return
         if not getattr(self.platform, "native_auto_switch", True):
             return
         try:

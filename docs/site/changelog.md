@@ -11,8 +11,8 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 - AppStream metadata (`io.github.Bansaidnes.GHelper_Linux`), installed by the AUR package and included in the AppImage, so software centres such as Discover and GNOME Software can show the app with its description and screenshots.
 
-- Eco with a monitor on the NVIDIA GPU's own port (an HDMI port wired to it, as on the G14 GA403): the NVIDIA GPU can't power off while it drives a monitor, so cardwire's Eco left it on (issue #3). The app now asks first and turns that monitor off in KDE, as Eco does on Windows, and turns it back on when leaving Eco. Other desktops are told to unplug it.
-- Eco: when the NVIDIA GPU is still powered 20 seconds after switching, the app says why (a monitor on its port, apps still using it, runtime power management off, or the NVIDIA driver's runtime power-down disabled) instead of showing Eco as if it worked.
+- Eco with a monitor on the NVIDIA GPU's own port (an HDMI port wired to it, as on the G14 GA403): the NVIDIA GPU can't power off while it drives a monitor, and cardwire can be set to go back to Hybrid while one is plugged in (issue #3). The app now asks first, turns that monitor off in KDE (as Eco does on Windows) and pauses that cardwire setting while in Eco; both come back when leaving Eco. Other desktops are told to unplug the monitor. Untested on a G14 so far.
+- Eco: when the NVIDIA GPU is still powered 20 seconds after switching from the GPU panel or the tray, the app says why (cardwire went back to Hybrid, a monitor on its port, apps still using it, runtime power management off, or the NVIDIA driver's runtime power-down disabled). The power state comes from cardwire, which hides the GPU from everything else in Eco.
 - Diagnostics: a "dGPU power" section (runtime power state, the NVIDIA driver's runtime power-down, the state of each of the GPU's outputs).
 - `camera` is now a valid action for key bindings and `--action` (the handler existed, but the name was refused).
 
@@ -20,7 +20,7 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 - GPU switches: a process whose name ends in half a character (Linux cuts names at 15 bytes, which splits Cyrillic or Chinese names, as Proton games often have) crashed the check for apps using the GPU. In the root helper this skipped the clean-up after an XG Mobile or dGPU switch, leaving the GPU's device nodes locked and services stopped until a reboot. Names are now read safely everywhere, and the helper puts everything back whatever goes wrong.
 - GPU switches: an app was missed when one of its files closed during the check (browsers do this all the time), and apps that only had the GPU's card node open (nvtop, some games) weren't counted, so the root helper refused a switch the app thought was clear.
-- Game mode: with asusd, Turbo for a game also became asusd's mode for the charger, so unplugging and replugging during or after the game brought Turbo back every time.
+- Game mode: with asusd, unplugging the charger mid-game left Turbo as asusd's mode for the charger, so every later replug brought Turbo back.
 - The brightness keys could change the ScreenPad instead of the main screen on Duo models.
 - Mic mute state (Duo LED, the mute message) was wrong when the system language isn't English.
 - A fan calibration that failed to start left the fans at full speed in Turbo.

@@ -105,43 +105,80 @@ def dgpu_display_connected() -> bool:
     return bool(dgpu_displays())
 
 
-def _awake(g) -> bool:
-    return (sysfs.read(f"/sys/bus/pci/devices/{g.bdf}/power/runtime_status") or "") == "active"
+SYSTEM_USERS = {"cardwired", "nvidia-powerd", "nvidia-persistenced", "systemd", "systemd-logind"}
 
 
-def awake_reasons() -> list[str]:
-    """Why a powered dGPU can't go to sleep, for the message after an Eco switch that didn't power it down."""
+def _power() -> str | None:
+    """D0 / D3Hot / D3Cold, or None when unknown. cardwire hides the dGPU's sysfs entries in Eco, so it is asked
+    first; sysfs is the fallback (other backends, older cardwire)."""
+    if gfx.backend() == "cardwire":
+        st = gfx.cardwire_dgpu_power()
+        if st:
+            return st
     g = pci.dgpu()
     if g is None:
-        return []
+        return None
+    rs = sysfs.read(f"/sys/bus/pci/devices/{g.bdf}/power/runtime_status") or ""
+    return "D0" if rs == "active" else ("D3" if rs == "suspended" else None)
+
+
+def awake_reasons(displays: list[str] | None = None) -> list[str]:
+    """Why the dGPU didn't power down after an Eco switch. `displays` from before the switch: in Eco cardwire
+    hides the dGPU's connectors too."""
     out = []
-    shown = dgpu_displays()
+    try:
+        if gfx.mode() != "eco":
+            out.append("cardwire switched back to Hybrid" + (" because a monitor is on the NVIDIA GPU's port"
+                                                              if displays else ""))
+    except gfx.GfxError:
+        pass
+    shown = displays if displays is not None else dgpu_displays()
     if shown:
         out.append(f"a monitor is connected to its port ({', '.join(shown)})")
-    if (sysfs.read(f"/sys/bus/pci/devices/{g.bdf}/power/control") or "") == "on":
-        out.append("runtime power management is off for it (power/control is 'on')")
-    rtd3 = sysfs.read(f"/proc/driver/nvidia/gpus/{g.bdf}/power") or ""
-    if re.search(r"Runtime D3 status:\s*Disabled", rtd3):
-        out.append("the NVIDIA driver's runtime power-down (RTD3) is disabled")
+    g = pci.dgpu()
+    if g is not None:
+        if (sysfs.read(f"/sys/bus/pci/devices/{g.bdf}/power/control") or "") == "on":
+            out.append("runtime power management is off for it (power/control is 'on')")
+        rtd3 = sysfs.read(f"/proc/driver/nvidia/gpus/{g.bdf}/power") or ""
+        if re.search(r"Runtime D3 status:\s*Disabled", rtd3):
+            out.append("the NVIDIA driver's runtime power-down (RTD3) is disabled")
+    users = []
     try:
-        apps = sorted({n for _, n in gfx.gpu_processes()})
+        users = [u for u in (gfx.cardwire_dgpu_users() if gfx.backend() == "cardwire" else
+                             sorted({n for _, n in gfx.gpu_processes()}))
+                 if u not in SYSTEM_USERS and u not in gfx.SESSION_COMMS]
     except Exception:  # noqa: BLE001
-        apps = []
-    if apps:
-        out.append("still in use by " + ", ".join(apps))
+        pass
+    if users:
+        out.append("in use by " + ", ".join(users))
     return out
 
 
-def wait_asleep(timeout: float = None) -> bool:
-    """True once the dGPU has powered down (or left the bus) within `timeout` seconds."""
+def wait_asleep(timeout: float = None) -> bool | None:
+    """True once the dGPU has powered down within `timeout` seconds, False if it stayed on, None if its power
+    state can't be read (then nothing is claimed either way)."""
     deadline = time.monotonic() + (SLEEP_WAIT_S if timeout is None else timeout)
     while True:
-        g = pci.dgpu()
-        if g is None or not _awake(g):
+        st = _power()
+        if st is None:
+            return None
+        if st.startswith("D3"):
             return True
         if time.monotonic() >= deadline:
             return False
         time.sleep(1.0)
+
+
+def _prepare_display_eco(ctl, names: list[str], res: Result):
+    """Eco with a monitor on the dGPU's port: the monitor goes off in the desktop, and cardwire's own "switch back
+    to Hybrid for an external monitor" setting is paused while in Eco (both undone when leaving Eco)."""
+    _outputs_off(ctl, names, res)
+    try:
+        if gfx.cardwire_display_switch() and gfx.set_cardwire_display_switch(False):
+            ctl.cfg["eco_cw_display_switch"] = True
+            ctl.save()
+    except Exception as e:  # noqa: BLE001
+        log.info("cardwire display switch: %s", e)
 
 
 def _outputs_off(ctl, names: list[str], res: Result):
@@ -162,6 +199,12 @@ def _outputs_off(ctl, names: list[str], res: Result):
 
 def outputs_on(ctl) -> str:
     """Turn the monitors Eco turned off back on (after leaving Eco, or at start when no longer in Eco)."""
+    if ctl.cfg.pop("eco_cw_display_switch", None):
+        try:
+            gfx.set_cardwire_display_switch(True)
+        except Exception as e:  # noqa: BLE001
+            log.info("cardwire display switch: %s", e)
+        ctl.save()
     names = ctl.cfg.get("eco_outputs_off") or []
     if not names:
         return ""
@@ -200,10 +243,12 @@ def _stop(res: Result, include_vms: bool):
     res.stopped += gfx.stop_gpu_apps(include_vms=include_vms)
 
 
-def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = False) -> Result:
+def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = False,
+        check_sleep: bool = False) -> Result:
     """Switch to `name` (eco / standard / ultimate / optimized). confirmed: the user agreed to stop what plan()
     listed (VMs included). auto: an Optimized trigger (charger, start, resume): never asks, so it skips instead of
-    stopping VMs or apps the user wants to be asked about, and the config's GPU mode isn't touched."""
+    stopping VMs or apps the user wants to be asked about, and the config's GPU mode isn't touched. check_sleep:
+    after Eco, wait up to SLEEP_WAIT_S for the dGPU to power down and say why it didn't (worker threads only)."""
     p = plan(ctl, name, on_battery)
     res = Result(target=p.target)
     try:
@@ -231,6 +276,8 @@ def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = 
                 gfx.disable_cardwire_battery_auto()     # two auto-switchers would fight on every charger change
         except Exception as e:  # noqa: BLE001
             log.info("cardwire battery auto-switch: %s", e)
+    if p.target == "eco" and p.displays and confirmed and gfx.backend() == "cardwire":
+        _prepare_display_eco(ctl, p.displays, res)      # before the switch: cardwire may switch back otherwise
     # cardwire: switch first, then stop what still holds the dGPU (cardwire blocks new opens, so an app that
     # restarts its GPU process, like Chrome, lands on the iGPU instead of grabbing the dGPU again)
     try:
@@ -244,15 +291,15 @@ def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = 
                 _stop(res, include_vms=confirmed)
         except gfx.GfxError:
             pass
-    if p.target == "eco" and res.action == "nothing" and gfx.backend() == "cardwire":
-        if p.displays and confirmed:
-            _outputs_off(ctl, p.displays, res)
-        if not wait_asleep():       # cardwire blocks new opens; the dGPU still has to power itself down
-            why = awake_reasons()
-            res.warning = res.warning or ("Eco is on, but the NVIDIA GPU is still powered" +
-                                          (": " + "; ".join(why) if why else
-                                           ". Extra > Copy diagnostics shows the details."))
-    elif p.target != "eco" and before == "eco" and ctl.cfg.get("eco_outputs_off"):
+    if p.target == "eco" and res.action == "nothing" and gfx.backend() == "cardwire" and check_sleep:
+        if wait_asleep() is False:  # cardwire blocks new opens; the dGPU still has to power itself down
+            why = awake_reasons(p.displays)
+            if why:                 # nothing to name: no dialog (it may just be slow to settle)
+                res.warning = res.warning or "Eco is on, but the NVIDIA GPU is still powered: " + "; ".join(why)
+            else:
+                log.info("Eco: the dGPU is still in D0 after %.0f s, no reason found", SLEEP_WAIT_S)
+    elif p.target != "eco" and before == "eco" and (ctl.cfg.get("eco_outputs_off")
+                                                      or ctl.cfg.get("eco_cw_display_switch")):
         outputs_on(ctl)
     if before == "eco" and p.target == "standard" and res.action == "nothing" and ctl.model.is_mode_reapply:
         time.sleep(REAPPLY_DELAY_S)
@@ -302,7 +349,8 @@ def startup(ctl, on_battery: bool) -> Result:
     """At start: the boot fixes, then Optimized (one worker job, so they can't race)."""
     # the dGPU back on the bus first (leftover firmware Eco, GU605 half-state), then cardwire's GPU detection
     for step in (gfx.ensure_cardwire, lambda: boot_probe(ctl, on_battery),
-                 lambda: outputs_on(ctl) if ctl.cfg.get("eco_outputs_off") and gfx.mode() != "eco" else "",
+                 lambda: outputs_on(ctl) if (ctl.cfg.get("eco_outputs_off") or ctl.cfg.get("eco_cw_display_switch"))
+                 and gfx.mode() != "eco" else "",
                  lambda: "" if gfx.redetect_eco() or gfx.backend() != "cardwire" else
                  "cardwire still doesn't offer Eco after a restart"):
         try:

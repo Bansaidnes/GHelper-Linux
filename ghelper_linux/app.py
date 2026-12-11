@@ -324,7 +324,7 @@ class App:
             if QMessageBox.question(None, "Eco mode", gpu_switch.confirm_text(self.ctl, p)) != QMessageBox.Yes:
                 return
             confirmed = True
-        self.switch_gpu(lambda: gpu_switch.run(self.ctl, name, on_bat, confirmed=confirmed))
+        self.switch_gpu(lambda: gpu_switch.run(self.ctl, name, on_bat, confirmed=confirmed, check_sleep=True))
 
     def switch_gpu(self, job, quiet: bool = False):
         """A GPU switch on a worker thread (pkexec and the firmware can take minutes); one at a time."""

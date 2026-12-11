@@ -66,7 +66,10 @@ def st(monkeypatch):
     monkeypatch.setattr(gpu_switch, "dgpu_display_connected", lambda: st["display"])
     monkeypatch.setattr(gpu_switch, "dgpu_displays", lambda: list(st.get("displays", [])))
     monkeypatch.setattr(gpu_switch, "wait_asleep", lambda timeout=None: not st.get("awake"))
-    monkeypatch.setattr(gpu_switch, "awake_reasons", lambda: list(st.get("why", [])))
+    monkeypatch.setattr(gpu_switch, "awake_reasons", lambda displays=None: list(st.get("why", [])))
+    monkeypatch.setattr(gfx, "cardwire_display_switch", lambda: st.get("cw_display", False))
+    monkeypatch.setattr(gfx, "set_cardwire_display_switch",
+                        lambda on: st["log"].append(("cw_display", on)) or st.update(cw_display=on) or True)
     monkeypatch.setattr(xgm, "connected", lambda: st["xg"])
     return st
 
@@ -198,7 +201,9 @@ def test_a_monitor_on_the_dgpu_needs_confirmation_and_is_turned_off_then_back_on
 
 def test_eco_that_leaves_the_dgpu_powered_says_why(st, desk):
     st["procs"], st["awake"], st["why"] = [], True, ["a monitor is connected to its port (HDMI-A-1)"]
-    res = gpu_switch.run(Ctl(st), "eco", False)
+    assert not gpu_switch.run(Ctl(st), "eco", False).warning       # no waiting on the hotkey / --gpu paths
+    st["mode"] = "standard"
+    res = gpu_switch.run(Ctl(st), "eco", False, check_sleep=True)
     assert res.warning.startswith("Eco is on, but the NVIDIA GPU is still powered: a monitor")
     assert "still powered" in gpu_switch.describe(res)
 
@@ -222,3 +227,29 @@ def test_dgpu_displays_names_connected_connectors(tmp_path, monkeypatch):
     monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
     monkeypatch.setattr(pci, "dgpu", lambda: type("G", (), {"card": "card0", "bdf": "0000:64:00.0"})())
     assert gpu_switch.dgpu_displays() == ["HDMI-A-1"]
+
+
+def test_no_reason_found_means_no_warning(st, desk):
+    st["procs"], st["awake"], st["why"] = [], True, []
+    assert not gpu_switch.run(Ctl(st), "eco", False, check_sleep=True).warning
+
+
+def test_cardwires_display_switch_is_paused_in_eco_and_restored(st, desk):
+    st["procs"], st["displays"], st["cw_display"] = [], ["HDMI-A-1"], True
+    ctl = Ctl(st)
+    gpu_switch.run(ctl, "eco", False, confirmed=True)
+    assert st["log"].index(("cw_display", False)) < st["log"].index(("ctl", "eco"))     # before the switch
+    assert ctl.cfg["eco_cw_display_switch"] is True
+    gpu_switch.run(ctl, "standard", False)
+    assert ("cw_display", True) in st["log"] and "eco_cw_display_switch" not in ctl.cfg
+
+
+def test_cardwire_list_and_lsof_parsing(monkeypatch):
+    out = {("list",): "ID  NAME  PCI  RENDER  CARD  DEFAULT DISCRETE  BLOCKED\n--\n"
+                      "0   Intel  0000:00:02.0  renderD128  card1  (*)      ( )      false\n"
+                      "1   NVIDIA GeForce RTX 5080 Laptop GPU  0000:01:00.0  renderD129  card0  ( )      (*)      true\n",
+           ("gpu", "--power", "1"): "D3Cold\n\n",
+           ("gpu", "--lsof", "1"): '  /dev/nvidia0: ["cardwired", "lact"]\n  /dev/dri/card0: ["systemd", "kwin_wayland"]\n'}
+    monkeypatch.setattr(gfx, "_cardwire_cli", lambda *a: out.get(a))
+    assert gfx.cardwire_dgpu_id() == "1" and gfx.cardwire_dgpu_power() == "D3Cold"
+    assert gfx.cardwire_dgpu_users() == ["cardwired", "kwin_wayland", "lact", "systemd"]

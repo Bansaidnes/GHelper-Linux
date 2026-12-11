@@ -105,7 +105,7 @@ def test_turbo_while_playing_then_back():
     g.step(["eldenring"], on_ac=True)
     g.step(["eldenring"], on_ac=True)
     assert ctl.sets == ["turbo"] and ctl.cfg["mode_ac"] == "balanced"     # the user's AC mode is kept
-    assert ctl.kept == "balanced"                                        # in asusd too (a replug mid-game)
+    assert not hasattr(ctl, "kept")         # asusd's AC profile isn't touched on AC (asusd applies it at once)
     g.step([], on_ac=True)
     assert ctl.sets == ["turbo", "balanced"]
 
@@ -175,3 +175,11 @@ def test_game_mode_waits_while_fans_are_calibrated():
     g.active, g.last = False, 0.0
     g.scanner = NS(scan=lambda extra: (_ for _ in ()).throw(AssertionError("scanned while calibrating")))
     g.on_tick(NS(on_battery=False))
+
+
+def test_unplugged_mid_game_puts_the_users_ac_mode_back_in_asusd():
+    ctl = Ctl()
+    g = games.GameMode(ctl)
+    g.step(["x"], on_ac=True)
+    g.step(["x"], on_ac=False)
+    assert ctl.kept == "balanced"

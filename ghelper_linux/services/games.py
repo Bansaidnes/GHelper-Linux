@@ -143,10 +143,13 @@ class GameMode(Service):
                     if remembered is not None:       # the AC mode to return to stays the user's own
                         self.ctl.cfg["mode_ac"] = remembered
                         self.ctl.save()
-                        self.ctl.keep_ac_profile(remembered)    # asusd's too (a replug restores it)
             return
         if self.active:
             self.active = False
+            if not on_ac and self.prev and self.prev != want:
+                # unplugged mid-game: Turbo is still asusd's mode for the charger (set_mode made it so), and the
+                # next replug would bring it back. Only now, on battery: asusd applies an AC profile at once on AC.
+                self.ctl.keep_ac_profile(self.ctl.cfg.get("mode_ac") or self.prev)
             if not games and self.prev and self.prev != want and self.ctl.mode() == want:
                 log.info("games closed: back to %s", self.prev)
                 self.ctl.set_mode(self.prev, notify=osd.show)

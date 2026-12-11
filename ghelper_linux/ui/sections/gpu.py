@@ -400,7 +400,7 @@ class GpuSection(Section):
         self.tip.setText(f"Switching to {m.capitalize()}...")
         self._gpu_job = Background()
         self._gpu_job.done.connect(self._gpu_done)
-        self._gpu_job.run(lambda: gpu_switch.run(self.ctl, m, on_bat, confirmed=confirmed))
+        self._gpu_job.run(lambda: gpu_switch.run(self.ctl, m, on_bat, confirmed=confirmed, check_sleep=True))
 
     def _gpu_done(self, res):
         self._gpu_busy = False
