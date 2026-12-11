@@ -61,6 +61,12 @@ Settings for a connected ASUS mouse. See [Mice and peripherals](features/periphe
 
 ![Mouse window](shots/gu605cw_mice-mouse.png)
 
+## Headset
+
+Settings for a connected ROG Delta S. See [ROG Delta S headset](features/peripherals.md#rog-delta-s-headset).
+
+![Headset window](shots/gu605cw_mice-headset.png)
+
 ## Overlay settings
 
 What the hardware overlay shows and where. See [Overlay, tray and updates](features/overlay-and-tray.md).

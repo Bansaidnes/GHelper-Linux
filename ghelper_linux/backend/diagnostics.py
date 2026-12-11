@@ -49,6 +49,22 @@ def _app_log() -> list[str]:
     return text.splitlines()[-60:] or ["(nothing in the user journal)"]
 
 
+def _headsets() -> list[str]:
+    """ASUS headsets: every hidraw node of a ported model, and what the app made of it."""
+    from .. import hid
+    from .peripherals import HEADSETS, peripherals
+    rows = []
+    try:
+        for d in hid.find_all(hid.ASUS_VID, list(HEADSETS)):
+            rows.append(f"{d.node} {d.pid:04x} {d.name!r} interface {d.interface or '?'} "
+                        f"output {sorted(f'{k:#04x}:{v}' for k, v in d.reports.output.items())}")
+        for h in peripherals().headset_snapshot():
+            rows += h.diagnostics()
+    except Exception as e:  # noqa: BLE001
+        rows.append(f"(headsets: {e})")
+    return rows
+
+
 def redact(text: str) -> str:
     home = os.path.expanduser("~")
     try:
@@ -80,6 +96,7 @@ def build(cfg: dict | None = None) -> str:
         ("Firmware attributes and power profiles", _armoury_all()),
         ("Services", R._services()),
         ("Audio", _audio()),
+        *([("ASUS headsets", rows)] if (rows := _headsets()) else []),
         ("Conflicting tools", _conflicts(cfg)),
         ("G-Helper Linux log (this boot)", _app_log()),
         ("Kernel (this boot)", R._journal("-k", "--grep", R.KERNEL_GREP, lines=40)),

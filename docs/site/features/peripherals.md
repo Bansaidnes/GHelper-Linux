@@ -1,6 +1,6 @@
 ---
-title: ASUS mice
-description: Settings for ASUS ROG and TUF mice, including the OMNI receiver, DPI, polling, lighting and buttons.
+title: ASUS mice and headsets
+description: Settings for ASUS ROG and TUF mice (OMNI receiver, DPI, polling, lighting, buttons) and the ROG Delta S headset.
 ---
 
 G-Helper Linux can configure ASUS gaming mice that are connected to your laptop. It uses the same protocol as Windows G-Helper, over the `hidraw` device of the mouse. It does not depend on libratbag.
@@ -23,7 +23,7 @@ The code has 63 mouse models, with wired and wireless variants counted separatel
 - TUF Gaming M3, M3 Gen II, M4 Air, M4 (Wireless), M5, Mini Miku Edition
 - TX Gaming Mouse and Mini, ASUS Mouse MD200, ProArt Mouse MD301
 
-A mouse that is not in the code is not shown. Keyboards and headsets are not supported.
+A mouse that is not in the code is not shown. Keyboards are not supported. For headsets, see [ROG Delta S headset](#rog-delta-s-headset).
 
 ### OMNI receiver
 
@@ -38,7 +38,7 @@ The installer adds the udev rule `70-ghelper-linux-hid.rules`. It gives the logg
 
 ## Main window
 
-A panel appears on the main window when a mouse is connected. It has up to three buttons, one per connected device, each with a battery gauge and the name of the device. The percentage is shown unless the config key `mouse_battery` is `0`. A charging mouse is marked as charging.
+A panel appears on the main window when a mouse or headset is connected. It has up to three buttons, one per connected device, each with a battery gauge and the name of the device. The percentage is shown unless the config key `mouse_battery` is `0`. A charging mouse is marked as charging.
 
 Click a button to open its settings window. Click again while it is open to close it. A mouse that is not ready shows no percentage. Hovering over it asks it for its battery again.
 
@@ -82,3 +82,31 @@ With **Sync with laptop** on (config key `mouse_aura_sync`), a change of the lap
 ## Not available on Linux
 
 Several parts of Windows G-Helper are missing for mice: the button combos group, the input-report listener (the window polls the profile every 2 seconds while it is open instead), udev hotplug events and battery popups. See [Not ported](reference/not-ported.md).
+
+## ROG Delta S headset
+
+G-Helper Linux has the ROG Delta S (USB product `1943`) settings from Windows G-Helper. Other ASUS headsets (Delta II, Pelta, Cetra, Strix Go) are not ported yet.
+
+> [!WARNING]
+> No Delta S was available during development. The code is checked against the byte sequences of Windows G-Helper in tests. Treat it as untested on hardware. If something doesn't work, paste **Extra → Copy diagnostics** in an issue: its **ASUS headsets** section shows the headset's HID interface and its last requests and answers.
+
+![Headset window (simulated device on a GU605CW fixture)](shots/gu605cw_mice-headset.png)
+
+The headset gets its own button on the main window, with a headphones icon. Click it to open its window, or run:
+
+```bash
+ghelper-linux --open headset
+```
+
+| Section | Controls |
+| --- | --- |
+| Lighting | **Lighting Mode** (Off, Static, Breathe, Strobe, Color Cycle, Rainbow, Music); **Color**; **Sync with laptop**. |
+| Audio | **Noise Reduction**: AI noise cancellation for the microphone, Low, Medium or High. |
+| Bottom | **Reset** puts the headset's own settings back to the factory defaults. |
+
+- **Write-only settings.** The Delta S can't report its settings, so the window shows the last ones G-Helper set, kept in the config like on Windows.
+- **Music** makes the earcups follow the system audio: the main frequency picks the hue, the loudness the brightness. It needs `parec` (PipeWire or PulseAudio), like the keyboard's audio modes.
+- **Sync with laptop** (config key `headset_aura_sync`) copies the laptop keyboard's effect and color to the headset whenever they change. Effects the headset doesn't have become Static.
+- The headset's audio itself (volume, the default output) is handled by your desktop, not by G-Helper.
+- ASUS ships firmware updates for its peripherals only as Windows tools, so G-Helper Linux can't update the headset's firmware.
+

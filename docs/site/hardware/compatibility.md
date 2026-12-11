@@ -52,7 +52,7 @@ The repository contains fake sysfs trees in `tests/fixtures/sysfs/`. Each one st
 | Fixture | Model it represents |
 |---|---|
 | `gu605cw` | ROG Zephyrus G16 GU605CW. The same model as the tested machine, but a simulation. |
-| `gu605cw_mice` | The same G16 with ASUS mice attached. |
+| `gu605cw_mice` | The same G16 with ASUS mice and a ROG Delta S headset attached. |
 | `amd_ga403` | ROG Zephyrus G14 GA403UV |
 | `ga402_anime` | ROG Zephyrus G14 GA402XY, with an AniMe Matrix |
 | `strix_g634` | ROG Strix SCAR 16 G634JYR |

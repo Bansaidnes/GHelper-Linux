@@ -1,4 +1,4 @@
-"""Peripherals service: hotplug detection and battery refresh for ASUS mice (PeripheralsProvider.cs).
+"""Peripherals service: hotplug detection and battery refresh for ASUS mice and headsets (PeripheralsProvider.cs).
 
 A worker thread scans the hidraw nodes every few seconds (G-Helper reacts to HidSharp's device-list change
 event; hidraw offers none without udev bindings), connects new mice, drops vanished ones and re-reads the
@@ -6,7 +6,8 @@ battery every 20 s. Detection and mouse I/O block for up to a few hundred millis
 never run on the Qt thread; `bridge().changed` tells the UI (queued onto the Qt thread) to redraw.
 
 When "Sync with laptop" is on, a change of the laptop keyboard's Aura mode, colour or speed in the config
-(aura_mode / aura_color / aura_speed) is copied to the mice, as PeripheralsProvider.SyncMiceWithKeyboardAura."""
+(aura_mode / aura_color / aura_speed) is copied to the mice, as PeripheralsProvider.SyncMiceWithKeyboardAura, and
+to the headsets when their own "Sync with laptop" is on (SyncHeadsetsWithAura)."""
 from __future__ import annotations
 
 import logging
@@ -83,11 +84,14 @@ class PeripheralsService(Service):
             return
         first = self._aura_seen is None
         self._aura_seen = state
-        if first or not self.p.aura_sync() or not self.p.any_connected():
+        if first or not self.p.any_connected():
             return
         mode = int(cfg.get("aura_mode", P.STATIC))
         color = P.int_color(cfg["aura_color"]) if "aura_color" in cfg else (255, 255, 255)
-        self.p.sync_mice_with_aura(mode, color, int(cfg.get("aura_speed", P.NORMAL)))
+        if self.p.aura_sync() and self.p.snapshot():
+            self.p.sync_mice_with_aura(mode, color, int(cfg.get("aura_speed", P.NORMAL)))
+        if self.p.headset_aura_sync() and self.p.headset_snapshot():
+            self.p.sync_headsets_with_aura(mode, color)
 
 
 register(PeripheralsService)

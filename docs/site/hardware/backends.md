@@ -52,6 +52,7 @@ A feature that depends on one of these is not shown if your kernel does not prov
 | Slash | asusd Slash. Custom frames use hidraw `0x5D`. |
 | ROG Ally controller | hidraw report `0x5A`. MangoHud for the FPS limit. Defers to HHD or InputPlumber. |
 | ASUS mice | hidraw, ports of upstream's mouse protocol. |
+| ASUS headsets (ROG Delta S) | hidraw, port of upstream's headset protocol. |
 | M1 to M5, ROG key, Fn keys | The `Asus WMI hotkeys` input device and the keyboard's own input device. KDE and GNOME global shortcuts for the default bindings. |
 | Fn lock, camera, touchpad, touchscreen, mic mute, Screenpad, boot sound, MCU powersave, iGPU memory, XG Mobile | `asus-nb-wmi`, `asus-armoury` and `hid-asus` sysfs files, plus desktop D-Bus calls. |
 | Charge limit, one-time full charge | asusd, else `charge_control_end_threshold`. |

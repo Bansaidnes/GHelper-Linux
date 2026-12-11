@@ -94,7 +94,7 @@ The fixtures are in `tests/fixtures/sysfs/`:
 | Fixture | Laptop |
 | --- | --- |
 | `gu605cw` | ROG Zephyrus G16 GU605CW (Slash). The development laptop. |
-| `gu605cw_mice` | The same, plus fake ASUS mice with simulated firmware |
+| `gu605cw_mice` | The same, plus fake ASUS mice and a ROG Delta S headset with simulated firmware |
 | `amd_ga403` | GA403 (AMD) |
 | `ga402_anime` | GA402 with an AniMe Matrix |
 | `strix_g634` | ROG Strix G634 |

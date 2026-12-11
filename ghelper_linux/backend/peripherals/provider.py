@@ -1,7 +1,8 @@
-"""Detection and bookkeeping of connected peripherals (app/Peripherals/PeripheralsProvider.cs, mouse part).
+"""Detection and bookkeeping of connected peripherals (app/Peripherals/PeripheralsProvider.cs: mice and
+headsets).
 
-`scan()` is the DetectAllAsusMice of upstream: look at every ASUS hidraw node, connect the models it knows,
-drop the ones that went away. Hotplug is polling-based (services/peripherals.py calls scan() every few
+`scan()` is the DetectAllAsusMice / DetectAllAsusHeadsets of upstream: look at every ASUS hidraw node, connect
+the models it knows, drop the ones that went away. Hotplug is polling-based (services/peripherals.py calls scan() every few
 seconds): upstream reacts to HidSharp's device-list event, hidraw has no equivalent without udev bindings.
 Battery is re-read at most every 20 s (RefreshBatteryForAllDevices)."""
 from __future__ import annotations
@@ -14,6 +15,8 @@ import time
 from ... import hid, sysfs
 from . import channel, fake
 from .channel import Channel, ChannelTimeout
+from .headset import HEADSETS, AsusHeadset
+from .headset import matches as headset_matches
 from .models import (DETECT, HARPE2_EXTREME, HARPE2_PID, HARPE2_WIRELESS, MODELS, OMNI_BOOSTER_QUERY,
                      OMNI_MODELS, OMNI_PAIR_QUERY, OMNI_PID)
 from .mouse import AsusMouse
@@ -49,12 +52,13 @@ def matches(spec: MouseSpec, dev: hid.Device) -> bool:
 
 
 class Peripherals:
-    """Connected devices. Mice only; keyboards and headsets are not ported (docs/not-ported/peripherals.md)."""
+    """Connected devices: mice and headsets. Keyboards are not ported (docs/NOT-PORTED.md)."""
 
     def __init__(self, cfg: dict | None = None, save=None):
         self.cfg = cfg if cfg is not None else {}
         self._save = save or (lambda: None)
         self.mice: list[AsusMouse] = []
+        self.headsets: list[AsusHeadset] = []
         self.lock = threading.RLock()
         self.scan_lock = threading.Lock()
         self.listeners: list = []           # callable(): the set of devices or a battery value changed
@@ -66,19 +70,35 @@ class Peripherals:
         with self.lock:
             return list(self.mice)
 
+    def headset_snapshot(self) -> list[AsusHeadset]:
+        with self.lock:
+            return list(self.headsets)
+
+    def devices(self) -> list:
+        """Every connected device, mice first (the order of the main window's buttons)."""
+        with self.lock:
+            return [*self.mice, *self.headsets]
+
     def any_connected(self) -> bool:
         with self.lock:
-            return bool(self.mice)
+            return bool(self.mice or self.headsets)
 
     def is_connected(self, key) -> bool:
         with self.lock:
-            return any(m.key == key for m in self.mice)
+            return any(m.key == key for m in (*self.mice, *self.headsets))
 
     def aura_sync(self) -> bool:
         return bool(int(self.cfg.get("mouse_aura_sync", 0)))
 
     def set_aura_sync(self, on: bool):
         self.cfg["mouse_aura_sync"] = 1 if on else 0
+        self._save()
+
+    def headset_aura_sync(self) -> bool:
+        return bool(int(self.cfg.get("headset_aura_sync", 0)))
+
+    def set_headset_aura_sync(self, on: bool):
+        self.cfg["headset_aura_sync"] = 1 if on else 0
         self._save()
 
     def subscribe(self, fn):
@@ -114,13 +134,23 @@ class Peripherals:
         changed = False
         with self.lock:
             gone = [m for m in self.mice if m.path not in present]
+            gone_hs = [h for h in self.headsets if h.path not in present]
         for m in gone:
             self._drop(m)
             changed = True
-        known = {m.path for m in self.snapshot()}
+        for h in gone_hs:
+            self._drop_headset(h)
+            changed = True
+        known = {m.path for m in self.devices()}
         found: list[tuple[MouseSpec, hid.Device, bool]] = []
         for d in devs:
             if d.node in known:
+                continue
+            if d.pid in HEADSETS:
+                cls = HEADSETS[d.pid]
+                if headset_matches(cls, d) and not any(type(h) is cls for h in self.headset_snapshot()):
+                    if self._connect_headset(cls, d):
+                        changed = True
                 continue
             if d.pid == OMNI_PID:
                 r = self._detect_omni(d)
@@ -203,6 +233,33 @@ class Peripherals:
         self._notify()
         return True
 
+    def _connect_headset(self, cls: type[AsusHeadset], dev: hid.Device) -> bool:
+        """ConnectHeadset: a headset whose control interface can't be opened is listed as not ready."""
+        h = cls(dev, self.cfg, self._save)
+        try:
+            h.synchronize()
+        except hid.HidError as e:
+            log.warning("%s: %s", h.name, e)
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s: failed to connect: %s", h.name, e)
+            h.close()
+            return False
+        h.on_change = self._notify
+        with self.lock:
+            self.headsets.append(h)
+        log.info("%s added on %s (ready: %s)", h.name, dev.node, h.ready)
+        self._notify()
+        return True
+
+    def _drop_headset(self, h: AsusHeadset):
+        with self.lock:
+            if h not in self.headsets:
+                return
+            self.headsets.remove(h)
+        h.close()
+        log.info("%s removed", h.name)
+        self._notify()
+
     def _drop(self, m: AsusMouse):
         with self.lock:
             if m not in self.mice:
@@ -227,6 +284,14 @@ class Peripherals:
                     m.read_battery()
             except Exception as e:  # noqa: BLE001
                 log.info("%s: battery refresh failed: %s", m.name, e)
+        for h in self.headset_snapshot():
+            if h.ready:
+                continue
+            try:
+                h.synchronize()
+                self._notify()
+            except Exception as e:  # noqa: BLE001
+                log.debug("%s: still not ready: %s", h.name, e)
 
     # ---------------------------------------------------------------- Aura
     def sync_mice_with_aura(self, mode: int, color, speed: int):
@@ -239,6 +304,16 @@ class Peripherals:
             except Exception as e:  # noqa: BLE001
                 log.info("%s: Aura sync failed: %s", m.name, e)
 
+    def sync_headsets_with_aura(self, mode: int, color):
+        """SyncHeadsetsWithAura: copy the laptop keyboard's Aura effect and colour to every headset."""
+        if not self.headset_aura_sync():
+            return
+        for h in self.headset_snapshot():
+            try:
+                h.sync_from_keyboard_aura(mode, color)
+            except Exception as e:  # noqa: BLE001
+                log.info("%s: Aura sync failed: %s", h.name, e)
+
     def stream_color(self, color):
         """StreamMouseColor: per-frame colour from the software lighting modes (when enabled)."""
         if not self.aura_sync():
@@ -249,6 +324,8 @@ class Peripherals:
     def close(self):
         for m in self.snapshot():
             m.close()
+        for h in self.headset_snapshot():
+            h.close()
 
 
 _instance: Peripherals | None = None

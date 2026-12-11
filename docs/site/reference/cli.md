@@ -102,6 +102,7 @@ The window names are:
 | `aura_keys` | Per-key lighting editor |
 | `handheld` | ROG Ally controller, see [ROG Ally](features/ally.md) |
 | `mouse`, `mouse2` | The first and second connected mouse, see [ASUS mice](features/peripherals.md) |
+| `headset` | The connected ASUS headset, see [ROG Delta S headset](features/peripherals.md#rog-delta-s-headset) |
 | `overlay` | Overlay settings |
 | `speakers` | Speaker tuning and equalizer, see [Speakers](features/speakers.md) |
 

@@ -1,4 +1,4 @@
-"""A simulated mouse firmware for fixtures: answers the read commands of mouse.py with plausible data so the
+"""A simulated mouse (and headset) firmware for fixtures: answers the read commands of mouse.py with plausible data so the
 panel and the settings window render without hardware. Installed as channel.RESPONDER when GHELPER_SYSFS_ROOT
 is set. Writes (0x50 / 0x51 / 0x52 commands) are only echoed, the same as a mouse that accepts them; the
 FAKE_LOG in hid.py records them. Tests can replace `channel.RESPONDER` or a Channel's `responder`."""
@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from ... import hid
 from . import bindings as bd
+from .headset import HEADSETS
 from .models import HARPE2_PID, MODELS, OMNI_MODELS, OMNI_PID
 from .spec import MouseSpec
 from .values import Mode, Zone
@@ -28,6 +29,10 @@ def spec_for(dev: hid.Device) -> MouseSpec | None:
 
 
 def respond(dev: hid.Device, packet: bytes) -> bytes | None:
+    if dev.pid in HEADSETS:                                 # headsets echo every command
+        out = bytearray(len(packet))
+        out[0:5] = packet[0:5]
+        return bytes(out)
     if dev.pid == OMNI_PID and packet[0] == 0x01:           # pair list
         out = bytearray(64)
         out[0:4] = packet[0:4]

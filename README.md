@@ -113,6 +113,7 @@ Backends are tried in order: **asusd** (asusctl) over D-Bus, then the **kernel's
 | Slash: all modes, battery/audio/custom patterns, sleep and low-battery options | asusd Slash, hidraw 0x5D for custom frames |
 | ROG Ally: controller mode, bindings, deadzones, vibration, FPS limit, Auto TDP | hidraw 0x5A; MangoHud for the FPS limit; defers to HHD / InputPlumber |
 | ASUS mice (63 models, OMNI receiver): DPI, polling, lighting, bindings, battery | hidraw ports of upstream's mouse protocol |
+| ROG Delta S headset: lighting, music mode, AI noise cancellation | hidraw port of upstream's headset protocol |
 | M1–M5 / ROG key, Fn+F4/F5/C/V/NumpadEnter bindings, custom commands | `Asus WMI hotkeys` input device; KDE / GNOME global shortcuts |
 | Fn-lock, camera, touchpad, touchscreen, mic mute, Screenpad, boot sound, MCU powersave, iGPU memory, XG Mobile | asus-nb-wmi / asus-armoury / hid-asus sysfs, desktop D-Bus |
 | Charge limit (60/80/100 on models that need it), one-time full charge, battery health | asusd, else `charge_control_end_threshold` |

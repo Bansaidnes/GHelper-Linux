@@ -6,6 +6,7 @@ import logging
 
 from PySide6.QtWidgets import QGridLayout, QWidget
 
+from ...backend.peripherals import AsusHeadset
 from ...backend.peripherals import peripherals as provider
 from ...services.peripherals import bridge
 from ..peripherals_widgets import Background, PeripheralButton
@@ -46,8 +47,8 @@ class PeripheralsSection(Section):
         return True            # the window builds its sections once; this one shows itself when a device appears
 
     def visible_devices(self):
-        mice = self.p.snapshot()
-        return sorted(mice, key=lambda m: not m.ready) if len(mice) > SLOTS else mice
+        devs = self.p.devices()
+        return sorted(devs, key=lambda m: not m.ready) if len(devs) > SLOTS else devs
 
     def refresh(self):
         try:
@@ -61,7 +62,10 @@ class PeripheralsSection(Section):
                 m = devs[i]
                 ready, bat = m.ready, m.has_battery()
                 b.caption = m.name + (f"\n{m.battery}%" if show_pct and ready and bat else "")
-                b.icon_file = "dock-48.png" if m.spec.icon == "dock" else "icons8-maus-48.png"
+                if isinstance(m, AsusHeadset):
+                    b.icon_file = "icons8-headphones-48.png"
+                else:
+                    b.icon_file = "dock-48.png" if m.spec.icon == "dock" else "icons8-maus-48.png"
                 b.not_ready = not ready
                 b.charging = ready and bat and m.charging
                 b.level = min(5, (m.battery + 10) // 20) if ready and bat else -1
@@ -80,12 +84,16 @@ class PeripheralsSection(Section):
         devs = self.visible_devices()
         if i >= len(devs):
             return
-        from ..peripherals import close_all, open_mouse
+        from .. import headset as hs_ui
+        from .. import peripherals as mouse_ui
         m = devs[i]
         if not m.ready:
             return
-        from ..peripherals import _open
-        if _open:                       # a click while a mouse window is open closes it, as upstream
-            close_all()
+        if mouse_ui._open or hs_ui._open:   # a click while a device window is open closes it, as upstream
+            mouse_ui.close_all()
+            hs_ui.close_all()
             return
-        open_mouse(self.win.ctl, m)
+        if isinstance(m, AsusHeadset):
+            hs_ui.open_headset(self.win.ctl, m)
+        else:
+            mouse_ui.open_mouse(self.win.ctl, m)

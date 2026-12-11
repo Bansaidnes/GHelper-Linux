@@ -5,6 +5,11 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Added
+- **ROG Delta S headset**, ported from Windows G-Helper: lighting (Static, Breathe, Strobe, Color Cycle, Rainbow, Music and Off), color, Sync with laptop, AI noise cancellation for the microphone (Low, Medium, High) and Reset. It gets its own button on the main window and `--open headset`. Untested on a real headset so far. Copy diagnostics has a new **ASUS headsets** section with its HID interface and last requests, for the first reports.
+
 ## 0.5.9 (2026-12-11)
 
 ### Changed

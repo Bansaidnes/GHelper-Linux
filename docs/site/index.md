@@ -30,7 +30,7 @@ The layout, colours and icons follow the Windows original. The controls talk to 
 | [Battery](features/battery.md) | Charge limit, one-time full charge and battery health. |
 | [Keys and Extra](features/keys-and-extra.md) | M1 to M5 and Fn key bindings, hardware toggles, a game mode, conflict warnings and a diagnostics report. |
 | [ROG Ally](features/ally.md) | Controller mode, bindings, deadzones, vibration and FPS limit. |
-| [Peripherals](features/peripherals.md) | ASUS mice: DPI, polling rate, lighting, bindings and battery. |
+| [Peripherals](features/peripherals.md) | ASUS mice (DPI, polling rate, lighting, bindings, battery) and the ROG Delta S headset (lighting, noise cancellation). |
 | [Overlay and tray](features/overlay-and-tray.md) | A hardware overlay and the tray icon with its menu. |
 
 ## Where to go next
