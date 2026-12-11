@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.5.8 (2026-12-11)
 
 ### Changed
 - Error messages now say what to do for the common causes: asusd not running (with the command to start it), permission denied or missing system files (with the setup command). A dismissed password prompt shows as cancelled instead of an error.
