@@ -147,7 +147,7 @@ def _helper() -> list[str]:
 def _holders() -> list[str]:
     from . import gfx
     try:
-        procs = gfx.gpu_processes()
+        procs = gfx.gpu_processes(shared=True)
     except Exception as e:  # noqa: BLE001
         return [f"(failed: {e})"]
     return [f"{pid} {name}" for pid, name in procs] or ["none of your apps"]

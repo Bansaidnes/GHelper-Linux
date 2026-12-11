@@ -226,11 +226,16 @@ def cardwire_dgpu_power() -> str | None:
 
 
 def cardwire_dgpu_users() -> list[str]:
-    """Process names with the dGPU's device nodes open (`cardwire gpu --lsof`)."""
+    """Process names with the dGPU's own device nodes open (`cardwire gpu --lsof`). The shared NVIDIA nodes
+    (/dev/nvidiactl, nvidia-uvm, nvidia-modeset) don't count: apps that render on the iGPU open them too, and
+    holding them doesn't keep the dGPU powered."""
     gid = cardwire_dgpu_id()
     out = _cardwire_cli("gpu", "--lsof", gid) if gid else None
     names = set()
     for line in (out or "").splitlines():
+        m = re.match(r"\s*(\S+?):\s*\[", line)
+        if m and is_shared_nvidia_node(m.group(1)):
+            continue
         names.update(re.findall(r'"([^"]+)"', line))
     return sorted(names)
 
@@ -445,6 +450,15 @@ SESSION_COMMS = {"kwin_wayland", "kwin_x11", "Xorg", "Xwayland", "gnome-shell", 
                  "plasmashell", "labwc", "weston", "cosmic-comp", "gnome-shell-wayland", "niri", "river"}
 
 
+SHARED_NVIDIA = re.compile(r"/dev/nvidia(ctl|-uvm|-uvm-tools|-modeset|-caps/.*)")
+
+
+def is_shared_nvidia_node(path: str) -> bool:
+    """/dev/nvidiactl and friends: one node for all NVIDIA GPUs, opened by NVIDIA's libraries in every app that
+    loads them, even one that renders on the iGPU. /dev/nvidia0, 1, ... are the GPUs themselves."""
+    return bool(SHARED_NVIDIA.fullmatch(path))
+
+
 def gpu_device_nodes() -> set[str]:
     """Device nodes whose open fds block powering the dGPU off: /dev/nvidia* (prefix) and the dGPU's DRM nodes
     (render and card, as the root helper counts them)."""
@@ -455,8 +469,10 @@ def gpu_device_nodes() -> set[str]:
     return nodes
 
 
-def gpu_processes() -> list[tuple[int, str]]:
-    """This user's processes holding the dGPU (/dev/nvidia* or its /dev/dri render node)."""
+def gpu_processes(shared: bool = False) -> list[tuple[int, str]]:
+    """This user's processes holding the dGPU: /dev/nvidia0, 1, ... or its /dev/dri nodes, the ones that keep it
+    powered. shared: also the shared NVIDIA nodes (/dev/nvidiactl ...), which must close before the driver lets
+    go of a GPU (the XG Mobile switch) but don't keep a GPU awake (Eco)."""
     me, out = os.getuid(), []
     proc = sysfs.p("/proc")
     nodes = gpu_device_nodes()
@@ -475,18 +491,19 @@ def gpu_processes() -> list[tuple[int, str]]:
                 tgt = os.readlink(f"{proc}/{pid}/fd/{fd}")     # to skip the whole process
             except OSError:
                 continue
-            if tgt.startswith("/dev/nvidia") or tgt in nodes:
+            if tgt in nodes or (tgt.startswith("/dev/nvidia") and (shared or not is_shared_nvidia_node(tgt))):
                 out.append((int(pid), comm))
                 break
     return out
 
 
-def stop_gpu_apps(timeout: float = 3.0, include_vms: bool = False) -> list[str]:
+def stop_gpu_apps(timeout: float = 3.0, include_vms: bool = False, shared: bool = False) -> list[str]:
     """SIGTERM (then SIGKILL) this user's apps using the dGPU, like G-Helper's 'Stop GPU applications'.
-    Virtual machines only with include_vms (after the user confirmed): killing one loses its guest's work."""
+    Virtual machines only with include_vms (after the user confirmed): killing one loses its guest's work.
+    shared: as gpu_processes (the XG Mobile switch)."""
     import signal
     import time
-    procs = [p for p in gpu_processes() if include_vms or not is_vm(p[1])]
+    procs = [p for p in gpu_processes(shared=shared) if include_vms or not is_vm(p[1])]
     for pid, _ in procs:
         try:
             os.kill(pid, signal.SIGTERM)

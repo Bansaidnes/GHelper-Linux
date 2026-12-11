@@ -1,4 +1,7 @@
 """dGPU watchers (ideas from the other Linux tools):
+- In Eco, a GPU daemon that opened the dGPU before cardwire switched (LACT's lactd starts before it at boot) keeps
+  it powered: it is restarted once per app session, after which cardwire keeps it off the dGPU. Checked once a
+  minute (cardwire answers the power state without waking the GPU).
 - On battery, an app keeping the NVIDIA GPU awake: one notification per app per session (Eco or closing it
   saves power). Checked once a minute, without waking the GPU (runtime_status is read, nothing is opened).
 - The dGPU "fell off the bus" (Xid 79 / "GPU has fallen off the bus"): one notification saying a restart
@@ -91,6 +94,54 @@ class AwakeNotice(Service):
               "Eco mode, or closing it, saves battery.", "battery-caution")
 
 
+class EcoMonitorRelease(Service):
+    def __init__(self, ctl):
+        super().__init__(ctl)
+        self.last = time.monotonic()        # first look a minute after start: cardwire may still be switching
+        self.done: set[str] = set()
+        self.busy = False
+
+    def start(self):
+        from ..events import events
+        events().tick.connect(self.on_tick)
+
+    def stop(self):
+        from ..events import events
+        try:
+            events().tick.disconnect(self.on_tick)
+        except (RuntimeError, TypeError):
+            pass
+
+    def on_tick(self, _snap):
+        now = time.monotonic()
+        if self.busy or now - self.last < CHECK_S or not self.ctl.cfg.get("eco_restart_gpu_monitors", True):
+            return
+        self.last = now
+        from ..backend import gfx
+        try:
+            if gfx.backend() != "cardwire" or gfx.mode() != "eco":   # on the GUI thread, like every cardwire call
+                return
+        except Exception:  # noqa: BLE001
+            return
+        self.busy = True
+        threading.Thread(target=self.check, daemon=True).start()
+
+    def check(self):
+        from ..backend import gpu_switch
+        try:
+            if gpu_switch._power() != "D0":
+                return
+            holders = [h for h in gpu_switch.dgpu_holders()
+                       if h in gpu_switch.GPU_MONITORS and gpu_switch.GPU_MONITORS[h] not in self.done]
+            if holders:
+                self.done.update(gpu_switch.GPU_MONITORS[h] for h in holders)   # once per session, even if it fails
+                gpu_switch.release_monitors(holders)
+        except Exception as e:  # noqa: BLE001
+            log.debug("Eco GPU daemon check: %s", e)
+        finally:
+            self.busy = False
+
+
 class FallenWatch(Service):
     def __init__(self, ctl):
         super().__init__(ctl)
@@ -130,4 +181,5 @@ class FallenWatch(Service):
 
 
 register(AwakeNotice)
+register(EcoMonitorRelease)
 register(FallenWatch)

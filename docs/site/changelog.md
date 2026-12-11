@@ -8,6 +8,8 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 ## Unreleased
 
 ### Fixed
+- Eco left the NVIDIA GPU powered when LACT was installed: `lactd` opens every GPU at boot, before cardwire switches to Eco, and as a system service it was never among the apps Eco stops. The app now restarts `lactd` when it's what keeps the GPU on in Eco, at the switch and once per session when the laptop started in Eco. cardwire then keeps it off the GPU, which powers down. The "still powered" message names it as a system service.
+- Eco no longer stops apps that only load NVIDIA's libraries, like Chrome or Discord rendering on the integrated GPU. They hold the shared `/dev/nvidiactl`, which doesn't keep the GPU powered, and the "still powered" message no longer names them. The XG Mobile switch still closes them, since the driver can't let go of a GPU while they're open.
 - Docs pictures of the main window were squashed: the screenshot tool took them before the window had grown to fit panels that appear after it opens, so the mode buttons were cut off and the Screen panel was missing. The app itself re-fits within 2 seconds, so only the pictures were affected.
 
 ## 0.5.10 (2026-12-11)

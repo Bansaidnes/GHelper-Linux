@@ -59,6 +59,7 @@ The helper must run as root, and it refuses to run otherwise. It accepts these c
 | `dgpu on` | Sets `dgpu_disable` to 0 and rescans the PCI bus: the GU605/H7606 start-up fix for a dGPU missing in Standard. `dgpu off` is refused: Eco is cardwire's Integrated mode. |
 | `restart-cardwire` | Restarts `cardwired.service`, so it detects the laptop's GPUs again (it offers Eco only when it recognises a laptop at start). |
 | `disable-conflict UNIT` | Runs `systemctl disable --now` on a service that fights the app over CPU and power settings. Only `tlp.service`, `auto-cpufreq.service` and `tuned.service` are accepted. |
+| `restart-gpu-monitor UNIT` | Runs `systemctl try-restart` on a GPU monitoring service that keeps the NVIDIA GPU powered in Eco. Only `lactd.service` is accepted. |
 | `use-cardwire` | Keeps cardwire as the GPU-mode service: refuses unless `cardwired.service` is installed, then disables and stops `supergfxd.service`, sets `dgpu_disable` to 0 with a PCI rescan if it was 1 (not while the XG Mobile is on), and enables and starts `cardwired.service`. The app runs it at every start when cardwired isn't running. |
 | `egpu-power` | While the XG Mobile is on, sets `d3cold_allowed` to 0 on every NVIDIA PCI function. Run by udev. |
 

@@ -349,3 +349,14 @@ def test_cheap_battery_readers_match_the_snapshot_without_touching_the_gpu(model
 def test_cheap_battery_readers_on_a_desktop(tmp_path, monkeypatch):
     monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
     assert sensors.on_battery() is False and sensors.battery_pct() is None
+
+
+def test_gpu_processes_skip_shared_nvidia_nodes_unless_asked(model, tmp_path, monkeypatch):
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    node = pci.GPU("0000:01:00.0", pci.NVIDIA, False, False, "active", "card0", "renderD129")
+    P = 9_000_200
+    _fake_proc(tmp_path, P+1, "chrome", ["/dev/nvidiactl", "/dev/dri/renderD128"])   # renders on the iGPU
+    _fake_proc(tmp_path, P+2, "game", ["/dev/nvidiactl", "/dev/nvidia0"])
+    with mock.patch.object(pci, "dgpu", return_value=node):
+        assert dict(gfx.gpu_processes()) == {P+2: "game"}
+        assert dict(gfx.gpu_processes(shared=True)) == {P+1: "chrome", P+2: "game"}

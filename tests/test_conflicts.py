@@ -104,3 +104,15 @@ def test_upower_fix_sets_our_limit_again(monkeypatch):
     monkeypatch.setattr(conflicts, "_with_battery", lambda fn: None)
     with pytest.raises(RuntimeError, match="battery"):
         conflicts.fix(conflicts.Conflict("upower", "x", "y"))
+
+
+def test_helper_restarts_only_known_gpu_monitors(helper, monkeypatch, capsys):
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    runs = []
+    monkeypatch.setattr(helper, "xgm_run", lambda args, timeout=60: runs.append(args) or "")
+    helper.main(["restart-gpu-monitor", "lactd.service"])
+    assert runs == [["systemctl", "try-restart", "lactd.service"]]
+    for bad in ("sshd.service", "lactd", "lactd.service x"):
+        with pytest.raises(SystemExit):
+            helper.main(["restart-gpu-monitor", bad])
+    assert len(runs) == 1

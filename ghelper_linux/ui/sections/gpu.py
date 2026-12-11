@@ -240,7 +240,7 @@ class GpuSection(Section):
         def work():                     # the firmware call takes ~40 s, stopping apps up to 3 s: off the GUI thread
             if not on:
                 xgm.reset_fan()
-                gfx.stop_gpu_apps()
+                gfx.stop_gpu_apps(shared=True)
             screenpad.XG_MOBILE.set(value)
             gfx.sync_asusd()
 
@@ -285,7 +285,7 @@ class GpuSection(Section):
         # the helper refuses while anything holds the card (the session itself is never stopped). Switching on asks
         # like Eco does: VMs, or apps when automatic stopping is off; switching off was confirmed just above.
         try:
-            procs = gfx.gpu_processes()
+            procs = gfx.gpu_processes(shared=True)
         except Exception:  # noqa: BLE001
             procs = []
         vms = any(gfx.is_vm(n) for _, n in procs)
@@ -311,7 +311,7 @@ class GpuSection(Section):
         stop_vms = on and vms
 
         def work():                     # stopping apps waits up to 3 s: on the worker, before the switch
-            gfx.stop_gpu_apps(include_vms=stop_vms)
+            gfx.stop_gpu_apps(include_vms=stop_vms, shared=True)
             return xgm_live.switch(on, value)
         self._xgm_job.run(work)
 

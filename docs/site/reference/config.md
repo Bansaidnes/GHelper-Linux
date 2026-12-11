@@ -87,6 +87,7 @@ This table lists the keys that matter most. Values are `0` or `1` for switches, 
 | `mode_delay` | Milliseconds to wait after the last press of the mode key before the mode is applied. Default `1000`. |
 | `gpu_auto` | Optimized GPU mode is on. |
 | `gpu_stop_apps` | Close apps that hold the GPU when you switch to Eco, without asking. Default `true`; turn it off in Extra to be asked first. |
+| `eco_restart_gpu_monitors` | In Eco, restart GPU monitoring services that keep the NVIDIA GPU powered (LACT's `lactd`). Default `true`. |
 | `gpu_usbc_eco` | Treat a USB-C charger like battery in Optimized mode. |
 | `gpu_mode` | The last GPU mode chosen in the app (`eco` or `standard`). Set again at start on models that need it. |
 | `cw_smart` | With cardwire: Standard uses cardwire's Smart mode instead of Hybrid. |

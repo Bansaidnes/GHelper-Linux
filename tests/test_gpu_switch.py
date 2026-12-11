@@ -15,6 +15,9 @@ class Model:
         return self.reapply
 
 
+_AWAKE_REASONS = gpu_switch.awake_reasons      # the st fixture replaces it
+
+
 class Ctl:
     def __init__(self, st, cfg=None, reapply=True):
         self.st, self.cfg, self.model = st, {"gpu_stop_apps": True, **(cfg or {})}, Model(reapply)
@@ -253,3 +256,57 @@ def test_cardwire_list_and_lsof_parsing(monkeypatch):
     monkeypatch.setattr(gfx, "_cardwire_cli", lambda *a: out.get(a))
     assert gfx.cardwire_dgpu_id() == "1" and gfx.cardwire_dgpu_power() == "D3Cold"
     assert gfx.cardwire_dgpu_users() == ["cardwired", "kwin_wayland", "lact", "systemd"]
+
+
+def test_shared_nvidia_nodes_dont_count_as_dgpu_users(monkeypatch):
+    out = {("list",): "ID  NAME  PCI  RENDER  CARD  DEFAULT DISCRETE  BLOCKED\n--\n"
+                      "1   NVIDIA GeForce RTX 5080 Laptop GPU  0000:01:00.0  renderD129  card0  ( )      (*)      true\n",
+           ("gpu", "--lsof", "1"): '  /dev/dri/renderD129: ["kwin_wayland", "cardwired"]\n'
+                                   '  /dev/dri/card0: ["systemd", "systemd-logind", "kwin_wayland"]\n'
+                                   '  /dev/nvidia0: ["kwin_wayland", "cardwired", "lact"]\n'
+                                   '  /dev/nvidiactl: ["kwin_wayland", "cardwired", "chrome", "Discord"]\n'
+                                   '  /dev/nvidia-uvm: ["ollama"]\n'}
+    monkeypatch.setattr(gfx, "_cardwire_cli", lambda *a: out.get(a))
+    monkeypatch.setattr(gfx, "backend", lambda: "cardwire")
+    assert gfx.cardwire_dgpu_users() == ["cardwired", "kwin_wayland", "lact", "systemd", "systemd-logind"]
+    assert gpu_switch.dgpu_holders() == ["lact"]
+
+
+def test_is_shared_nvidia_node():
+    for n in ("/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-uvm-tools", "/dev/nvidia-modeset",
+              "/dev/nvidia-caps/nvidia-cap1"):
+        assert gfx.is_shared_nvidia_node(n)
+    for n in ("/dev/nvidia0", "/dev/nvidia1", "/dev/dri/renderD129"):
+        assert not gfx.is_shared_nvidia_node(n)
+
+
+def test_lact_is_restarted_when_it_keeps_the_dgpu_on(st, desk, monkeypatch):
+    from ghelper_linux import sysfs
+    st["procs"] = []
+    calls, power = [], iter([False, True])
+    monkeypatch.setattr(gpu_switch, "wait_asleep", lambda timeout=None: next(power))
+    monkeypatch.setattr(gpu_switch, "dgpu_holders", lambda: ["lact"])
+    monkeypatch.setattr(sysfs, "run_helper", lambda *a: calls.append(a) or "")
+    res = gpu_switch.run(Ctl(st), "eco", False, check_sleep=True)
+    assert calls == [("restart-gpu-monitor", "lactd.service")] and not res.warning
+
+
+def test_lact_restart_can_be_turned_off_and_is_named_in_the_warning(st, desk, monkeypatch):
+    from ghelper_linux import sysfs
+    st["procs"], st["awake"] = [], True
+    calls = []
+    monkeypatch.setattr(gpu_switch, "dgpu_holders", lambda: ["lact"])
+    monkeypatch.setattr(gpu_switch, "awake_reasons", _AWAKE_REASONS)
+    monkeypatch.setattr(gfx, "cardwire_dgpu_users", lambda: ["lact"])
+    monkeypatch.setattr(gpu_switch.pci, "dgpu", lambda: None)
+    monkeypatch.setattr(sysfs, "run_helper", lambda *a: calls.append(a) or "")
+    res = gpu_switch.run(Ctl(st, {"eco_restart_gpu_monitors": False}), "eco", False, check_sleep=True)
+    assert calls == [] and "lactd.service system service" in res.warning
+
+
+def test_only_known_daemons_are_restarted(monkeypatch):
+    from ghelper_linux import sysfs
+    calls = []
+    monkeypatch.setattr(sysfs, "run_helper", lambda *a: calls.append(a) or "")
+    assert gpu_switch.release_monitors(["chrome", "lact", "lact"]) == ["lactd.service"]
+    assert calls == [("restart-gpu-monitor", "lactd.service")]
