@@ -330,6 +330,13 @@ XGM_ROOT_PORT = "/var/lib/ghelper-linux/xgm-root-port"
 # The root port of a dock whose GPU isn't NVIDIA (the 6850M XT), learned when it is switched off. Kept apart from
 # XGM_ROOT_PORT, which "already off" uses to bring a built-in NVIDIA dGPU back.
 XGM_DOCK_PORT = "/var/lib/ghelper-linux/xgm-dock-port"
+# Written when the firmware finished a switch-on only partly (asus-armoury: "a reboot is strongly advised"); /run, so a
+# restart clears it. Until then the firmware refuses to switch the dock off (GV301RA, issue #1).
+XGM_PARTIAL = XGM_STATE_DIR + "/xgm-partial"
+PARTIAL_TEXT = "a reboot is strongly advised"
+XGM_RESTART_FIRST = ("The XG Mobile was switched on in this boot without the firmware finishing it, and the firmware "
+                     "refuses to switch it off until a restart. Restart with the XG Mobile on (it stays on), then "
+                     "switch it off")
 # The desktop itself: may keep an AMD dock's GPU open while it is released (amdgpu supports being unplugged in use,
 # and KWin drops a GPU that goes away). systemd holds logind's stored device fds.
 DESKTOP_HOLDERS = {"systemd", "systemd-logind", "kwin_wayland", "kwin_x11", "Xwayland", "Xorg", "gnome-shell"}
@@ -424,6 +431,19 @@ def functions_below(port):
         dirnames[:] = [d for d in dirnames if BDF_RE.fullmatch(d)]
     out.sort(key=lambda p: -p.count(os.sep))
     return [f"{PCI}/{os.path.basename(p)}" for p in out]
+
+
+def port_power(port):
+    """(power/control, power/runtime_status) of a PCI port; '?' where the file is missing."""
+    return (_read(f"{PCI}/{port}/power/control") or "?", _read(f"{PCI}/{port}/power/runtime_status") or "?")
+
+
+def acpi_nodes(port):
+    """'<function> -> <ACPI path>' for every function below a port, top first: which firmware node Linux bound
+    each one to. For the 6850M dock the firmware's eject request goes to \\_SB.PCI0.GPP0.SWUS.SWDS.VGA, which Linux
+    only answers when the dock's switch is bound to SWUS (not PEGP, which has the same address)."""
+    return [f"{os.path.basename(d)} -> {_read(d + '/firmware_node/path') or '-'}"
+            for d in reversed(functions_below(port))]
 
 
 def _clock():
@@ -612,6 +632,7 @@ class XgmSwitch:
         self.locks, self.stopped, self.node_modes, self.devices = [], [], [], []
         self.root, self.uemsk, self.link_down, self.detached = "", None, False, False
         self.last_msg = ""
+        self.woken = []                     # (port, power/control before) of ports kept awake for the switch
 
     # -- progress
     def record(self, msg):
@@ -703,6 +724,9 @@ class XgmSwitch:
         if self.detached:
             self.reattach()
         self.restore_nodes()
+        for port, old in self.woken:
+            _write_sys(f"{PCI}/{port}/power/control", old)
+        self.woken = []
         for s in self.stopped:
             xgm_run(["systemctl", "start", s])
         if "cardwired.service" in self.stopped:
@@ -867,16 +891,27 @@ class XgmSwitch:
 
     def switch_plain(self, attr, want, on):
         """No NVIDIA card on the bus (an AMD dock such as the 6850M XT, or an AMD-only laptop or handheld): the
-        NVIDIA driver hazard the live sequence avoids isn't there, so this is G-Helper's firmware switch. Off is
-        refused by the kernel (EBUSY) while apps still use the dock's GPU.
-        Switching on, the firmware connects the dock, but its PCIe link needs ~8 s to train and pciehp gives up
-        after ~1 s ("Card present", then "No link"), so the GPU never appears. If it doesn't appear by itself, the
-        dock's root port gets the link cycle from the NVIDIA path (Surprise Down masked, Link Disable, Link Enable,
-        wait up to 20 s for the link, AER cleared) and a rescan. The port is the one saved when the dock was last
-        switched off, else the one whose slot reported "Card present" right after the switch; either way only an
-        empty PCI bridge (from jkocon's analysis, issue #1)."""
+        NVIDIA driver hazard the live sequence avoids isn't there, so this is G-Helper's firmware switch.
+        From the GV301RA's ACPI tables (issue #1): switching on, the firmware powers the dock and then polls the
+        dock's switch through root port 00:01.1 for 20 s. While Linux has that port runtime-suspended the poll sees
+        nothing, the firmware returns "partial" (asus-armoury: "a reboot is strongly advised") and from then on it
+        refuses to switch the dock off until a restart (its eject request is never answered, 0xbe ... 0xbc after
+        20 s, EBUSY). So the dock's root port is kept awake (power/control=on) during the call, as GV301QH owners
+        found in asusctl #320; finish() puts the old setting back.
+        Where the GPU still doesn't appear, the dock's root port gets the link cycle (jkocon's analysis): the port
+        saved when the dock was last switched off, else the one whose slot reported "Card present"; only an empty
+        PCI bridge."""
+        if not on and os.path.exists(rp(XGM_PARTIAL)):
+            self.record("the switch-on in this boot was only partly finished by the firmware - not trying")
+            raise XgmAbort(10, XGM_RESTART_FIRST)
         before = display_gpus()
         ports_before = {g: root_port_of(g) for g in before}
+        if not on:
+            port = self.dock_gpu_port()
+            for line in acpi_nodes(port) if port else []:
+                self.record(f"firmware node {line}")
+        self.wake_ports()
+        pending = _read(f"{XGM_ATTR}/pending_reboot")
         started = time.time()
         self.step(f"egpu_enable -> {want} (no NVIDIA card bound)")
         err, secs = _write_sys_err(attr, want)
@@ -884,7 +919,13 @@ class XgmSwitch:
             self.record(f"writing egpu_enable failed after {secs:.0f} s ({_errtext(err)})")
             if on:
                 raise XgmAbort(6, f"Writing egpu_enable failed ({_errtext(err)})")
-            return self.off_released(attr, want, err)
+            apps = self.dock_apps()
+            if apps:
+                raise XgmAbort(4, "Switching off failed, and the XG Mobile's GPU is still in use by: " + apps)
+            raise XgmAbort(10, f"The firmware refused to switch the XG Mobile off ({_errtext(err)}). Restart with "
+                               "the XG Mobile on (it stays on), then switch it off")
+        self.record(f"egpu_enable written in {secs:.0f} s")
+        partial = on and self.partial(pending, started)
 
         def appeared():
             _write_sys("/sys/bus/pci/rescan", "1")
@@ -896,7 +937,12 @@ class XgmSwitch:
                 port = next((ports_before.get(g) for g in sorted(changed) if ports_before.get(g)), None)
                 if port:
                     self.save_dock_port(port)
-            return 0, f"XG Mobile {'on' if on else 'off'} without a reboot ({', '.join(sorted(changed))})"
+            else:
+                port = next((root_port_of(g) for g in sorted(changed) if root_port_of(g)), None)
+                for line in acpi_nodes(port) if port else []:
+                    self.record(f"firmware node {line}")
+            tail = " - restart before switching it off" if partial else ""
+            return 0, f"XG Mobile {'on' if on else 'off'} without a reboot ({', '.join(sorted(changed))}){tail}"
 
         # where the dock's link trains in time by itself, the GPU shows up within a few seconds: leave it alone
         for _ in range(3):
@@ -933,98 +979,53 @@ class XgmSwitch:
                      if any((_read(f"{d}/class") or "").startswith("0x03") for d in functions_below(p))]
         return cands[0] if len(cands) == 1 else None
 
-    def off_released(self, attr, want, first_err):
-        """Switching an AMD dock off failed. Seen on a GV301RA with the 6850M dock after it was switched on live:
-        the firmware call blocked ~20 s twice (asus_wmi 0xbe ... 0xbc) and failed, and the GPU was never removed,
-        while a switch-off of a dock that was on since boot removes the GPU right after 0xbe. So: release the
-        dock's GPU the way the NVIDIA path does (no app may hold it, only the desktop; unbind, bus reset, remove, Link Disable) and
-        write egpu_enable once more. If that fails too, the link comes back up and the GPU is rescanned and bound
-        again, so nothing is worse than before."""
-        busy = first_err.errno == 16                    # EBUSY
-        port = self.dock_gpu_port()
-        if port is None:
-            raise XgmAbort(6, f"Writing egpu_enable failed ({_errtext(first_err)})"
-                              + (" - close the apps using the XG Mobile's GPU" if busy else
-                                 "; the XG Mobile's GPU could not be told apart, so it was not released"))
-        funcs = functions_below(port)
-        gpus = [d for d in funcs if (_read(f"{d}/class") or "").startswith("0x03")]
-        ends = [d for d in funcs if not (_read(f"{d}/class") or "").startswith("0x0604")]
-        port_obj = Port(port)
-        if xgm_run(["setpci", "--version"]) is None or not port_obj.controllable():
-            raise XgmAbort(6, f"Writing egpu_enable failed ({_errtext(first_err)}); releasing the XG Mobile's GPU "
-                              "needs setpci (pciutils)")
-        nodes = set()
-        for d in gpus:
-            drm = rp(d + "/drm")
-            if os.path.isdir(drm):
-                nodes.update(f"/dev/dri/{n}" for n in os.listdir(drm) if n.startswith(("card", "renderD")))
-        self.lock_nodes(nodes)
-        holders = node_holders(nodes)
-        apps = [h for h in holders if h.rsplit(" (", 1)[0] not in DESKTOP_HOLDERS]
-        if apps:
-            raise XgmAbort(4, "Switching off failed, and the XG Mobile's GPU is still in use by: " + ", ".join(apps))
-        if holders:
-            # Seen on a GV301RA: a dock that was on since boot is held by KWin, Xwayland and logind too, and the
-            # kernel removes its GPU right after the firmware's 0xbe event without harm. Only amdgpu, which
-            # supports that; other drivers may hang in their remove callback.
-            other = [d for d in gpus if pci_driver(d) not in ("amdgpu", "")]
-            if other:
-                raise XgmAbort(4, "Switching off failed, and the XG Mobile's GPU is still in use by: "
-                                  + ", ".join(holders))
-            self.record("only the desktop has the XG Mobile's GPU open (" + ", ".join(holders)
-                        + "): releasing it anyway (a dock on since boot is removed under the desktop too)")
-
-        self.step(f"retrying with the XG Mobile's GPU released (below {port})")
-        self.root, self.uemsk, self.devices = port, port_obj.aer_mask(), ends
-        self.detached = True
-        for d in ends:
-            if os.path.exists(rp(d + "/driver")):
-                addr = os.path.basename(d)
-                self.step(f"unbind {addr} from {pci_driver(d)}")
-                if not _write_sys(d + "/driver/unbind", addr):
-                    raise XgmAbort(5, f"Unbind of {addr} failed")
-        reset = f"{PCI}/{port}/reset_subordinate"
-        if os.path.exists(rp(reset)):
-            self.step(f"secondary bus reset below {port}")
-            if not _write_sys(reset, "1"):
-                raise XgmAbort(8, f"The bus reset below {port} failed - aborted before the firmware switch")
-            self.pause(1)
-        top = os.path.realpath(rp(f"{PCI}/{port}"))
-        for d in funcs:
-            if os.path.dirname(os.path.realpath(rp(d))) == top:     # removing the top one removes all below it
-                self.step(f"remove {os.path.basename(d)}")
-                _write_sys(d + "/remove", "1")
-        if self.uemsk is not None:
-            port_obj.set_aer_mask("00000020:00000020")              # Surprise Down
-        self.link_down = True
-        port_obj.disable_link()
-        self.step(f"link down on {port}")
-        self.pause(0.5)
-
-        self.step(f"egpu_enable -> {want}")
-        err, secs = _write_sys_err(attr, want)
-        if err is None:
-            self.record(f"egpu_enable written in {secs:.0f} s")
-            self.link_up(wait=False)            # an empty port again; the next switch-on trains it
-            self.detached = False
-            self.save_dock_port(port)
-            gone = ", ".join(sorted(os.path.basename(d) for d in gpus))
-            return 0, f"XG Mobile off without a reboot ({gone})"
-        self.record(f"writing egpu_enable failed again after {secs:.0f} s ({_errtext(err)}) - putting the GPU back")
-        self.link_up()
-        self.reattach()
-        back = set()
-        for _ in range(10):
-            back = {os.path.basename(d) for d in gpus} & display_gpus()
-            if back:
+    def wake_ports(self):
+        """Keep the XG Mobile's root port awake for the firmware call: the saved dock port, else every root port
+        with a hotplug slot (the dock's is one of them; an idle empty port is the only kind runtime PM suspends)."""
+        saved = (_read(XGM_DOCK_PORT) or "").strip()
+        ports = slot_ports()
+        if BDF_RE.fullmatch(saved) and saved in ports:
+            ports = [saved]
+        for port in ports:
+            ctl, status = port_power(port)
+            self.record(f"root port {port}: power/control {ctl}, runtime_status {status}")
+            if ctl not in ("on", "?") and _write_sys(f"{PCI}/{port}/power/control", "on"):
+                self.woken.append((port, ctl))
+        woken = [p for p, _ in self.woken]
+        for _ in range(20):
+            if all(port_power(p)[1] in ("active", "?") for p in woken):
                 break
-            self.pause(2)
-            _write_sys("/sys/bus/pci/rescan", "1")
-        if back:
-            raise XgmAbort(6, f"The firmware did not switch the XG Mobile off ({_errtext(err)}); its GPU is back "
-                              "- switch at the next reboot")
-        raise XgmAbort(6, f"The firmware did not switch the XG Mobile off ({_errtext(err)}), and its GPU did not "
-                          "come back - reboot")
+            self.pause(0.1)
+        for p in woken:
+            self.record(f"kept {p} awake for the switch (runtime_status {port_power(p)[1]})")
+
+    def partial(self, pending, started):
+        """The firmware's own check that the dock came up timed out: it returns 2, asus-armoury logs PARTIAL_TEXT
+        and sets pending_reboot. Remembered in XGM_PARTIAL until the restart."""
+        out = xgm_run(["journalctl", "-k", "-b", "-q", "--no-pager", "-o", "cat", "--since", f"@{int(started)}",
+                       "--grep", PARTIAL_TEXT], timeout=30) or ""
+        if not (PARTIAL_TEXT in out or (pending == "0" and _read(f"{XGM_ATTR}/pending_reboot") == "1")):
+            return False
+        self.record("the firmware finished the switch-on only partly (it asks for a reboot): switching the XG "
+                    "Mobile off will need a restart first")
+        try:
+            os.makedirs(rp(XGM_STATE_DIR), exist_ok=True)
+            with open(rp(XGM_PARTIAL), "w") as f:
+                f.write(f"{_clock()}\n")
+            os.chmod(rp(XGM_PARTIAL), 0o644)
+        except OSError:
+            pass
+        return True
+
+    def dock_apps(self):
+        """'comm (pid)' of the apps (not the desktop itself) with the XG Mobile's GPU open, comma-separated."""
+        port = self.dock_gpu_port()
+        nodes = set()
+        for d in functions_below(port) if port else []:
+            drm = rp(d + "/drm")
+            if (_read(f"{d}/class") or "").startswith("0x03") and os.path.isdir(drm):
+                nodes.update(f"/dev/dri/{n}" for n in os.listdir(drm) if n.startswith(("card", "renderD")))
+        return ", ".join(h for h in node_holders(nodes) if h.rsplit(" (", 1)[0] not in DESKTOP_HOLDERS)
 
     def save_dock_port(self, port):
         try:

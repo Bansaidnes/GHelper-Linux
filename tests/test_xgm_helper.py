@@ -665,53 +665,6 @@ def test_dock_off_that_works_never_releases_anything(helper, x16, monkeypatch):
     assert "unbind" not in _steps(root) and _link_writes(m) == []
 
 
-def test_dock_off_retries_with_the_gpu_released(helper, x16, monkeypatch):
-    root, m = x16
-    _gv301ra(root)
-    _firmware(monkeypatch, helper, errno.EIO, None)
-    assert helper.XgmSwitch().run("off") == 0
-    assert result(root) == f"0 XG Mobile off without a reboot ({DOCK})"
-    steps = _steps(root)
-    assert "writing egpu_enable failed after 20 s (EIO: Input/output error)" in steps
-    for line in (f"unbind {DOCK} from amdgpu", f"unbind {DOCK_AUDIO} from snd_hda_intel",
-                 f"secondary bus reset below {PORT}", "remove 0000:01:00.0", f"link down on {PORT}"):
-        assert line in steps
-    assert steps.index("remove 0000:01:00.0") < steps.index("egpu_enable -> 0\n") if "egpu_enable -> 0\n" in steps \
-        else True
-    assert IGPU not in steps and IGPU_PORT not in steps                 # the laptop's own GPU is never touched
-    assert _link_writes(m) == ["ECAP_AER+0x08.l=00000020:00000020", "CAP_EXP+0x10.w=0010:0010",
-                               "CAP_EXP+0x10.w=0000:0010", "ECAP_AER+0x04.l=ffffffff", "ECAP_AER+0x08.l=00400000"]
-    assert (root / "var/lib/ghelper-linux/xgm-dock-port").read_text() == PORT + "\n"
-    assert (root / f"sys/bus/pci/devices/{DOCK}/driver/unbind").read_text() == DOCK
-
-
-def test_dock_off_that_fails_again_puts_the_gpu_back(helper, x16, monkeypatch):
-    root, m = x16
-    _gv301ra(root)
-    _link_trains_after_enable(m)
-    _firmware(monkeypatch, helper, errno.EIO)
-    assert helper.XgmSwitch().run("off") == 6
-    assert result(root) == ("6 The firmware did not switch the XG Mobile off (EIO: Input/output error); its GPU is "
-                            "back - switch at the next reboot")
-    assert "CAP_EXP+0x10.w=0000:0010" in _link_writes(m)               # the link is up again
-    assert (root / "sys/bus/pci/rescan").read_text() == "1"
-    assert os.stat(root / "dev/dri/card0").st_mode & 0o7777 == 0o666   # node modes back
-
-
-def test_dock_off_never_releases_a_gpu_in_use(helper, x16, monkeypatch):
-    root, m = x16
-    _gv301ra(root)
-    fd = root / "proc/4242/fd"
-    fd.mkdir(parents=True)
-    (root / "proc/4242/comm").write_text("steam\n")
-    (fd / "7").symlink_to("/dev/dri/renderD128")
-    _firmware(monkeypatch, helper, errno.EIO)
-    assert helper.XgmSwitch().run("off") == 4
-    assert result(root) == "4 Switching off failed, and the XG Mobile's GPU is still in use by: steam (4242)"
-    assert "unbind" not in _steps(root) and _link_writes(m) == []
-    assert os.stat(root / "dev/dri/renderD128").st_mode & 0o7777 == 0o666
-
-
 def _holds(root, pid, comm, node="/dev/dri/card0"):
     fd = root / f"proc/{pid}/fd"
     fd.mkdir(parents=True)
@@ -719,60 +672,148 @@ def _holds(root, pid, comm, node="/dev/dri/card0"):
     (fd / "7").symlink_to(node)
 
 
-def test_dock_off_releases_a_gpu_only_the_desktop_holds(helper, x16, monkeypatch):
-    """KrAzYGEEK32's 0.5.4 run: after a live switch-on, KWin, Xwayland and logind had the 6850M open and the retry
-    stopped. The kernel removes it under them when the dock was on since boot, so the retry does too."""
+def _writes(monkeypatch, helper, results, on_write=None):
+    """egpu_enable writes counted: results as in _firmware; on_write(value) runs before each answer."""
+    seq, real, calls = list(results), helper._write_sys_err, []
+
+    def write(path, value):
+        if not path.endswith("egpu_enable/current_value"):
+            return real(path, value)
+        calls.append(value)
+        if on_write:
+            on_write(value)
+        r = seq.pop(0) if len(seq) > 1 else seq[0]
+        return (None, 1.0) if r is None else (OSError(r, os.strerror(r)), 20.0)
+    monkeypatch.setattr(helper, "_write_sys_err", write)
+    return calls
+
+
+def _port_pm(root, control="auto", status="suspended"):
+    d = root / "sys/devices/pci0000:00" / PORT / "power"
+    d.mkdir(exist_ok=True)
+    (d / "control").write_text(control + "\n")
+    (d / "runtime_status").write_text(status + "\n")
+    return d
+
+
+def test_dock_off_that_fails_is_written_once_and_asks_for_a_restart(helper, x16, monkeypatch):
+    """KrAzYGEEK32's 0.5.5 run: releasing the GPU (unbind, remove, link down) and writing again failed the same way,
+    so it is not tried any more: one write, then the answer that works (restart with the dock on, then off)."""
     root, m = x16
     _gv301ra(root)
-    for pid, comm in ((1, "systemd"), (902, "systemd-logind"), (1597, "kwin_wayland"), (1763, "Xwayland")):
-        _holds(root, pid, comm)
-    _firmware(monkeypatch, helper, errno.EBUSY, None)
-    assert helper.XgmSwitch().run("off") == 0
-    assert result(root) == f"0 XG Mobile off without a reboot ({DOCK})"
-    steps = _steps(root)
-    assert ("only the desktop has the XG Mobile's GPU open (systemd (1), systemd-logind (902), kwin_wayland (1597), "
-            "Xwayland (1763)): releasing it anyway (") in steps
-    assert f"unbind {DOCK} from amdgpu" in steps and f"link down on {PORT}" in steps
+    _holds(root, 1597, "kwin_wayland")                                 # the desktop alone is not "an app"
+    calls = _writes(monkeypatch, helper, [errno.EBUSY])
+    assert helper.XgmSwitch().run("off") == 10
+    assert calls == ["0"]
+    assert result(root).startswith("10 The firmware refused to switch the XG Mobile off (EBUSY: Device or resource "
+                                   "busy). Restart with the XG Mobile on")
+    assert "unbind" not in _steps(root) and "remove" not in _steps(root) and _link_writes(m) == []
 
 
-def test_dock_off_names_only_the_apps_holding_the_gpu(helper, x16, monkeypatch):
+def test_dock_off_that_fails_names_the_apps_holding_the_gpu(helper, x16, monkeypatch):
     root, m = x16
     _gv301ra(root)
     _holds(root, 1597, "kwin_wayland")
     _holds(root, 4242, "steam", "/dev/dri/renderD128")
-    _firmware(monkeypatch, helper, errno.EBUSY)
+    _writes(monkeypatch, helper, [errno.EBUSY])
     assert helper.XgmSwitch().run("off") == 4
     assert result(root) == "4 Switching off failed, and the XG Mobile's GPU is still in use by: steam (4242)"
-    assert "unbind" not in _steps(root) and _link_writes(m) == []
 
 
-def test_dock_off_releases_a_desktop_held_gpu_only_from_amdgpu(helper, x16, monkeypatch):
+def test_dock_off_after_a_partial_switch_on_is_not_tried(helper, x16, monkeypatch):
     root, m = x16
     _gv301ra(root)
-    drv = root / f"sys/bus/pci/devices/{DOCK}/driver"
-    drv.unlink()
-    (root / "drivers/radeon").mkdir(parents=True)
-    drv.symlink_to(root / "drivers/radeon")
-    _holds(root, 1597, "kwin_wayland")
-    _firmware(monkeypatch, helper, errno.EBUSY)
-    assert helper.XgmSwitch().run("off") == 4
-    assert result(root) == "4 Switching off failed, and the XG Mobile's GPU is still in use by: kwin_wayland (1597)"
-    assert "unbind" not in _steps(root) and _link_writes(m) == []
+    (root / "run/ghelper-linux").mkdir(parents=True, exist_ok=True)
+    (root / "run/ghelper-linux/xgm-partial").write_text("12:00:00\n")
+    calls = _writes(monkeypatch, helper, [None])
+    assert helper.XgmSwitch().run("off") == 10
+    assert calls == []
+    assert "refuses to switch it off until a restart" in result(root)
 
 
-@pytest.mark.parametrize("err,tail", [
-    (errno.EBUSY, " - close the apps using the XG Mobile's GPU"),
-    (errno.EIO, "; the XG Mobile's GPU could not be told apart, so it was not released"),
-])
-def test_dock_off_without_a_known_port_releases_nothing(helper, x16, monkeypatch, err, tail):
+def test_dock_off_logs_which_acpi_node_each_function_is_bound_to(helper, x16, monkeypatch):
     root, m = x16
     _gv301ra(root)
-    import shutil
-    shutil.rmtree(root / "sys/bus/pci/slots")                          # no hotplug slot: can't tell the GPUs apart
-    _firmware(monkeypatch, helper, err)
-    assert helper.XgmSwitch().run("off") == 6
-    assert result(root) == f"6 Writing egpu_enable failed ({errno.errorcode[err]}: {os.strerror(err)}){tail}"
-    assert "unbind" not in _steps(root) and _link_writes(m) == []
+    for bdf, path in (("0000:01:00.0", r"\_SB_.PCI0.GPP0.SWUS"), (DOCK, r"\_SB_.PCI0.GPP0.SWUS.SWDS.VGA_")):
+        fw = root / f"sys/bus/pci/devices/{bdf}/firmware_node"
+        fw.mkdir()
+        (fw / "path").write_text(path + "\n")
+    _bus(monkeypatch, helper, {IGPU, DOCK}, {IGPU})
+    assert helper.XgmSwitch().run("off") == 0
+    steps = _steps(root)
+    assert r"firmware node 0000:01:00.0 -> \_SB_.PCI0.GPP0.SWUS" in steps
+    assert r"firmware node 0000:03:00.0 -> \_SB_.PCI0.GPP0.SWUS.SWDS.VGA_" in steps
+    assert "firmware node 0000:02:00.0 -> -" in steps
+
+
+def test_dock_root_port_is_kept_awake_for_the_switch_and_put_back(helper, x16, monkeypatch):
+    """The firmware polls the dock through its root port for 20 s: a runtime-suspended port answers nothing and the
+    switch-on ends "partial" (GV301RA tables; the GV301QH fix in asusctl #320)."""
+    root, m = x16
+    _empty_dock_port(root)
+    (root / "sys/bus/pci/slots/0").mkdir(parents=True)
+    (root / "sys/bus/pci/slots/0/address").write_text("0000:01:00\n")
+    (root / "sys/devices/pci0000:00" / PORT / "pci_bus/0000:01").mkdir(parents=True)
+    pm = _port_pm(root)
+    seen = []
+    _writes(monkeypatch, helper, [None], on_write=lambda v: seen.append((pm / "control").read_text().strip()))
+    _bus(monkeypatch, helper, {IGPU}, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("on2") == 0
+    assert seen == ["on"]                                              # awake during the firmware call
+    assert (pm / "control").read_text().strip() == "auto"              # and put back afterwards
+    steps = _steps(root)
+    assert f"root port {PORT}: power/control auto, runtime_status suspended" in steps
+    assert f"kept {PORT} awake for the switch" in steps
+
+
+def test_port_that_is_already_awake_is_left_alone(helper, x16, monkeypatch):
+    root, m = x16
+    _empty_dock_port(root)
+    (root / "sys/bus/pci/slots/0").mkdir(parents=True)
+    (root / "sys/bus/pci/slots/0/address").write_text("0000:01:00\n")
+    (root / "sys/devices/pci0000:00" / PORT / "pci_bus/0000:01").mkdir(parents=True)
+    pm = _port_pm(root, "on", "active")
+    _writes(monkeypatch, helper, [None])
+    _bus(monkeypatch, helper, {IGPU}, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("on2") == 0
+    assert (pm / "control").read_text().strip() == "on"
+    assert "kept" not in _steps(root)
+
+
+def test_partial_switch_on_is_remembered_and_said(helper, x16, monkeypatch):
+    root, m = x16
+    _empty_dock_port(root)
+    (root / ATTR / "pending_reboot").write_text("0\n")
+    _writes(monkeypatch, helper, [None],
+            on_write=lambda v: (root / ATTR / "pending_reboot").write_text("1\n"))
+    _bus(monkeypatch, helper, {IGPU}, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("on2") == 0
+    assert result(root) == f"0 XG Mobile on without a reboot ({DOCK}) - restart before switching it off"
+    assert (root / "run/ghelper-linux/xgm-partial").exists()
+
+
+def test_partial_switch_on_is_read_from_the_kernel_log_too(helper, x16, monkeypatch):
+    """pending_reboot stays 1 for the rest of the boot, so a second switch-on can't tell by it: the kernel line."""
+    root, m = x16
+    _empty_dock_port(root)
+    (root / ATTR / "pending_reboot").write_text("1\n")
+    m.answers[JOURNAL] = "asus_armoury: Success changing the eGPU status, a reboot is strongly advised"
+    _writes(monkeypatch, helper, [None])
+    _bus(monkeypatch, helper, {IGPU}, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("on2") == 0
+    assert (root / "run/ghelper-linux/xgm-partial").exists()
+
+
+def test_full_switch_on_leaves_no_partial_mark(helper, x16, monkeypatch):
+    root, m = x16
+    _empty_dock_port(root)
+    (root / ATTR / "pending_reboot").write_text("0\n")
+    m.answers[JOURNAL] = CARD_PRESENT                                  # other kernel lines don't count
+    _writes(monkeypatch, helper, [None])
+    _bus(monkeypatch, helper, {IGPU}, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("on2") == 0
+    assert result(root) == f"0 XG Mobile on without a reboot ({DOCK})"
+    assert not (root / "run/ghelper-linux/xgm-partial").exists()
 
 
 def test_dock_on_failure_names_the_error(helper, x16, monkeypatch):

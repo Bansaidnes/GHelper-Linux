@@ -72,6 +72,8 @@ def xg_mobile_button(ctl) -> bool:
 
 XGM_TIP = "XG Mobile toggle works only in Standard mode"
 XGM_SETTLE_MS = 15000            # ToggleXGM waits 15 s for the eGPU to appear or go away
+PARTIAL_TEXT = ("The XG Mobile is on, but the firmware didn't finish the switch by itself, so it will only switch "
+                "off after a restart. The XG Mobile stays on through the restart.")
 
 
 class GpuSection(Section):
@@ -319,7 +321,9 @@ class GpuSection(Section):
         if ok and on:
             xgm.init(bool(self.ctl.cfg.get("xmg_light", 1)))
             QTimer.singleShot(XGM_SETTLE_MS, self._xgm_settled)
-        elif not ok and xgm_live.last_code == xgm_live.NOT_LIVE:
+            if xgm_live.partial():
+                QMessageBox.information(self, "XG Mobile", PARTIAL_TEXT)
+        elif not ok and xgm_live.last_code in (xgm_live.NOT_LIVE, xgm_live.NEEDS_RESTART):
             QMessageBox.information(self, "XG Mobile", f"{msg}.")
         elif not ok and xgm_live.last_code == xgm_live.UNKNOWN:
             QMessageBox.warning(self, "XG Mobile", msg)        # no "at the next reboot" on top of a running switch

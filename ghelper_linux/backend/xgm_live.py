@@ -30,6 +30,14 @@ busy = False
 last_code = 0                       # the helper's exit code of the last switch (8: the firmware finishes it at reboot)
 NOT_LIVE = 8
 UNKNOWN = 9                         # ours: no answer, and the outcome couldn't be read either
+NEEDS_RESTART = 10                  # the firmware refuses to switch the dock off until a restart
+PARTIAL = "/run/ghelper-linux/xgm-partial"  # the helper's mark: the firmware finished a switch-on only partly
+
+
+def partial() -> bool:
+    """The XG Mobile was switched on in this boot without the firmware finishing it: switching it off needs a
+    restart first (the dock stays on through it)."""
+    return os.path.exists(PARTIAL)
 
 
 def available() -> bool:

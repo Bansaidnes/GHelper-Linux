@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import subprocess
 
 from .. import __version__, sysfs
@@ -14,6 +15,7 @@ from .. import __version__, sysfs
 ARMOURY = "/sys/class/firmware-attributes/asus-armoury/attributes"
 NB_WMI = "/sys/devices/platform/asus-nb-wmi"
 PCI = "/sys/bus/pci/devices"
+PARTIAL = "/run/ghelper-linux/xgm-partial"
 ATTRS = ("egpu_enable", "egpu_connected", "dgpu_disable", "dgpu_power_state", "gpu_mux_mode")   # power_state: 7.4
 SERVICES = ("asusd", "asus-shutdown", "cardwired", "supergfxd", "nvidia-powerd", "nvidia-persistenced")
 KERNEL_GREP = r"egpu|xg.?mobile|NVRM|nvidia|amdgpu|pciehp|pcieport|asus.armoury|asus.wmi|AER|D3cold|fallen off"
@@ -157,6 +159,28 @@ def _journal(*args, lines=60) -> list[str]:
     return rows or ["(nothing, or no permission to read the journal)"]
 
 
+def _port() -> list[str]:
+    """Each hotplug slot's root port: its runtime PM state and the ACPI node Linux bound every function below it to
+    (the 6850M dock's switch must be ...GPP0.SWUS for the firmware's switch-off to be answered)."""
+    import glob
+    out = []
+    for f in sorted(glob.glob(sysfs.p("/sys/bus/pci/slots/*/address"))):
+        slot = os.path.basename(os.path.dirname(f))
+        bus = _read(f"/sys/bus/pci/slots/{slot}/address").rsplit(":", 1)[0]
+        for b in sorted(glob.glob(sysfs.p(f"/sys/devices/pci*/*/pci_bus/{bus}"))):
+            port = b.split("/")[-3]
+            out.append(f"slot {slot} ({bus}) on {port}: power/control {_read(f'{PCI}/{port}/power/control')}, "
+                       f"runtime_status {_read(f'{PCI}/{port}/power/runtime_status')}")
+            top = os.path.dirname(os.path.dirname(b))
+            for d, dirs, _files in os.walk(top):
+                for n in sorted(dirs):
+                    if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", n):
+                        out.append(f"  {n} -> {_read(f'{PCI}/{n}/firmware_node/path') or '-'}")
+                dirs[:] = [n for n in dirs if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", n)]
+    out.append(f"partly finished switch-on in this boot: {'yes' if os.path.exists(sysfs.p(PARTIAL)) else 'no'}")
+    return out or ["(no hotplug slot)"]
+
+
 def build() -> str:
     """The whole report as Markdown, ready to paste into a GitHub issue."""
     model = f"{_read('/sys/class/dmi/id/product_name')} (BIOS {_read('/sys/class/dmi/id/bios_version')})"
@@ -169,6 +193,7 @@ def build() -> str:
         ("Firmware switches", _attrs()),
         ("XG Mobile dock", _dock()),
         ("PCI GPUs", _pci()),
+        ("XG Mobile port", _port()),
         ("Services", _services()),
         ("Your apps using the dGPU", _holders()),
         ("Live switch", _helper()),

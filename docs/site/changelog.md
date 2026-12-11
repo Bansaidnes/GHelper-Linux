@@ -5,6 +5,16 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+### Fixed
+- XG Mobile with the RX 6850M XT dock (issue #1): switching it off failed after it had been switched on without a reboot. The GV301RA's firmware tables show the cause: switching on, the firmware checks for 20 seconds that the dock answers through its PCIe root port, and Linux had that port asleep. The firmware then counts the switch as only partly done and refuses to switch the dock off until a restart. The helper now keeps the port awake during the switch. Untested on real hardware.
+- If a switch-on is still only partly done, the app says right away that switching off needs a restart first (the dock stays on through it), and switching off then doesn't sit through a firmware call that can only fail.
+
+### Changed
+- An AMD dock's switch-off is one firmware write again. 0.5.5's release-and-retry (unbind, remove, link down, write again) failed the same way on real hardware, so it is gone.
+- The XG Mobile report shows each hotplug slot's root port, its power state, and the firmware node Linux bound each device below it to.
+
 ## 0.5.6 (2026-12-11)
 
 ### Added
