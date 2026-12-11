@@ -1,6 +1,6 @@
 """Release check for the footer's version label (app/AutoUpdate/AutoUpdateControl.cs), against this project's GitHub
 releases. This module only finds out whether a newer release exists; the footer then offers the in-app update
-(services/appimage.py, services/self_update.py) or the releases page. Opt out with the config key `skip_updates` (upstream's key); checks run at most every 6 hours, the answer is
+(services/appimage.py, services/self_update.py) or the releases page. Opt out with the config key `skip_updates` (upstream's key); checks run at most about once an hour (the tray timer is hourly), the answer is
 cached in the config (`update_checked`, `update_latest`, `update_url`)."""
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ log = logging.getLogger("ghelper")
 REPO = "Bansaidnes/GHelper-Linux"
 RELEASES_URL = f"https://github.com/{REPO}/releases"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
-INTERVAL = 6 * 3600
+INTERVAL = 55 * 60          # a little under the tray's hourly timer, so each tick really asks GitHub
 
 
 def parse_version(tag: str) -> tuple[int, ...]:
@@ -50,15 +50,18 @@ def fetch_latest(timeout: float = 10) -> dict:
 
 
 class UpdateChecker(QObject):
-    """check() is cheap to call often: it asks GitHub at most every 6 h and emits `result` (a dict with 'tag' and
-    'url' when a newer release exists, else None) on the Qt thread."""
+    """check() is cheap to call often: it asks GitHub at most every INTERVAL and emits `result` (a dict with 'tag' and
+    'url' when a newer release exists, else None) on the Qt thread. check(manual=True) always asks and also emits
+    `manual_result(latest, error)`, error being the failure text (offline, rate limited...) or None."""
     result = Signal(object)
+    manual_result = Signal(object, object)
 
     def __init__(self, cfg: dict, save, fetch=fetch_latest):
         super().__init__()
         self.cfg, self.save, self.fetch = cfg, save, fetch
         self.latest: dict | None = None
         self._busy = False
+        self._manual = False
         self._load_cached()
 
     def enabled(self) -> bool:
@@ -69,9 +72,16 @@ class UpdateChecker(QObject):
         if tag and is_newer(tag):
             self.latest = {"tag": tag, "url": self.cfg.get("update_url") or RELEASES_URL}
 
-    def check(self, force: bool = False):
-        if not self.enabled() or self._busy:
+    def check(self, force: bool = False, manual: bool = False):
+        if manual:
+            force = self._manual = True
+        if not self.enabled():
+            if manual:
+                self._manual = False
+                self.manual_result.emit(None, "update checks are turned off (skip_updates or GHELPER_OFFLINE)")
             return
+        if self._busy:
+            return                      # the running check reports to a manual request too
         if not force and abs(time.time() - float(self.cfg.get("update_checked", 0))) < INTERVAL:
             self.result.emit(self.latest)
             return
@@ -80,6 +90,7 @@ class UpdateChecker(QObject):
 
     def _run(self):
         found = None
+        error = None
         try:
             found = self.fetch()
             self.cfg["update_checked"] = int(time.time())
@@ -88,6 +99,10 @@ class UpdateChecker(QObject):
             self.latest = found if is_newer(found["tag"]) else None
         except Exception as e:  # noqa: BLE001 - offline, rate limited, no release yet...
             log.info("update check failed: %s", e)
+            error = str(e) or type(e).__name__
         finally:
             self._busy = False
+        manual, self._manual = self._manual, False
         self.result.emit(self.latest)
+        if manual:
+            self.manual_result.emit(self.latest, error)

@@ -188,12 +188,39 @@ def test_update_checker_cache_and_opt_out(monkeypatch):
     c.result.connect(got.append)
     c._run()
     assert calls and got[-1] == {"tag": "9.9.9", "url": "https://example.test/r"} and cfg["update_latest"] == "9.9.9"
-    c.check()                                           # within 12 h: answered from the cache, no request
+    c.check()                                           # within the interval: answered from the cache, no request
     assert len(calls) == 1 and got[-1]["tag"] == "9.9.9"
     cfg["skip_updates"] = 1
     c.check(force=True)
     assert len(calls) == 1                              # opt-out: never asks
     assert uc.UpdateChecker({"update_latest": "0.0.1"}, lambda: None).latest is None
+
+
+def test_update_checker_asks_about_once_an_hour():
+    assert 30 * 60 <= uc.INTERVAL < 3600                # the tray timer ticks hourly, so every tick asks
+
+
+def test_manual_check_always_asks_and_reports_errors(monkeypatch):
+    monkeypatch.delenv("GHELPER_OFFLINE", raising=False)
+    monkeypatch.setattr(uc.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
+    answers = [{"tag": "0.0.1", "url": "u"}, OSError("offline")]
+
+    def fetch():
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+    import time
+    got = []
+    c = uc.UpdateChecker({"update_checked": int(time.time())}, lambda: None, fetch)
+    c.manual_result.connect(lambda latest, err: got.append((latest, err)))
+    c.check(manual=True)                                # asks although the cache is fresh
+    assert got == [(None, None)]                        # an older release: up to date
+    c.check(manual=True)
+    assert got[-1] == (None, "offline")
+    c.cfg["skip_updates"] = 1
+    c.check(manual=True)
+    assert got[-1][1].startswith("update checks are turned off")
 
 
 def test_update_checker_offline_makes_no_request(monkeypatch):

@@ -195,9 +195,11 @@ See [Speakers](features/speakers.md).
 | `mouse_battery` | Show the battery percentage under each device on the main window, as `1`. Default off, as on Windows: the button still shows a battery gauge. |
 | `mouse_aura_sync` | Copy the laptop keyboard lighting to mice. |
 | `headset_aura_sync` | Copy the laptop keyboard lighting to the headset. |
-| `headset_mode_DeltaS`, `headset_color_DeltaS` | The Delta S lighting effect (0 Off, 1 Static, 2 Breathe, 3 Strobe, 4 Color Cycle, 5 Rainbow) and color, as G-Helper last set them. |
-| `headset_music_DeltaS` | `1` while the Delta S lighting follows the system audio. |
-| `headset_nc_DeltaS` | Delta S AI noise cancellation: `-1` off, `0` Low, `1` Medium, `2` High. |
+| `headset_mode_<Model>`, `headset_color_<Model>` | Lighting effect (0 Off, 1 Static, 2 Breathe, 3 Strobe, 4 Color Cycle, 5 Rainbow) and color of a headset that can't report them (`DeltaS`, `CetraRgb`), as G-Helper last set them. |
+| `headset_music_<Model>` | `1` while the headset's lighting follows the system audio. |
+| `headset_nc_<Model>` | Write-only noise reduction: Delta S and Clavis `-1` off, `0` Low, `1` Medium, `2` High; Strix Go `0` off, `1` on. |
+| `headset_mic_Clavis` | Clavis microphone type: `0` Boom, `1` Inline, `2` External. |
+| `headset_eq1_<Model>` … `headset_eq3_<Model>` | The 3 custom equalizer presets, 10 comma-separated band gains. |
 | `mouse_rapidfire_left`, `mouse_rapidfire_right`, `mouse_rapidfire_scroll` | Rapid-fire speeds sent with a rapid-fire button binding. Defaults `50`, `0`, `0`. |
 | `miniled` | The Mini LED mode last set. |
 | `screenpad` | ScreenPad brightness in percent. Default `100`. |

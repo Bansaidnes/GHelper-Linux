@@ -1,6 +1,6 @@
 ---
 title: ASUS mice and headsets
-description: Settings for ASUS ROG and TUF mice (OMNI receiver, DPI, polling, lighting, buttons) and the ROG Delta S headset.
+description: Settings for ASUS ROG and TUF mice (OMNI receiver, DPI, polling, lighting, buttons) and ASUS headsets.
 ---
 
 G-Helper Linux can configure ASUS gaming mice that are connected to your laptop. It uses the same protocol as Windows G-Helper, over the `hidraw` device of the mouse. It does not depend on libratbag.
@@ -23,7 +23,7 @@ The code has 63 mouse models, with wired and wireless variants counted separatel
 - TUF Gaming M3, M3 Gen II, M4 Air, M4 (Wireless), M5, Mini Miku Edition
 - TX Gaming Mouse and Mini, ASUS Mouse MD200, ProArt Mouse MD301
 
-A mouse that is not in the code is not shown. Keyboards are not supported. For headsets, see [ROG Delta S headset](#rog-delta-s-headset).
+A mouse that is not in the code is not shown. Keyboards are not supported. For headsets, see [ASUS headsets](#asus-headsets).
 
 ### OMNI receiver
 
@@ -83,12 +83,22 @@ With **Sync with laptop** on (config key `mouse_aura_sync`), a change of the lap
 
 Several parts of Windows G-Helper are missing for mice: the button combos group, the input-report listener (the window polls the profile every 2 seconds while it is open instead), udev hotplug events and battery popups. See [Not ported](reference/not-ported.md).
 
-## ROG Delta S headset
+## ASUS headsets
 
-G-Helper Linux has the ROG Delta S (USB product `1943`) settings from Windows G-Helper. Other ASUS headsets (Delta II, Pelta, Cetra, Strix Go) are not ported yet.
+G-Helper Linux has the headset settings from Windows G-Helper, for every headset it supports:
+
+| Headset | USB product |
+| --- | --- |
+| ROG Delta II, Delta II KJP | `1afa`, `1d41` |
+| ROG Delta S | `1943` |
+| ROG Pelta | `1b84` |
+| ROG Clavis | `195b` |
+| ROG Cetra RGB | `1965` |
+| ROG Cetra SpeedNova | `1ad3` |
+| ROG Strix Go 2.4 | `18d6` |
 
 > [!WARNING]
-> No Delta S was available during development. The code is checked against the byte sequences of Windows G-Helper in tests. Treat it as untested on hardware. If something doesn't work, paste **Extra → Copy diagnostics** in an issue: its **ASUS headsets** section shows the headset's HID interface and its last requests and answers.
+> None of these headsets was available during development. The code is checked against the byte sequences of Windows G-Helper in tests. Treat it as untested on hardware. If something doesn't work, paste **Extra → Copy diagnostics** in an issue: its **ASUS headsets** section shows the headset's HID interface and its last requests and answers.
 
 ![Headset window (simulated device on a GU605CW fixture)](shots/gu605cw_mice-headset.png)
 
@@ -98,13 +108,18 @@ The headset gets its own button on the main window, with a headphones icon. Clic
 ghelper-linux --open headset
 ```
 
-| Section | Controls |
-| --- | --- |
-| Lighting | **Lighting Mode** (Off, Static, Breathe, Strobe, Color Cycle, Rainbow, Music); **Color**; **Sync with laptop**. |
-| Audio | **Noise Reduction**: AI noise cancellation for the microphone, Low, Medium or High. |
-| Bottom | **Reset** puts the headset's own settings back to the factory defaults. |
+The window shows only what the connected model has:
 
-- **Write-only settings.** The Delta S can't report its settings, so the window shows the last ones G-Helper set, kept in the config like on Windows.
+| Section | Controls | Models |
+| --- | --- | --- |
+| Top | Battery, and whether it's charging (SpeedNova: each earbud and the case). | Delta II, Pelta, SpeedNova, Strix Go |
+| Lighting | **Lighting Mode** (Off and the model's effects, Music on Delta S, Clavis and Cetra RGB); **Color**; **Sync with laptop**; a brightness slider in the header on Delta II and Pelta. | all but Strix Go |
+| Audio | **Equalizer** with ASUS's presets and 3 custom ones (editing a band of a custom preset saves it); **Sidetone**; **Noise Reduction** (Low, Medium, High where the model has levels); **Microphone Type** (Clavis); **Voice Prompt** (English, Chinese, Prompt sound). | per model |
+| Noise Cancelling | **ANC** Off, On or Ambient; **Adaptive** and the level while ANC is on; **Dirac**. | SpeedNova |
+| Power | **Auto Power Off**; **Low Battery Warning**. | Delta II, Pelta, Strix Go (no warning) |
+| Bottom | **Reset** puts the headset's own settings back to the factory defaults. | all but Strix Go |
+
+- **Write-only settings.** The Delta S, Clavis (noise reduction, microphone type), Cetra RGB and Strix Go (noise reduction) can't report some settings, so the window shows the last ones G-Helper set, kept in the config like on Windows.
 - **Music** makes the earcups follow the system audio: the main frequency picks the hue, the loudness the brightness. It needs `parec` (PipeWire or PulseAudio), like the keyboard's audio modes.
 - **Sync with laptop** (config key `headset_aura_sync`) copies the laptop keyboard's effect and color to the headset whenever they change. Effects the headset doesn't have become Static.
 - The headset's audio itself (volume, the default output) is handled by your desktop, not by G-Helper.

@@ -51,9 +51,11 @@ class FooterSection(Section):
         b_upd.clicked.connect(win.open_updates)
         b_quit = RButton("Quit", "icons8-quit-32.png", secondary=True, radius=2, layout="before", height=px(48))
         b_quit.clicked.connect(win.quit_app)
-        spacer = QWidget()
-        spacer.setFixedHeight(px(48))
-        g.addWidget(spacer, 0, 0)                                  # buttonDonate: see docs/NOT-PORTED.md
+        self.b_check = RButton("Check for Updates", "icons8-refresh-32.png", secondary=True, radius=2,
+                               layout="before", height=px(48))    # in buttonDonate's place (docs/NOT-PORTED.md)
+        self.b_check.setToolTip("Ask GitHub for a newer release now, and install it if there is one")
+        self.b_check.clicked.connect(self.check_now)
+        g.addWidget(self.b_check, 0, 0)
         g.addWidget(b_upd, 0, 1)
         g.addWidget(b_quit, 0, 2)
         g.setContentsMargins(px(20) + px(4), px(10) + px(5), px(20), px(20) + px(5))  # + button Margin(4, 5)
@@ -61,6 +63,7 @@ class FooterSection(Section):
 
         self.checker = UpdateChecker(self.ctl.cfg, self.ctl.save)
         self.checker.result.connect(self.on_result)
+        self.checker.manual_result.connect(self.on_manual_result)
         self.asked = False
         self.latest = None
         self.updating = False
@@ -78,7 +81,7 @@ class FooterSection(Section):
     def _tray_check(self):
         self.checker.check()
 
-    # upstream checks when the Settings window becomes visible (CheckForUpdates, every 12 h)
+    # upstream checks when the Settings window becomes visible (CheckForUpdates, every 12 h; here at most hourly)
     def showEvent(self, e):
         self.checker.check()
         super().showEvent(e)
@@ -110,6 +113,25 @@ class FooterSection(Section):
             elif box.clickedButton() is skip:           # "Later" asks again next time the app starts
                 self.ctl.cfg["skip_version"] = latest["tag"]
                 self.ctl.save()
+
+    def check_now(self):
+        """Check for Updates: ask GitHub now, then install a newer release (even a skipped one) or say why not."""
+        if self.updating:
+            return
+        self.b_check.setEnabled(False)
+        self.b_check.setText("Checking...")
+        self.checker.check(manual=True)
+
+    def on_manual_result(self, latest, error):
+        self.b_check.setEnabled(True)
+        self.b_check.setText("Check for Updates")
+        if error:
+            QMessageBox.warning(self.win, "Check for Updates", f"Couldn't check for updates: {error}")
+        elif latest:
+            self.start_update(latest)
+        else:
+            QMessageBox.information(self.win, "Check for Updates",
+                                    f"You have the latest version of G-Helper Linux ({__version__}).")
 
     def version_clicked(self):
         """LabelVersion_Click: with a newer release, update; otherwise open the releases page."""

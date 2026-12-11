@@ -150,4 +150,6 @@ The version label at the bottom of the main window shows `Version: 0.5.12`. When
 
 Clicking the red label updates the app in place and restarts it: the AppImage downloads the new AppImage and replaces itself, and a git checkout installed with `install.sh` moves to the release tag. See [Updating](getting-started/install.md#updating) for what it does and when it refuses. A packaged install is updated with your package manager. While no update is waiting, clicking the label opens the releases page.
 
-The app asks GitHub at most every 6 hours: when the main window opens, and hourly from the tray. A newer version shows a desktop notification once. To turn the check off, set `skip_updates` to `1` in the config. See [Configuration](reference/config.md).
+**Check for Updates**, at the bottom left of the main window, asks GitHub right away. If there is a newer release it updates as above (even one you skipped); otherwise it says you have the latest version, or why it couldn't check.
+
+On its own, the app asks GitHub at most about once an hour: when the main window opens, and hourly from the tray. A newer version shows a desktop notification once. To turn the check off, set `skip_updates` to `1` in the config. See [Configuration](reference/config.md).

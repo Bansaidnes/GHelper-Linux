@@ -7,6 +7,8 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+- **Check for Updates** button at the bottom of the main window: asks GitHub now and installs a newer release, or says you're up to date.
+- Updates are checked about once an hour instead of every 6 hours.
 - **More ASUS headsets:** ROG Delta II (and KJP), Pelta, Clavis, Cetra RGB, Cetra SpeedNova and Strix Go 2.4 are ported from Windows G-Helper, with battery, brightness, equalizer and presets, sidetone, microphone type, voice prompts, ANC, Dirac and power settings where the model has them. None has been tried on a real headset yet.
 
 ## 0.5.12 (2026-12-11)

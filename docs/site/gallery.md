@@ -63,7 +63,7 @@ Settings for a connected ASUS mouse. See [Mice and peripherals](features/periphe
 
 ## Headset
 
-Settings for a connected ROG Delta S. See [ROG Delta S headset](features/peripherals.md#rog-delta-s-headset).
+Settings for a connected ROG Delta S. See [ASUS headsets](features/peripherals.md#asus-headsets).
 
 ![Headset window](shots/gu605cw_mice-headset.png)
 

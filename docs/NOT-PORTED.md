@@ -248,10 +248,6 @@ writes use the hidraw node directly and need access to it (`packaging/70-ghelper
 
 ### Not ported
 - **Keyboards** (`AsusKeyboard.cs`, its model classes, Omni keyboard handling): keyboards in the receiver's pair list are skipped.
-- **Headsets other than the ROG Delta S** (`Models/DeltaII.cs`, `Pelta.cs`, `CetraRgb.cs`, `CetraSpeedNova.cs`,
-  `StrixGo24.cs`, and Clavis as a product): the Delta S is ported (`backend/peripherals/headset.py`, lighting,
-  music mode, AI noise cancellation, reset, Sync with laptop). The equalizer, sidetone, voice prompt, ANC, Dirac,
-  microphone type, battery and power settings exist only on the models that aren't ported.
 - **StrixArion** (`Mouse/Models/StrixArion.cs`) — uses SCSI vendor commands (sg), not hidraw; no safe way to test it here.
 - **StrixEvolve** (`Mouse/Models/StrixEvolve.cs`) — not part of upstream's detection list either.
 - **Button combos group** (`Mouse/Bindings` Combos, F13-F24 chords) — needs a synthetic-keyboard output path that Wayland/X11 differ on.
