@@ -193,3 +193,47 @@ def test_off_needs_no_restart_for_a_dock_on_since_boot(tmp_path, monkeypatch):
     _pci(tmp_path, "0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0", "0x038000",
          r"\_SB_.PCI0.GPP0.SWUS.SWDS.VGA_")
     assert xgm_live.off_needs_restart() is None
+
+
+def _gv301ra(root, vendor="0x1002", dgpu=True):
+    _acpi(root, r"\_SB_.PCI0.GPP0.PEGP", r"\_SB_.PCI0.GPP0.SWUS")
+    _pegp_bound(root)
+    (root / "sys/bus/pci/devices/0000:03:00.0/vendor").write_text(vendor + "\n")
+    dmi = root / "sys/class/dmi/id"
+    dmi.mkdir(parents=True)
+    (dmi / "board_name").write_text("GV301RA\n")
+    if dgpu:
+        a = root / "sys/class/firmware-attributes/asus-armoury/attributes/dgpu_disable"
+        a.mkdir(parents=True)
+        (a / "current_value").write_text("0\n")
+
+
+def test_gv301ra_bound_to_pegp_is_switched_off_by_the_helper(tmp_path, monkeypatch):
+    """The helper points the firmware's eject request at PEGP first: no restart message, the switch runs."""
+    monkeypatch.setattr(xgm_live.sysfs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(xgm_live, "PARTIAL", str(tmp_path / "xgm-partial"))
+    _gv301ra(tmp_path)
+    assert xgm_live.eject_unanswerable()
+    assert xgm_live.off_needs_restart() is None
+
+
+def test_gv301ra_without_dgpu_disable_still_needs_a_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(xgm_live.sysfs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(xgm_live, "PARTIAL", str(tmp_path / "xgm-partial"))
+    _gv301ra(tmp_path, dgpu=False)
+    assert xgm_live.off_needs_restart() == "eject"
+
+
+def test_pegp_prep_not_offered_with_an_nvidia_gpu(tmp_path, monkeypatch):
+    monkeypatch.setattr(xgm_live.sysfs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(xgm_live, "PARTIAL", str(tmp_path / "xgm-partial"))
+    _gv301ra(tmp_path, vendor="0x10de")
+    assert xgm_live.off_needs_restart() == "eject"
+
+
+def test_partial_switch_on_still_needs_a_restart_on_gv301ra(tmp_path, monkeypatch):
+    monkeypatch.setattr(xgm_live.sysfs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(xgm_live, "PARTIAL", str(tmp_path / "xgm-partial"))
+    _gv301ra(tmp_path)
+    (tmp_path / "xgm-partial").write_text("1\n")
+    assert xgm_live.off_needs_restart() == "partial"

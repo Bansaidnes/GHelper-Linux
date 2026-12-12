@@ -5,6 +5,10 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+- **XG Mobile switch-off after a switch-on without a reboot, GV301RA (issue #1):** before switching off, the app now sets `dgpu_disable` to 0. The firmware then sends its request to release the dock's GPU to a node Linux answers, so the dock switches off without a restart. KrAzYGEEK32 tested these two writes by hand on his GV301RA: the dock switched off in under 4 seconds. The app checks the firmware's state after the first write and falls back to the restart message if it isn't right. Other models keep the restart message. Needs the system-files update.
+
 ## 0.5.16 (2026-12-12)
 
 - **XG Mobile switch-off after a switch-on without a reboot (issue #1):** after a switch-on without a reboot, the firmware's request to release the dock's GPU can't reach Linux (seen on kernel 7.3.8), so switching off can only fail. The app now spots this right after the switch-on and again before switching off: it says to restart with the XG Mobile on, then switch it off, instead of closing apps and waiting on the firmware.

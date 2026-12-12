@@ -490,6 +490,56 @@ def eject_unanswerable(port):
     return pegp and unbound
 
 
+# Models whose firmware tables were read for pegp_prep(): GV301RA (two dumps, BIOS .331 included).
+PEGP_PREP_MODELS = ("GV301RA",)
+
+
+def acpi_status(path):
+    """ACPI _STA of the device with this path (Linux evaluates it on every read), else None."""
+    for d in glob.glob(rp("/sys/bus/acpi/devices/*")):
+        try:
+            with open(os.path.join(d, "path"), "rb") as f:
+                if f.read().decode("utf-8", "replace").strip() != path:
+                    continue
+            with open(os.path.join(d, "status"), "rb") as f:
+                return f.read().decode("utf-8", "replace").strip()
+        except OSError:
+            continue
+    return None
+
+
+def pegp_bridge(port):
+    """(function, ACPI path) of the bridge below the dock's port that Linux bound to PEGP, else (None, None)."""
+    for f in reversed(functions_below(port) if port else []):
+        path = _read(f + "/firmware_node/path") or ""
+        if (_read(f + "/class") or "").startswith("0x0604") and path.endswith(".PEGP"):
+            return f, path
+    return None, None
+
+
+def dgpu_attr():
+    """dgpu_disable through asus-armoury, else the older asus-nb-wmi node; None if neither exists."""
+    for p in (f"{XGM_ATTR}/dgpu_disable/current_value", f"{XGM_NB_WMI}/dgpu_disable"):
+        if os.path.exists(rp(p)):
+            return p
+    return None
+
+
+def pegp_prep_possible(port):
+    """Where eject_unanswerable(), the firmware's eject request can still be pointed at PEGP, which Linux answers:
+    dgpu_disable=0 runs the firmware's FGON + SHGM(1), which sets GPUM=1 (SUMA sends its eject to PEGP when
+    GPUM is 1) and makes PEGP present. KrAzYGEEK32 tested it by hand on his GV301RA (issue #1): PEGP went from
+    status 0 to 15 and egpu_enable=0 then worked in 3.7 s. A normal switch-off ends with the same GPUM, and
+    dgpu_disable reads 1 again after it. Only on the models whose tables were read, an AMD dock and no NVIDIA
+    GPU on the bus (the write powers a built-in NVIDIA dGPU on)."""
+    model = " ".join(_read(f"/sys/class/dmi/id/{n}") or "" for n in ("board_name", "product_name"))
+    if not any(m in model for m in PEGP_PREP_MODELS) or nvidia_functions() or not dgpu_attr():
+        return False
+    gpus = [f for f in functions_below(port) if (_read(f + "/class") or "").startswith("0x03")]
+    return bool(gpus) and all((_read(f + "/vendor") or "").lower() == "0x1002" for f in gpus) \
+        and pegp_bridge(port)[0] is not None
+
+
 def _clock():
     import time
     return time.strftime("%H:%M:%S")
@@ -943,20 +993,26 @@ class XgmSwitch:
         Where the GPU still doesn't appear, the dock's root port gets the link cycle (jkocon's analysis): the port
         saved when the dock was last switched off, else the one whose slot reported "Card present"; only an empty
         PCI bridge.
-        Switching off after a live switch-on fails where the dock got bound to PEGP: see eject_unanswerable()."""
+        Switching off after a live switch-on fails where the dock got bound to PEGP (eject_unanswerable()); on a
+        GV301RA the firmware's eject request is pointed at PEGP first (pegp_prep())."""
         if not on and os.path.exists(rp(XGM_PARTIAL)):
             self.record("the switch-on in this boot was only partly finished by the firmware - not trying")
             raise XgmAbort(10, XGM_RESTART_FIRST)
         before = display_gpus()
         ports_before = {g: root_port_of(g) for g in before}
+        dock = set()
         if not on:
             port = self.dock_gpu_port()
             for line in acpi_nodes(port) if port else []:
                 self.record(f"firmware node {line}")
             if port and eject_unanswerable(port):
-                self.record("the dock is bound to PEGP, not SWUS/SWDS/VGA: the firmware's eject request would reach "
-                            "no one - not trying")
-                raise XgmAbort(10, XGM_EJECT_UNANSWERED)
+                if not pegp_prep_possible(port):
+                    self.record("the dock is bound to PEGP, not SWUS/SWDS/VGA: the firmware's eject request would "
+                                "reach no one - not trying")
+                    raise XgmAbort(10, XGM_EJECT_UNANSWERED)
+                self.pegp_prep(port)
+            dock = {os.path.basename(f) for f in functions_below(port)
+                    if (_read(f + "/class") or "").startswith("0x03")} if port else set()
         self.wake_ports()
         pending = _read(f"{XGM_ATTR}/pending_reboot")
         started = time.time()
@@ -976,7 +1032,10 @@ class XgmSwitch:
 
         def appeared():
             _write_sys("/sys/bus/pci/rescan", "1")
-            return (display_gpus() - before) if on else (before - display_gpus())
+            if on:
+                return display_gpus() - before
+            gone = before - display_gpus()
+            return gone if not dock or dock <= gone else set()    # the dock's own GPU, not some other one
 
         def done(changed):
             self.step(f"{'new' if on else 'gone'}: {', '.join(sorted(changed))}")
@@ -992,8 +1051,11 @@ class XgmSwitch:
                 for line in acpi_nodes(port) if port else []:
                     self.record(f"firmware node {line}")
                 if port and eject_unanswerable(port):
-                    self.record("bound to PEGP: switching off will need a restart first")
-                    restart_first = True
+                    if pegp_prep_possible(port):
+                        self.record("bound to PEGP: switching off will point the firmware's eject request at PEGP")
+                    else:
+                        self.record("bound to PEGP: switching off will need a restart first")
+                        restart_first = True
             tail = " - restart before switching it off" if restart_first else ""
             return 0, f"XG Mobile {'on' if on else 'off'} without a reboot ({', '.join(sorted(changed))}){tail}"
 
@@ -1092,6 +1154,34 @@ class XgmSwitch:
         except OSError:
             pass
         return True
+
+    def pegp_prep(self, port):
+        """dgpu_disable=0 before switching off, so the firmware's eject request goes to PEGP (see
+        pegp_prep_possible()). Judged by the firmware's state, not the write: asus-armoury counts the firmware's
+        timeout (its WAT2 waits up to 20 s for the dock's switch to answer) as success. Any doubt: the restart
+        message, and egpu_enable isn't written. dgpu_disable is never put back to 1 here (that would run the
+        firmware's eject again); a switch-off that works sets it to 1 itself."""
+        apps = self.dock_apps()
+        if apps:
+            raise XgmAbort(4, "The XG Mobile's GPU is still in use by: " + apps)
+        bridge, pegp = pegp_bridge(port)
+        swus = pegp[:-len("PEGP")] + "SWUS"
+        self.record(f"PEGP status {acpi_status(pegp)}, SWUS status {acpi_status(swus)} before")
+        self.wake_ports()
+        self.step("dgpu_disable -> 0 (points the firmware's eject request at PEGP)")
+        err, secs = _write_sys_err(dgpu_attr(), "0")
+        self.record(f"dgpu_disable written in {secs:.1f} s" + (f" ({_errtext(err)})" if err else ""))
+        ok = False
+        if err is None and secs < 5:
+            for _ in range(15):
+                ok = (acpi_status(pegp) == "15" and acpi_status(swus) == "15" and os.path.exists(rp(bridge))
+                      and (_read(bridge + "/firmware_node/path") or "") == pegp)
+                if ok:
+                    break
+                self.pause(0.2)
+        self.record(f"PEGP status {acpi_status(pegp)}, SWUS status {acpi_status(swus)} after")
+        if not ok:
+            raise XgmAbort(10, XGM_EJECT_UNANSWERED)
 
     def dock_apps(self):
         """'comm (pid)' of the apps (not the desktop itself) with the XG Mobile's GPU open, comma-separated."""

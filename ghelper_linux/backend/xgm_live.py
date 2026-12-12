@@ -40,12 +40,15 @@ def partial() -> bool:
     return os.path.exists(PARTIAL)
 
 
-def eject_unanswerable() -> bool:
-    """After a live switch-on of the 6850M dock (GV301RA, issue #1) the firmware can't switch it off: a display GPU
-    has no firmware node while a bridge above it is bound to PEGP, so the firmware's eject request reaches no one
-    (seen on kernel 7.3.8; commit b91ad39f is the suspected cause). Only where the firmware has a SWUS node next
-    to PEGP. The root helper checks the same before trying."""
+PEGP_PREP_MODELS = ("GV301RA",)     # the helper's list: firmware read for its PEGP preparation
+DGPU_ATTRS = ("/sys/class/firmware-attributes/asus-armoury/attributes/dgpu_disable/current_value",
+              "/sys/devices/platform/asus-nb-wmi/dgpu_disable")
+
+
+def _unanswerable_gpus() -> list[str]:
+    """Display GPUs (/sys/bus/pci/devices/<bdf>) that eject_unanswerable() is about."""
     acpi = {sysfs.read(d) or "" for d in sysfs.glob("/sys/bus/acpi/devices/*/path")}
+    out = []
     for dev in sorted(os.listdir(sysfs.p("/sys/bus/pci/devices")) if os.path.isdir(sysfs.p("/sys/bus/pci/devices"))
                       else []):
         base = f"/sys/bus/pci/devices/{dev}"
@@ -58,18 +61,41 @@ def eject_unanswerable() -> bool:
                 with open(node) as f:
                     node = f.read().strip()
                 if node.endswith(".PEGP") and node[:-len("PEGP")] + "SWUS" in acpi:   # PEGP alone is answered
-                    return True
+                    out.append(base)
+                    break
             except OSError:
                 pass
             path = os.path.dirname(path)
-    return False
+    return out
+
+
+def pegp_prep_possible() -> bool:
+    """The root helper can point the firmware's eject request at PEGP before switching off (its
+    pegp_prep_possible(): a GV301RA, an AMD dock GPU, no NVIDIA GPU, a dgpu_disable attribute)."""
+    model = " ".join(sysfs.read(f"/sys/class/dmi/id/{n}") or "" for n in ("board_name", "product_name"))
+    if not any(m in model for m in PEGP_PREP_MODELS) or not any(os.path.exists(sysfs.p(a)) for a in DGPU_ATTRS):
+        return False
+    devs = sysfs.p("/sys/bus/pci/devices")
+    if any((sysfs.read(f"/sys/bus/pci/devices/{d}/vendor") or "").lower() == "0x10de"
+           for d in (os.listdir(devs) if os.path.isdir(devs) else [])):
+        return False
+    gpus = _unanswerable_gpus()
+    return bool(gpus) and all((sysfs.read(g + "/vendor") or "").lower() == "0x1002" for g in gpus)
+
+
+def eject_unanswerable() -> bool:
+    """After a live switch-on of the 6850M dock (GV301RA, issue #1) the firmware can't switch it off: a display GPU
+    has no firmware node while a bridge above it is bound to PEGP, so the firmware's eject request reaches no one
+    (seen on kernel 7.3.8; commit b91ad39f is the suspected cause). Only where the firmware has a SWUS node next
+    to PEGP. The root helper checks the same before trying."""
+    return bool(_unanswerable_gpus())
 
 
 def off_needs_restart() -> str | None:
     """Why switching the XG Mobile off can only work after a restart, else None."""
     if partial():
         return "partial"
-    if eject_unanswerable():
+    if eject_unanswerable() and not pegp_prep_possible():
         return "eject"
     return None
 

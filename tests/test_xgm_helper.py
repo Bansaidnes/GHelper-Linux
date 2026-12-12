@@ -952,3 +952,120 @@ def test_dock_on_pegp_without_a_swus_node_is_tried(helper, x16, monkeypatch):
     _bus(monkeypatch, helper, {IGPU, DOCK}, {IGPU})
     assert helper.XgmSwitch().run("off") == 0
     assert calls == ["0"]
+
+
+PEGP, SWUS = r"\_SB_.PCI0.GPP0.PEGP", r"\_SB_.PCI0.GPP0.SWUS"
+
+
+def _gv301ra_live_on(root, model="GV301RA"):
+    """KrAzYGEEK32's state after a live switch-on (issue #1): the dock's switch bound to PEGP (status 0), its GPU
+    to no node, SWUS present."""
+    _gv301ra(root)
+    dmi = root / "sys/class/dmi/id"
+    dmi.mkdir(parents=True, exist_ok=True)
+    (dmi / "board_name").write_text(model + "\n")
+    (root / "sys/bus/pci/devices" / DOCK / "vendor").write_text("0x1002\n")
+    _acpi(root, PEGP, SWUS)
+    (root / "sys/bus/acpi/devices/DEV0/status").write_text("0\n")
+    (root / "sys/bus/acpi/devices/DEV1/status").write_text("15\n")
+    _bind(root, "0000:01:00.0", PEGP)
+
+
+def _all_writes(monkeypatch, helper, root, pegp_after="15", dgpu_secs=0.3):
+    """dgpu_disable and egpu_enable writes, in order. dgpu_disable sets PEGP's status to pegp_after."""
+    calls, real = [], helper._write_sys_err
+
+    def write(path, value):
+        name = path.split("/")[-2] if path.endswith("current_value") else path.split("/")[-1]
+        if name not in ("dgpu_disable", "egpu_enable"):
+            return real(path, value)
+        calls.append((name, str(value)))
+        if name == "dgpu_disable":
+            (root / "sys/bus/acpi/devices/DEV0/status").write_text(pegp_after + "\n")
+            return None, dgpu_secs
+        return None, 1.0
+    monkeypatch.setattr(helper, "_write_sys_err", write)
+    monkeypatch.setattr(helper.XgmSwitch, "pause", lambda self, s: None)
+    return calls
+
+
+def test_gv301ra_points_the_eject_at_pegp_then_switches_off(helper, x16, monkeypatch):
+    """KrAzYGEEK32's hand test: dgpu_disable=0 made PEGP present, then egpu_enable=0 worked in 3.7 s."""
+    root, _m = x16
+    _gv301ra_live_on(root)
+    calls = _all_writes(monkeypatch, helper, root)
+    _bus(monkeypatch, helper, {IGPU, DOCK}, {IGPU, DOCK}, {IGPU})
+    assert helper.XgmSwitch().run("off") == 0
+    assert calls == [("dgpu_disable", "0"), ("egpu_enable", "0")]
+    assert result(root) == f"0 XG Mobile off without a reboot ({DOCK})"
+    assert "PEGP status 15, SWUS status 15 after" in _steps(root)
+
+
+def test_gv301ra_pegp_that_stays_absent_is_not_switched(helper, x16, monkeypatch):
+    root, _m = x16
+    _gv301ra_live_on(root)
+    calls = _all_writes(monkeypatch, helper, root, pegp_after="0")
+    _bus(monkeypatch, helper, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("off") == 10
+    assert calls == [("dgpu_disable", "0")]
+    assert result(root) == "10 " + helper.XGM_EJECT_UNANSWERED
+
+
+def test_gv301ra_slow_dgpu_write_counts_as_failed(helper, x16, monkeypatch):
+    """asus-armoury takes the firmware's 20 s WAT2 timeout as success: a slow write means the switch didn't answer."""
+    root, _m = x16
+    _gv301ra_live_on(root)
+    calls = _all_writes(monkeypatch, helper, root, dgpu_secs=20.0)
+    _bus(monkeypatch, helper, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("off") == 10
+    assert calls == [("dgpu_disable", "0")]
+
+
+def test_pegp_prep_only_on_gv301ra(helper, x16, monkeypatch):
+    root, _m = x16
+    _gv301ra_live_on(root, model="GV302XV")
+    calls = _all_writes(monkeypatch, helper, root)
+    _bus(monkeypatch, helper, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("off") == 10
+    assert calls == []
+
+
+def test_pegp_prep_never_with_an_nvidia_gpu(helper, x16, monkeypatch):
+    root, _m = x16
+    _gv301ra_live_on(root)
+    assert helper.pegp_prep_possible(PORT)
+    (root / "sys/bus/pci/devices" / DOCK / "vendor").write_text("0x10de\n")     # the write would power it on
+    assert not helper.pegp_prep_possible(PORT)
+
+
+def test_dock_on_since_boot_gets_no_dgpu_write(helper, x16, monkeypatch):
+    root, _m = x16
+    _gv301ra_live_on(root)
+    for bdf, node in (("0000:01:00.0", SWUS), ("0000:02:00.0", SWUS + ".SWDS"), (DOCK, SWUS + ".SWDS.VGA_")):
+        fw = root / f"sys/bus/pci/devices/{bdf}/firmware_node"
+        fw.mkdir(exist_ok=True)
+        (fw / "path").write_text(node + "\n")
+    calls = _all_writes(monkeypatch, helper, root)
+    _bus(monkeypatch, helper, {IGPU, DOCK}, {IGPU})
+    assert helper.XgmSwitch().run("off") == 0
+    assert calls == [("egpu_enable", "0")]
+
+
+def test_pegp_prep_waits_for_apps_to_let_go(helper, x16, monkeypatch):
+    root, _m = x16
+    _gv301ra_live_on(root)
+    monkeypatch.setattr(helper.XgmSwitch, "dock_apps", lambda self: "blender (42)")
+    calls = _all_writes(monkeypatch, helper, root)
+    _bus(monkeypatch, helper, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("off") == 4
+    assert calls == []
+
+
+def test_gv301ra_live_on_no_longer_says_restart_first(helper, x16, monkeypatch):
+    root, _m = x16
+    _gv301ra_live_on(root)
+    attr(root, "egpu_enable", "0")
+    _writes(monkeypatch, helper, [None])
+    _bus(monkeypatch, helper, {IGPU}, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("on2") == 0
+    assert result(root) == f"0 XG Mobile on without a reboot ({DOCK})"
