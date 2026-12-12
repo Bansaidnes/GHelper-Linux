@@ -90,6 +90,11 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.5.18" date="2026-12-12">
+      <description>
+        <p>XG Mobile: switching off no longer stops at the first try when apps using the dock's GPU are still exiting, and a "still in use" failure no longer offers a switch at the next reboot.</p>
+      </description>
+    </release>
     <release version="0.5.17" date="2026-12-12">
       <description>
         <p>XG Mobile on the GV301RA: switching an AMD dock off after a switch-on without a reboot no longer needs a restart. The app first points the firmware's release request at a node Linux answers.</p>
