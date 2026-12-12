@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.5.16 (2026-12-12)
 
 - **XG Mobile switch-off after a switch-on without a reboot (issue #1):** after a switch-on without a reboot, the firmware's request to release the dock's GPU can't reach Linux (seen on kernel 7.3.8), so switching off can only fail. The app now spots this right after the switch-on and again before switching off: it says to restart with the XG Mobile on, then switch it off, instead of closing apps and waiting on the firmware.
 - **Failed firmware writes ran twice:** the app and its root helper wrote settings through buffered files, which send a failed write a second time when closed. A refused XG Mobile switch-off took 40 seconds instead of 20. Settings are now written with one write, and a write the kernel refuses is no longer sent again through the root helper.
