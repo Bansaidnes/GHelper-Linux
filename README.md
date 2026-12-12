@@ -142,7 +142,15 @@ git clone https://github.com/Bansaidnes/GHelper-Linux.git && cd GHelper-Linux
 bash install.sh
 ```
 
-Needs Python 3 with PySide6 and dbus-python (Arch, Fedora, Debian 13 and Ubuntu 26.04 package them; Ubuntu 24.04 and Debian 12 don't, so use the AppImage there). Remove with `bash install.sh --uninstall`. An Arch `PKGBUILD` is in [packaging/aur](packaging/aur).
+Needs Python 3 with PySide6 and dbus-python (Arch, Fedora, Debian 13 and Ubuntu 26.04 package them; Ubuntu 24.04 and Debian 12 don't, so use the AppImage there). Remove with `bash install.sh --uninstall`.
+
+**Arch, CachyOS, EndeavourOS, Manjaro (package):** not on the AUR yet (its sign-ups are paused), so build the package from the repo:
+
+```bash
+git clone https://github.com/Bansaidnes/GHelper-Linux.git && cd GHelper-Linux/packaging/aur && makepkg -si
+```
+
+After installing, it prints the remaining steps (GPU modes with cardwire, two services to enable). Update it the same way: `git pull`, then `makepkg -si` again. Remove it with `sudo pacman -R ghelper-linux`.
 
 **Required for GPU modes:** [cardwire](https://github.com/OpenGamingCollective/cardwire) (installed for you where the distro has it). **Recommended:** `asusctl` from [asus-linux.org](https://asus-linux.org). Optional: ryzenadj (AMD), MangoHud (Ally FPS limit).
 

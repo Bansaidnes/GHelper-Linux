@@ -211,14 +211,26 @@ The AppImage and git installs also check the system files at each start. When th
 
 ## Arch package
 
-An Arch `PKGBUILD` is in `packaging/aur` in the repository. It is not published on the AUR. Build it with `makepkg` from that folder:
+For Arch and derivatives (CachyOS, EndeavourOS, Manjaro), an Arch package is in `packaging/aur` in the repository. It isn't on the AUR yet: the AUR has paused new account sign-ups. Until it is, build it from the repository:
 
 ```bash
-cd packaging/aur
+git clone https://github.com/Bansaidnes/GHelper-Linux.git
+cd GHelper-Linux/packaging/aur
 makepkg -si
 ```
 
-The package downloads the source for the version in the `PKGBUILD` (currently 0.5.18), installs the Python package system-wide, and puts the helper at `/usr/lib/ghelper-linux/ghelper-linux-helper`. It depends on `python`, `pyside6`, `python-dbus`, `polkit` and `cardwire`, and lists `asusctl`, `python-numpy`, `python-evdev`, `ryzenadj`, `mangohud`, `nvidia-utils` and `lsp-plugins-lv2` as optional dependencies.
+The package downloads the source for the version in the `PKGBUILD` (currently 0.5.18), installs the Python package system-wide, and puts the root helper at `/usr/lib/ghelper-linux/ghelper-linux-helper`. pacman then owns the system files, so the app doesn't offer to install them, and it doesn't update itself: its update notice says to use your package manager.
+
+It depends on `python`, `pyside6`, `python-dbus`, `python-gobject`, `polkit` and `wayland`. Optional: `asusctl`, `cardwire` (GPU modes on laptops with an NVIDIA GPU), `pciutils`, `python-numpy`, `python-evdev`, `ryzenadj`, `mangohud`, `nvidia-utils` and `lsp-plugins-lv2`.
+
+Arch packages don't enable services by themselves, so after installing, the package prints what's left:
+
+- On laptops with an NVIDIA GPU, install `cardwire`, then run `sudo /usr/lib/ghelper-linux/ghelper-linux-helper use-cardwire`. This stops supergfxd for good and enables cardwired.
+- `sudo systemctl enable ghelper-linux-gpu.service` restores NVIDIA clock offsets at boot and after sleep.
+- `systemctl --user enable ghelper-linux-charge.service` keeps the charge limit after a reboot.
+- Log out and back in so the keyboard and HID rules apply.
+
+To update, run `git pull` in the repository, then `makepkg -si` again in `packaging/aur`. Remove it with `sudo pacman -R ghelper-linux`.
 
 ## Run from a git checkout
 
