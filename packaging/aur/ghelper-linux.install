@@ -1,0 +1,17 @@
+post_install() {
+  cat <<'MSG'
+G-Helper Linux is installed. To finish:
+  - Laptops with an NVIDIA GPU: GPU modes need cardwire. Install it, then run
+      sudo /usr/lib/ghelper-linux/ghelper-linux-helper use-cardwire
+    (stops supergfxd for good and enables cardwired).
+  - Restore NVIDIA clock offsets at boot and after sleep:
+      sudo systemctl enable ghelper-linux-gpu.service
+  - Keep the charge limit after a reboot (per user):
+      systemctl --user enable ghelper-linux-charge.service
+  - Log out and back in so the keyboard and HID rules apply to your session.
+MSG
+}
+
+post_upgrade() {
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}

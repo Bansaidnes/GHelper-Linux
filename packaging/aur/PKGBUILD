@@ -1,5 +1,4 @@
 # Maintainer: Bansaidnes
-# Not published to the AUR yet: build locally with `makepkg -si` from this directory.
 pkgname=ghelper-linux
 pkgver=0.5.18
 pkgrel=1
@@ -7,9 +6,10 @@ pkgdesc="Linux port of G-Helper: control center for ASUS ROG, TUF, Zephyrus, Str
 arch=('x86_64')
 url="https://github.com/Bansaidnes/GHelper-Linux"
 license=('GPL-3.0-only')
-depends=('python' 'pyside6' 'python-dbus' 'polkit' 'cardwire')
-makedepends=('gcc' 'make' 'wayland')
+depends=('python' 'pyside6' 'python-dbus' 'python-gobject' 'polkit' 'wayland')
+makedepends=('gcc' 'make' 'pkgconf')
 optdepends=('asusctl: asusd backend (recommended)'
+            'cardwire: GPU modes (Eco, Standard, Optimized) on laptops with a dGPU'
             'pciutils: XG Mobile on/off without a reboot (setpci)'
             'python-numpy: faster audio analysis for audio-reactive lighting'
             'python-evdev: hotkey decoding'
@@ -18,7 +18,8 @@ optdepends=('asusctl: asusd backend (recommended)'
             'nvidia-utils: NVIDIA clock offsets (NVML)'
             'lsp-plugins-lv2: loudness leveller for the Zephyrus G14/G16 speaker tuning')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('7c08ccf4bbd310f0090cf1d17154b60c8c9cd10be3f9882308bc7054eb2a39a6')
+install=ghelper-linux.install
 
 build() {
   cd "GHelper-Linux-$pkgver"
