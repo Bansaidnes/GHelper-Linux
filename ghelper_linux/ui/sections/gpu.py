@@ -339,6 +339,8 @@ class GpuSection(Section):
                 QMessageBox.information(self, "XG Mobile", PARTIAL_TEXT if why == "partial" else EJECT_ON_TEXT)
         elif not ok and xgm_live.last_code in (xgm_live.NOT_LIVE, xgm_live.NEEDS_RESTART):
             QMessageBox.information(self, "XG Mobile", f"{msg}.")
+        elif not ok and xgm_live.last_code == xgm_live.IN_USE:
+            QMessageBox.warning(self, "XG Mobile", f"{msg}.\n\nClose them, then switch again.")
         elif not ok and xgm_live.last_code == xgm_live.UNKNOWN:
             QMessageBox.warning(self, "XG Mobile", msg)        # no "at the next reboot" on top of a running switch
         elif not ok:

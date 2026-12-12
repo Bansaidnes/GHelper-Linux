@@ -28,6 +28,7 @@ COMPOSITORS = ("kwin_wayland", "Xwayland", "gnome-shell", "Xorg", "kwin_x11")
 # While a switch runs the app opens no NVIDIA device (sensors, overlay): the helper refuses while anything holds it.
 busy = False
 last_code = 0                       # the helper's exit code of the last switch (8: the firmware finishes it at reboot)
+IN_USE = 4                          # apps still have the dock's GPU open: close them and switch again
 NOT_LIVE = 8
 UNKNOWN = 9                         # ours: no answer, and the outcome couldn't be read either
 NEEDS_RESTART = 10                  # the firmware refuses to switch the dock off until a restart

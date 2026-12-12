@@ -512,10 +512,15 @@ def stop_gpu_apps(timeout: float = 3.0, include_vms: bool = False, shared: bool 
     end = time.time() + timeout
     while time.time() < end and any(os.path.exists(f"/proc/{p}") for p, _ in procs):
         time.sleep(0.2)
+    killed = []
     for pid, _ in procs:
         if os.path.exists(f"/proc/{pid}"):
             try:
                 os.kill(pid, signal.SIGKILL)
+                killed.append(pid)
             except OSError:
                 pass
+    end = time.time() + 1.0             # SIGKILL isn't instant either: the switch checks right after this
+    while killed and time.time() < end and any(os.path.exists(f"/proc/{p}") for p in killed):
+        time.sleep(0.1)
     return [name for _, name in procs]

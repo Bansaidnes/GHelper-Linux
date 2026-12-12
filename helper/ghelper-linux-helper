@@ -1162,6 +1162,11 @@ class XgmSwitch:
         message, and egpu_enable isn't written. dgpu_disable is never put back to 1 here (that would run the
         firmware's eject again); a switch-off that works sets it to 1 itself."""
         apps = self.dock_apps()
+        for _ in range(25):             # apps the app just stopped can take a moment to let go (issue #1)
+            if not apps:
+                break
+            self.pause(0.2)
+            apps = self.dock_apps()
         if apps:
             raise XgmAbort(4, "The XG Mobile's GPU is still in use by: " + apps)
         bridge, pegp = pegp_bridge(port)

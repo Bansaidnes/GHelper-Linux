@@ -1069,3 +1069,16 @@ def test_gv301ra_live_on_no_longer_says_restart_first(helper, x16, monkeypatch):
     _bus(monkeypatch, helper, {IGPU}, {IGPU, DOCK})
     assert helper.XgmSwitch().run("on2") == 0
     assert result(root) == f"0 XG Mobile on without a reboot ({DOCK})"
+
+
+def test_pegp_prep_goes_on_once_stopped_apps_let_go(helper, x16, monkeypatch):
+    """KrAzYGEEK32 (0.5.17): the app stops the dock's apps right before the switch; they can take a moment to exit,
+    and the first switch-off used to stop with 'still in use'."""
+    root, _m = x16
+    _gv301ra_live_on(root)
+    answers = ["chrome (7)", "chrome (7)", ""]
+    monkeypatch.setattr(helper.XgmSwitch, "dock_apps", lambda self: answers.pop(0) if len(answers) > 1 else answers[0])
+    calls = _all_writes(monkeypatch, helper, root)
+    _bus(monkeypatch, helper, {IGPU, DOCK}, {IGPU, DOCK}, {IGPU})
+    assert helper.XgmSwitch().run("off") == 0
+    assert calls == [("dgpu_disable", "0"), ("egpu_enable", "0")]
