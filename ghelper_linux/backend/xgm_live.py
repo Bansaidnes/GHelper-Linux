@@ -40,6 +40,40 @@ def partial() -> bool:
     return os.path.exists(PARTIAL)
 
 
+def eject_unanswerable() -> bool:
+    """After a live switch-on of the 6850M dock (GV301RA, issue #1) the firmware can't switch it off: a display GPU
+    has no firmware node while a bridge above it is bound to PEGP, so the firmware's eject request reaches no one
+    (seen on kernel 7.3.8; commit b91ad39f is the suspected cause). Only where the firmware has a SWUS node next
+    to PEGP. The root helper checks the same before trying."""
+    acpi = {sysfs.read(d) or "" for d in sysfs.glob("/sys/bus/acpi/devices/*/path")}
+    for dev in sorted(os.listdir(sysfs.p("/sys/bus/pci/devices")) if os.path.isdir(sysfs.p("/sys/bus/pci/devices"))
+                      else []):
+        base = f"/sys/bus/pci/devices/{dev}"
+        if not (sysfs.read(base + "/class") or "").startswith("0x03") or os.path.exists(sysfs.p(base + "/firmware_node")):
+            continue
+        path = os.path.dirname(os.path.realpath(sysfs.p(base)))
+        while os.path.basename(path).count(":") == 2:      # 0000:01:00.0 style parents, up to the root bus
+            node = os.path.join(path, "firmware_node", "path")
+            try:
+                with open(node) as f:
+                    node = f.read().strip()
+                if node.endswith(".PEGP") and node[:-len("PEGP")] + "SWUS" in acpi:   # PEGP alone is answered
+                    return True
+            except OSError:
+                pass
+            path = os.path.dirname(path)
+    return False
+
+
+def off_needs_restart() -> str | None:
+    """Why switching the XG Mobile off can only work after a restart, else None."""
+    if partial():
+        return "partial"
+    if eject_unanswerable():
+        return "eject"
+    return None
+
+
 def available() -> bool:
     """The helper, its unit and pkexec are installed."""
     return (os.path.exists(sysfs.HELPER) and any(os.path.exists(u) for u in UNITS)

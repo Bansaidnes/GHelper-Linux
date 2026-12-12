@@ -863,3 +863,92 @@ def test_an_unexpected_error_still_puts_everything_back(helper, x16, monkeypatch
     monkeypatch.setattr(helper.XgmSwitch, "switch", lambda self, mode: 1 / 0)
     assert helper.XgmSwitch().run("on") == 9
     assert result(root).startswith("9 Unexpected error in the switch: ZeroDivisionError")
+
+
+def _bind(root, bdf, path):
+    fw = root / f"sys/bus/pci/devices/{bdf}/firmware_node"
+    fw.mkdir()
+    (fw / "path").write_text(path + "\n")
+
+
+def _acpi(root, *paths):
+    """ACPI devices the firmware declares (/sys/bus/acpi/devices/*/path)."""
+    for i, path in enumerate(paths):
+        d = root / f"sys/bus/acpi/devices/DEV{i}"
+        d.mkdir(parents=True)
+        (d / "path").write_text(path + "\n")
+
+
+def test_sysfs_write_that_fails_reaches_the_kernel_once(helper, tmp_path, monkeypatch):
+    """A buffered text file sends a failed write again when it is closed: the firmware's 20 s egpu_enable call ran
+    twice, 40 s and two eject requests in KrAzYGEEK32's 0.5.15 log."""
+    target = tmp_path / "current_value"
+    target.write_text("")
+    calls = []
+
+    def failing_write(fd, data):
+        calls.append(data)
+        raise OSError(errno.EBUSY, "busy")
+    monkeypatch.setattr(helper.os, "write", failing_write)
+    with pytest.raises(OSError):
+        helper.write_once(str(target), 0)
+    assert calls == [b"0"]
+
+
+def test_dock_off_bound_to_pegp_is_not_tried(helper, x16, monkeypatch):
+    """After a live switch-on, kernel 7.3.8 (commit b91ad39f) binds the dock's switch to PEGP and its GPU to no node:
+    the firmware's eject request goes to SWUS.SWDS.VGA, which nobody answers, so egpu_enable=0 can only fail."""
+    root, _m = x16
+    _gv301ra(root)
+    _acpi(root, r"\_SB_.PCI0.GPP0.PEGP", r"\_SB_.PCI0.GPP0.SWUS")
+    _bind(root, "0000:01:00.0", r"\_SB_.PCI0.GPP0.PEGP")
+    calls = _writes(monkeypatch, helper, [None])
+    _bus(monkeypatch, helper, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("off") == 10
+    assert calls == []
+    assert result(root) == "10 " + helper.XGM_EJECT_UNANSWERED
+    assert "bound to PEGP" in _steps(root)
+
+
+def test_dock_off_bound_to_swus_is_tried(helper, x16, monkeypatch):
+    root, _m = x16
+    _gv301ra(root)
+    _bind(root, "0000:01:00.0", r"\_SB_.PCI0.GPP0.SWUS")
+    _bind(root, "0000:02:00.0", r"\_SB_.PCI0.GPP0.SWUS.SWDS")
+    _bind(root, DOCK, r"\_SB_.PCI0.GPP0.SWUS.SWDS.VGA_")
+    calls = _writes(monkeypatch, helper, [None])
+    _bus(monkeypatch, helper, {IGPU, DOCK}, {IGPU})
+    assert helper.XgmSwitch().run("off") == 0
+    assert calls == ["0"]
+
+
+def test_nvidia_dock_gpu_on_pegp_is_not_mistaken(helper, x16):
+    """An NVIDIA dock's GPU is PEGP itself (no switch in between): its eject request is answered."""
+    root, _m = x16
+    _bind(root, "0000:01:00.0", r"\_SB_.PCI0.GPP0.PEGP")
+    (root / "sys/bus/pci/devices/0000:01:00.0/class").write_text("0x030200\n")
+    assert not helper.eject_unanswerable(PORT)
+
+
+def test_dock_on_bound_to_pegp_says_restart_first(helper, x16, monkeypatch):
+    root, _m = x16
+    _gv301ra(root)
+    attr(root, "egpu_enable", "0")
+    _acpi(root, r"\_SB_.PCI0.GPP0.PEGP", r"\_SB_.PCI0.GPP0.SWUS")
+    _bind(root, "0000:01:00.0", r"\_SB_.PCI0.GPP0.PEGP")
+    _writes(monkeypatch, helper, [None])
+    _bus(monkeypatch, helper, {IGPU}, {IGPU, DOCK})
+    assert helper.XgmSwitch().run("on2") == 0
+    assert result(root) == f"0 XG Mobile on without a reboot ({DOCK}) - restart before switching it off"
+
+
+def test_dock_on_pegp_without_a_swus_node_is_tried(helper, x16, monkeypatch):
+    """Firmware with PEGP alone at that address: PEGP is where its eject request goes, and Linux answers it."""
+    root, _m = x16
+    _gv301ra(root)
+    _acpi(root, r"\_SB_.PCI0.GPP0.PEGP")
+    _bind(root, "0000:01:00.0", r"\_SB_.PCI0.GPP0.PEGP")
+    calls = _writes(monkeypatch, helper, [None])
+    _bus(monkeypatch, helper, {IGPU, DOCK}, {IGPU})
+    assert helper.XgmSwitch().run("off") == 0
+    assert calls == ["0"]

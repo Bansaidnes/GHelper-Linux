@@ -156,6 +156,19 @@ def save_state(**kw):
     os.replace(tmp, STATE)
 
 
+def write_once(real, value):
+    """One write() to a sysfs file. A buffered text file sends a failed write again when it is closed, and for
+    egpu_enable that ran the firmware's 20 s switch twice (issue #1: 40 s, two eject requests)."""
+    data = str(value).encode()
+    fd = os.open(real, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666)    # the flags open("w") uses
+    try:
+        n = os.write(fd, data)
+    finally:
+        os.close(fd)
+    if n != len(data):
+        raise OSError(5, f"short write to {real}")
+
+
 def set_boost(on: bool):
     """Intel: intel_pstate/no_turbo (inverted). AMD/others: cpufreq/boost."""
     if os.path.exists(rp(NO_TURBO)):
@@ -164,8 +177,7 @@ def set_boost(on: bool):
         path, val = CPUFREQ_BOOST, "1" if on else "0"
     else:
         die("CPU boost control not available on this system")
-    with open(rp(path), "w") as f:
-        f.write(val)
+    write_once(rp(path), val)
 
 
 # ------------------------------------------------------------------ write allowlist
@@ -261,8 +273,7 @@ def validate_write(path: str, value: str) -> str:
 
 def do_write(path: str, value: str):
     real = validate_write(path, value)
-    with open(real, "w") as f:
-        f.write(value)
+    write_once(real, value)
     if path.startswith("/sys/bus/usb/devices/") and path.endswith("/authorized"):
         names = _camera_state()
         name = path.split("/")[-2]
@@ -339,6 +350,9 @@ PARTIAL_TEXT = "a reboot is strongly advised"
 # "<port> <power/control before>" of root ports kept awake while the dock is on (the GV301QH fix keeps the port awake
 # the whole time the dock is in use); put back when the dock is switched off. /run: a restart starts over.
 XGM_AWAKE = XGM_STATE_DIR + "/xgm-awake"
+XGM_EJECT_UNANSWERED = ("The XG Mobile was switched on without a reboot, and since then the firmware's request to "
+                        "release its GPU can't reach Linux. Restart with the XG Mobile on (it stays on), then switch "
+                        "it off")
 XGM_RESTART_FIRST = ("The XG Mobile was switched on in this boot without the firmware finishing it, and the firmware "
                      "refuses to switch it off until a restart. Restart with the XG Mobile on (it stays on), then "
                      "switch it off")
@@ -384,8 +398,7 @@ def _on_signal(_sig, _frame):
 
 def _write_sys(path, value) -> bool:
     try:
-        with open(rp(path), "w") as f:
-            f.write(str(value))
+        write_once(rp(path), value)
         return True
     except OSError:
         return False
@@ -396,8 +409,7 @@ def _write_sys_err(path, value):
     attempt, and its errno tells a busy GPU (EBUSY) from a firmware that gave up."""
     t0 = time.monotonic()
     try:
-        with open(rp(path), "w") as f:
-            f.write(str(value))
+        write_once(rp(path), value)
         return None, time.monotonic() - t0
     except OSError as e:
         return e, time.monotonic() - t0
@@ -451,6 +463,31 @@ def acpi_nodes(port):
     only answers when the dock's switch is bound to SWUS (not PEGP, which has the same address)."""
     return [f"{os.path.basename(d)} -> {_read(d + '/firmware_node/path') or '-'}"
             for d in reversed(functions_below(port))]
+
+
+def eject_unanswerable(port):
+    """True when the firmware's switch-off can't succeed: a display function below the dock's port has no firmware
+    node while a bridge above it is bound to PEGP. GV301RA + 6850M dock (issue #1): the firmware sends its eject
+    request to SWUS.SWDS.VGA and waits 20 s for _EJ0. After a live switch-on (seen on 7.3.8) the dock's switch is
+    bound to PEGP (the NVIDIA dock's node, same address) and the GPU to none: the request reaches no one. Suspected
+    cause: commit b91ad39f (7.3.8, 6.18.67) picks the node from the status cached while the dock was off. A dock on
+    since boot is bound to SWUS/SWDS/VGA and switches off fine; an NVIDIA dock's GPU is bound to PEGP itself."""
+    funcs = functions_below(port) if port else []
+    acpi = set()
+    for d in glob.glob(rp("/sys/bus/acpi/devices/*/path")):     # real paths: read them directly
+        try:
+            with open(d, "rb") as f:
+                acpi.add(f.read().decode("utf-8", "replace").strip())
+        except OSError:
+            pass
+    # Only where the firmware has a SWUS node next to PEGP: on a board with PEGP alone, PEGP is the eject target
+    # and Linux answers it.
+    pegp = any(path.endswith(".PEGP") and path[:-len("PEGP")] + "SWUS" in acpi
+               for f in funcs if (_read(f + "/class") or "").startswith("0x0604")
+               for path in [_read(f + "/firmware_node/path") or ""])
+    unbound = any((_read(f + "/class") or "").startswith("0x03") and not os.path.exists(rp(f + "/firmware_node"))
+                  for f in funcs)
+    return pegp and unbound
 
 
 def _clock():
@@ -901,13 +938,12 @@ class XgmSwitch:
         NVIDIA driver hazard the live sequence avoids isn't there, so this is G-Helper's firmware switch.
         From the GV301RA's ACPI tables (issue #1): switching on, the firmware powers the dock and then polls the
         dock's switch through root port 00:01.1 for 20 s. While Linux has that port runtime-suspended the poll sees
-        nothing, the firmware returns "partial" (asus-armoury: "a reboot is strongly advised") and from then on it
-        refuses to switch the dock off until a restart (its eject request is never answered, 0xbe ... 0xbc after
-        20 s, EBUSY). So the dock's root port is kept awake (power/control=on) during the call, as GV301QH owners
+        nothing and the firmware returns "partial" (asus-armoury: "a reboot is strongly advised"). So the dock's root port is kept awake (power/control=on) during the call, as GV301QH owners
         found in asusctl #320; finish() puts the old setting back.
         Where the GPU still doesn't appear, the dock's root port gets the link cycle (jkocon's analysis): the port
         saved when the dock was last switched off, else the one whose slot reported "Card present"; only an empty
-        PCI bridge."""
+        PCI bridge.
+        Switching off after a live switch-on fails where the dock got bound to PEGP: see eject_unanswerable()."""
         if not on and os.path.exists(rp(XGM_PARTIAL)):
             self.record("the switch-on in this boot was only partly finished by the firmware - not trying")
             raise XgmAbort(10, XGM_RESTART_FIRST)
@@ -917,6 +953,10 @@ class XgmSwitch:
             port = self.dock_gpu_port()
             for line in acpi_nodes(port) if port else []:
                 self.record(f"firmware node {line}")
+            if port and eject_unanswerable(port):
+                self.record("the dock is bound to PEGP, not SWUS/SWDS/VGA: the firmware's eject request would reach "
+                            "no one - not trying")
+                raise XgmAbort(10, XGM_EJECT_UNANSWERED)
         self.wake_ports()
         pending = _read(f"{XGM_ATTR}/pending_reboot")
         started = time.time()
@@ -940,6 +980,7 @@ class XgmSwitch:
 
         def done(changed):
             self.step(f"{'new' if on else 'gone'}: {', '.join(sorted(changed))}")
+            restart_first = partial
             if not on:
                 port = next((ports_before.get(g) for g in sorted(changed) if ports_before.get(g)), None)
                 if port:
@@ -950,7 +991,10 @@ class XgmSwitch:
                 port = next((root_port_of(g) for g in sorted(changed) if root_port_of(g)), None)
                 for line in acpi_nodes(port) if port else []:
                     self.record(f"firmware node {line}")
-            tail = " - restart before switching it off" if partial else ""
+                if port and eject_unanswerable(port):
+                    self.record("bound to PEGP: switching off will need a restart first")
+                    restart_first = True
+            tail = " - restart before switching it off" if restart_first else ""
             return 0, f"XG Mobile {'on' if on else 'off'} without a reboot ({', '.join(sorted(changed))}){tail}"
 
         # where the dock's link trains in time by itself, the GPU shows up within a few seconds: leave it alone

@@ -140,3 +140,56 @@ def test_timeout_without_a_result_is_unknown(tmp_path, monkeypatch, exc):
     monkeypatch.setattr(subprocess, "run", run)
     ok, msg = xgm_live.switch(False)
     assert not ok and xgm_live.last_code == xgm_live.UNKNOWN and "didn't report back" in msg
+
+
+def _pci(root, path, cls, node=None):
+    d = root / "sys/devices/pci0000:00" / path
+    d.mkdir(parents=True)
+    (d / "class").write_text(cls + "\n")
+    if node:
+        (d / "firmware_node").mkdir()
+        (d / "firmware_node/path").write_text(node + "\n")
+    link = root / "sys/bus/pci/devices" / d.name
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(d)
+
+
+def _pegp_bound(root):
+    _pci(root, "0000:00:01.1", "0x060400", r"\_SB_.PCI0.GPP0")
+    _pci(root, "0000:00:01.1/0000:01:00.0", "0x060400", r"\_SB_.PCI0.GPP0.PEGP")
+    _pci(root, "0000:00:01.1/0000:01:00.0/0000:02:00.0", "0x060400")
+    _pci(root, "0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0", "0x038000")
+
+
+def _acpi(root, *paths):
+    for i, path in enumerate(paths):
+        d = root / f"sys/bus/acpi/devices/DEV{i}"
+        d.mkdir(parents=True)
+        (d / "path").write_text(path + "\n")
+
+
+def test_off_needs_restart_when_the_dock_is_bound_to_pegp(tmp_path, monkeypatch):
+    monkeypatch.setattr(xgm_live.sysfs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(xgm_live, "PARTIAL", str(tmp_path / "xgm-partial"))
+    _acpi(tmp_path, r"\_SB_.PCI0.GPP0.PEGP", r"\_SB_.PCI0.GPP0.SWUS")
+    _pegp_bound(tmp_path)
+    assert xgm_live.off_needs_restart() == "eject"
+
+
+def test_pegp_without_a_swus_node_needs_no_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(xgm_live.sysfs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(xgm_live, "PARTIAL", str(tmp_path / "xgm-partial"))
+    _acpi(tmp_path, r"\_SB_.PCI0.GPP0.PEGP")
+    _pegp_bound(tmp_path)
+    assert xgm_live.off_needs_restart() is None
+
+
+def test_off_needs_no_restart_for_a_dock_on_since_boot(tmp_path, monkeypatch):
+    monkeypatch.setattr(xgm_live.sysfs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(xgm_live, "PARTIAL", str(tmp_path / "xgm-partial"))
+    _pci(tmp_path, "0000:00:01.1", "0x060400", r"\_SB_.PCI0.GPP0")
+    _pci(tmp_path, "0000:00:01.1/0000:01:00.0", "0x060400", r"\_SB_.PCI0.GPP0.SWUS")
+    _pci(tmp_path, "0000:00:01.1/0000:01:00.0/0000:02:00.0", "0x060400", r"\_SB_.PCI0.GPP0.SWUS.SWDS")
+    _pci(tmp_path, "0000:00:01.1/0000:01:00.0/0000:02:00.0/0000:03:00.0", "0x038000",
+         r"\_SB_.PCI0.GPP0.SWUS.SWDS.VGA_")
+    assert xgm_live.off_needs_restart() is None

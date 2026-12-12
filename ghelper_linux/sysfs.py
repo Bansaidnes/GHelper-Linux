@@ -11,6 +11,7 @@ path against a strict allowlist. With a fake ROOT the helper is never invoked.
 from __future__ import annotations
 
 import glob as _glob
+import errno
 import os
 import shutil
 import subprocess
@@ -101,19 +102,31 @@ def run_helper(*args) -> str:
     return r.stdout.strip()
 
 
+def write_once(real: str, value) -> None:
+    """One write() to a sysfs file. A buffered text file sends a failed write again when it is closed, so a refused
+    firmware call ran twice (issue #1)."""
+    data = str(value).encode()
+    fd = os.open(real, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666)    # the flags open("w") uses
+    try:
+        n = os.write(fd, data)
+    finally:
+        os.close(fd)
+    if n != len(data):
+        raise OSError(5, f"short write to {real}")
+
+
 def write(path: str, value) -> None:
     """Write ``value`` to a sysfs file; escalate through the root helper if needed."""
     val = str(value)
     real = p(path)
     if os.access(real, os.W_OK):
         try:
-            with open(real, "w") as f:
-                f.write(val)
+            write_once(real, val)
             return
         except OSError as e:
-            if ROOT:
+            if ROOT or e.errno not in (errno.EACCES, errno.EPERM):    # the kernel refused: writing again repeats it
                 raise SysfsError(f"write {path}: {e}") from e
-            # fall through to the helper (e.g. EACCES despite access())
+            # fall through to the helper (EACCES despite access())
     if ROOT:
         raise SysfsError(f"{path} not writable (fake root; helper disabled)")
     run_helper("write", path, val)

@@ -74,6 +74,12 @@ XGM_TIP = "XG Mobile toggle works only in Standard mode"
 XGM_SETTLE_MS = 15000            # ToggleXGM waits 15 s for the eGPU to appear or go away
 PARTIAL_TEXT = ("The XG Mobile is on, but the firmware didn't finish the switch by itself, so it will only switch "
                 "off after a restart. The XG Mobile stays on through the restart.")
+EJECT_ON_TEXT = ("The XG Mobile is on. Because it was switched on without a reboot, it can only be switched off "
+                 "after a restart. When you want it off, restart with the XG Mobile on (it stays on), then switch "
+                 "it off.")
+EJECT_OFF_TEXT = ("The XG Mobile can't be switched off without a restart this time. It was switched on without a "
+                  "reboot, and since then the firmware's request to release its GPU can't reach Linux. Restart with "
+                  "the XG Mobile on (it stays on), then switch it off.")
 RESTART_TEXT = ("The XG Mobile was switched on in this boot without the firmware finishing it, so it can't be "
                 "switched off yet. Restart the laptop with the XG Mobile on (it stays on), then switch it off.")
 
@@ -272,8 +278,9 @@ class GpuSection(Section):
         from ...backend import screenpad, xgm, xgm_live
         from ..peripherals_widgets import Background
         on = not screenpad.xg_active()
-        if not on and xgm_live.partial():     # the helper would refuse: stop no apps and wait for no firmware
-            QMessageBox.information(self, "XG Mobile", RESTART_TEXT)
+        why = None if on else xgm_live.off_needs_restart()
+        if why:                         # the helper would refuse: stop no apps and wait for no firmware
+            QMessageBox.information(self, "XG Mobile", RESTART_TEXT if why == "partial" else EJECT_OFF_TEXT)
             self.refresh()
             return
         if not on:
@@ -327,8 +334,9 @@ class GpuSection(Section):
         if ok and on:
             xgm.init(bool(self.ctl.cfg.get("xmg_light", 1)))
             QTimer.singleShot(XGM_SETTLE_MS, self._xgm_settled)
-            if xgm_live.partial():
-                QMessageBox.information(self, "XG Mobile", PARTIAL_TEXT)
+            why = xgm_live.off_needs_restart()
+            if why:
+                QMessageBox.information(self, "XG Mobile", PARTIAL_TEXT if why == "partial" else EJECT_ON_TEXT)
         elif not ok and xgm_live.last_code in (xgm_live.NOT_LIVE, xgm_live.NEEDS_RESTART):
             QMessageBox.information(self, "XG Mobile", f"{msg}.")
         elif not ok and xgm_live.last_code == xgm_live.UNKNOWN:
