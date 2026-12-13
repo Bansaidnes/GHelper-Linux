@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
 
 from ..backend.sensors import Snapshot
@@ -170,6 +170,28 @@ class SettingsWindow(QWidget):
         self.refresh()
         self.ev.set_interval(2000)
         super().showEvent(e)
+        self._refits = 0
+        QTimer.singleShot(0, self.fit)          # sizes are only final once the shown window has been polished
+
+    def resizeEvent(self, e):
+        # The compositor's first configure can arrive after the fit and shrink the window back. Fit again a few
+        # times per show (never more, so a screen too short for the window can't start a resize loop).
+        super().resizeEvent(e)
+        if self.isVisible() and e.size().height() < self.sizeHint().height() and getattr(self, "_refits", 5) < 5:
+            self._refits += 1
+            QTimer.singleShot(50, self.fit)
+
+    def event(self, e):
+        # a section appeared, grew or changed its text: fit at once instead of waiting for the 2 s sensor tick
+        if e.type() == QEvent.LayoutRequest and not getattr(self, "_fit_queued", False):
+            self._fit_queued = True
+            QTimer.singleShot(0, self._queued_fit)
+        return super().event(e)
+
+    def _queued_fit(self):
+        self._fit_queued = False
+        if self.isVisible():
+            self.fit()
 
     def hideEvent(self, e):
         self.ev.set_interval(10000)  # keep background checks cheap while hidden
@@ -192,6 +214,10 @@ class SettingsWindow(QWidget):
         h = self.sizeHint().height()
         if h > 0 and h != self.height():
             self.setFixedHeight(h)
+            # The compositor's first configure can put the old height back after the fixed height changed; the
+            # fixed height then already equals h, setFixedHeight does nothing, and the window stays squashed until
+            # it's hidden and shown again. Ask for the size explicitly.
+            self.resize(self.width(), h)
 
     def refresh_sensors(self):
         self.ev.poll()
