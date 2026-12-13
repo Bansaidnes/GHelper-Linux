@@ -90,6 +90,11 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.0" date="2026-12-13">
+      <description>
+        <p>GPU Power works on the ROG Zephyrus G16 (GU605CW) with the regular kernel, with Windows' full range. Mode switches no longer flash Silent for half a second, Eyecare and Vivid work on KDE Plasma 6.8, and the main window is no longer squashed on first launch.</p>
+      </description>
+    </release>
     <release version="0.5.19" date="2026-12-12">
       <description>
         <p>The overlay now shows over fullscreen games on KDE, and its FPS counter works through MangoHud. Dropdowns no longer change when you scroll past them, and power limits outside the firmware's range are adjusted instead of failing.</p>
