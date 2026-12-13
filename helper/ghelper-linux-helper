@@ -7,6 +7,7 @@ the unprivileged app sends is trusted.
   ghelper-linux-helper boost <0|1>                       CPU boost off/on (intel_pstate or cpufreq/boost)
   ghelper-linux-helper tgp-raw <watts>                   GPU Power added to the base TGP, written to the firmware
       through asus-nb-wmi debugfs (GU605CW, unlocked kernels only; 0..GPU max - base - Dynamic Boost max)
+  ghelper-linux-helper tgp-raw-probe                     read-only: prints "<current> <max>" if tgp-raw can work
   ghelper-linux-helper serial                            print the laptop serial number
   ghelper-linux-helper restore                           re-apply saved NVIDIA settings (boot/resume)
   ghelper-linux-helper write <path> <value>              write one allowlisted ASUS/power sysfs attribute
@@ -164,7 +165,11 @@ def _int(path, default=None):
 
 
 def raw_tgp_max() -> int:
-    """Upstream's slider maximum: the GPU's power maximum - base TGP - Dynamic Boost maximum."""
+    """Upstream's slider maximum: the GPU's power maximum - base TGP - Dynamic Boost maximum. Read once through
+    NVML and kept in the state file: opening NVML wakes a suspended dGPU, and this runs on every mode change."""
+    saved = load_state().get("raw_tgp_max")
+    if isinstance(saved, int) and 0 <= saved <= 120:
+        return saved
     base = _int(f"{ARMOURY_ATTRS}/nv_base_tgp/current_value")
     boost = _int(f"{ARMOURY_ATTRS}/nv_dynamic_boost/max_value", 25)
     top = None
@@ -178,7 +183,12 @@ def raw_tgp_max() -> int:
         pass
     if not base or not top:
         return RAW_TGP_FALLBACK_MAX
-    return max(0, min(top - base - boost, 120))
+    value = max(0, min(top - base - boost, 120))
+    try:
+        save_state(raw_tgp_max=value)
+    except OSError:
+        pass
+    return value
 
 
 def _wmi_debug(name, value=None):
@@ -190,31 +200,57 @@ def _wmi_debug(name, value=None):
         f.write(value)
 
 
-def set_raw_tgp(value: int):
+def _raw_tgp_checks():
     board = _read("/sys/class/dmi/id/board_name") or ""
     if not any(b in board for b in RAW_TGP_BOARDS):
         raise WriteRefused(f"raw GPU Power isn't enabled for {board or 'this laptop'}")
     level = lockdown_level()
     if level != "none":
         die(f"GPU Power is locked: the kernel runs in lockdown mode ({level})", 5)
+    if not os.path.isdir(rp(WMI_DEBUG)):
+        die("asus-nb-wmi debugfs isn't available (debugfs not mounted or asus-nb-wmi not loaded)", 6)
+
+
+def _wmi_lock():
+    import fcntl
+    os.makedirs(rp("/run/ghelper-linux"), exist_ok=True)
+    lock = open(rp("/run/ghelper-linux/wmi-debug.lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)          # dev_id and ctrl_param are shared: one caller at a time
+    return lock
+
+
+def _dsts_tgp():
+    """The firmware's current value (DSTS: ACBT / 8 with the presence bit), or None if it doesn't answer."""
+    _wmi_debug("dev_id", f"{TGP_DEV:#x}")
+    m = re.search(r"=\s*(0x[0-9a-fA-F]+|\d+)", _wmi_debug("dsts"))
+    v = int(m.group(1), 0) if m else 0
+    if v > 0x1FFFF or not v & 0x10000:      # 0xFFFFFFFE: the firmware doesn't know the ID
+        return None
+    return v & 0xFFFF
+
+
+def probe_raw_tgp():
+    _raw_tgp_checks()
+    with _wmi_lock():
+        cur = _dsts_tgp()
+    if cur is None:
+        die("the firmware doesn't report GPU Power (DSTS 0x00120098)", 6)
+    print(cur, raw_tgp_max())
+
+
+def set_raw_tgp(value: int):
+    _raw_tgp_checks()
     top = raw_tgp_max()
     if not 0 <= value <= top:
         raise WriteRefused(f"GPU Power {value} outside 0..{top}")
-    if not os.path.isdir(rp(WMI_DEBUG)):
-        die("asus-nb-wmi debugfs isn't available (debugfs not mounted or asus-nb-wmi not loaded)", 6)
-    import fcntl
-    os.makedirs(rp("/run/ghelper-linux"), exist_ok=True)
-    with open(rp("/run/ghelper-linux/wmi-debug.lock"), "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)      # dev_id and ctrl_param are shared: one caller at a time
+    with _wmi_lock():
         _wmi_debug("dev_id", f"{TGP_DEV:#x}")
         _wmi_debug("ctrl_param", f"{value:#x}")
         out = _wmi_debug("devs")
         m = re.search(r"=\s*(0x[0-9a-fA-F]+|\d+)", out)
         if not m or int(m.group(1), 0) != 1:
             die(f"firmware refused GPU Power {value}: {out.strip()}")
-        _wmi_debug("dev_id", f"{TGP_DEV:#x}")
-        back = re.search(r"=\s*(0x[0-9a-fA-F]+|\d+)", _wmi_debug("dsts"))
-    got = int(back.group(1), 0) & 0xFFFF if back else None
+        got = _dsts_tgp()
     if got != value:
         die(f"GPU Power reads back {got} after writing {value}")
 
@@ -1587,6 +1623,13 @@ def main(argv):
         except OSError as e:
             die(f"GPU Power write failed: {e}")
         print(f"GPU Power: base + {watts} W")
+    elif argv == ["tgp-raw-probe"]:
+        try:
+            probe_raw_tgp()
+        except WriteRefused as e:
+            die(f"refused: {e}", 3)
+        except OSError as e:
+            die(f"GPU Power check failed: {e}")
     elif argv == ["serial"]:  # Updates window shows the serial (root-only in sysfs)
         with open("/sys/class/dmi/id/product_serial") as f:
             print(f.read().strip())

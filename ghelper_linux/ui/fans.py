@@ -550,6 +550,12 @@ class FansWindow(QWidget):
             if self.ctl.raw_tgp() == "locked" and power.lockdown_by_eac():
                 why = ("Your GPU wattage is locked down by the EAC (anti-cheat) kernel, so the GPU always runs at "
                        "full power. To change it, boot the regular CachyOS kernel.")
+            elif self.ctl.raw_tgp() == "unavailable":
+                err = getattr(self.ctl, "raw_tgp_error", "")
+                why = ("Your kernel allows changing GPU Power, but the app's system files are out of date. Accept "
+                       "the system-files update when the app offers it, then restart the app."
+                       if err.startswith("Root helper for G-Helper Linux") or "unknown" in err.lower() else
+                       f"GPU Power couldn't be unlocked: {err or 'the root helper failed'}.")
             elif self.ctl.raw_tgp() == "locked":
                 why = ("Your GPU wattage is locked down by the kernel's lockdown mode, so the GPU always runs at "
                        "full power. To change it, boot a kernel without lockdown.")
@@ -1143,6 +1149,8 @@ class FansWindow(QWidget):
                 continue
             lo, hi, default = self.ctl.limit_range(key)
             cur = lim.get(key)
+            if key == "nv_tgp" and self.ctl.raw_tgp() == "raw":     # the firmware's own value, 0..max
+                cur = lim.get("nv_tgp_raw", getattr(self.ctl, "raw_tgp_now", default))
             if cur is None:
                 try:
                     cur = self.ctl.armoury.get(attr).value
@@ -1184,7 +1192,10 @@ class FansWindow(QWidget):
         if key in self.cpu_rows:                         # SavePower: every visible CPU limit
             for k in self.cpu_keys:
                 lim[k] = int(self.cpu_rows[k].value())
-        lim[key] = int(value)
+        if key == "nv_tgp" and self.ctl.raw_tgp() == "raw":
+            lim["nv_tgp_raw"] = int(value)               # watts over the base, apart from the kernel's 80-110
+        else:
+            lim[key] = int(value)
         mc = self.mc()
         if key in self.cpu_rows and not mc.get("auto_apply_power"):
             mc["auto_apply_power"] = True               # moving a power slider means "use it"

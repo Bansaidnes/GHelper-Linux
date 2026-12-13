@@ -255,7 +255,23 @@ def test_tgp_raw_fails_when_the_firmware_disagrees(helper, fake, monkeypatch):
     assert e.value.code == 1
 
 
-def test_tgp_raw_max_without_nvml_uses_upstreams_fallback(helper, fake, monkeypatch):
+def test_tgp_raw_max_without_nvml_uses_upstreams_fallback(helper, fake, monkeypatch, tmp_path):
     fake("gu605cw")
+    monkeypatch.setattr(helper, "STATE", str(tmp_path / "gpu.json"))
     monkeypatch.setattr(helper, "nvml", lambda: (_ for _ in ()).throw(SystemExit(1)))
     assert helper.raw_tgp_max() == helper.RAW_TGP_FALLBACK_MAX
+    helper.save_state(raw_tgp_max=75)                 # read once through NVML, then kept
+    assert helper.raw_tgp_max() == 75
+
+
+def test_tgp_raw_probe_is_read_only(helper, fake, monkeypatch, capsys):
+    root = fake("gu605cw")
+    d = _wmi(root, 20)
+    monkeypatch.setattr(helper, "raw_tgp_max", lambda: 75)
+    helper.probe_raw_tgp()
+    assert capsys.readouterr().out.split() == ["20", "75"]
+    assert (d / "ctrl_param").read_text() == "0x00000000\n"       # nothing written but the selector
+    (d / "dsts").write_text("DSTS(0x120098) = 0xfffffffe\n")      # the firmware doesn't know the ID
+    with pytest.raises(SystemExit) as e:
+        helper.probe_raw_tgp()
+    assert e.value.code == 6

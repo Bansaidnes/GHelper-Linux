@@ -546,13 +546,35 @@ def test_raw_tgp_bypasses_the_kernel_range(ctl, monkeypatch):
     sent = []
     monkeypatch.setattr(controller_mod().sysfs, "ROOT", "")     # past the simulation guard
     monkeypatch.setattr(controller_mod().nvgpu, "_helper", lambda *a: sent.append(a) or "")
+    monkeypatch.setattr(controller_mod().sensors, "on_battery", lambda: False)
     assert c.limit_range("nv_tgp") == (0, 75, 20)
-    c.mode_limits(c.mode())["nv_tgp"] = 110                     # saved under the kernel's 80-110 range
+    lim = c.mode_limits(c.mode())
+    lim["nv_tgp"] = 110                                         # an old value in the kernel's 80-110 units
+    c.set_gpu_power(c.mode())
+    assert sent == []                                           # never sent as watts over the base
+    assert not [x for x in c.log if x[:2] == ("limit", "nv_tgp")]   # nor written to asus-armoury
+    lim["nv_tgp_raw"] = 90
     c.set_gpu_power(c.mode())
     assert sent == [("tgp-raw", 75)]                            # clamped to the Windows range, through the helper
-    assert not [x for x in c.log if x[:2] == ("limit", "nv_tgp")]   # asus-armoury's nv_tgp is left alone
     c.set_gpu_power(c.mode())
     assert sent[-1] == ("tgp-raw", 75) and len(sent) == 2        # rewritten every time: the firmware resets it
+    monkeypatch.setattr(controller_mod().sensors, "on_battery", lambda: True)
+    c.set_gpu_power(c.mode())
+    assert len(sent) == 2                                       # on battery the firmware's value stays
+
+
+def test_raw_tgp_probe_failure_greys_it_out(ctl, monkeypatch):
+    c = ctl(keys={"nv_tgp": 110, "nv_base_tgp": 80, "nv_dynamic_boost": 20})
+    monkeypatch.setattr(controller_mod().sysfs, "ROOT", "")
+    monkeypatch.setattr(power, "raw_tgp_state", lambda m: "raw")
+
+    def old_helper(*a):
+        raise RuntimeError("Root helper for G-Helper Linux (run through pkexec). ...")
+    monkeypatch.setattr(controller_mod().nvgpu, "_helper", old_helper)
+    assert c.raw_tgp() == "unavailable" and c.raw_tgp_error.startswith("Root helper")
+    c2 = ctl(keys={"nv_tgp": 110, "nv_base_tgp": 80, "nv_dynamic_boost": 20})
+    monkeypatch.setattr(controller_mod().nvgpu, "_helper", lambda *a: "20 75")
+    assert c2.raw_tgp() == "raw" and c2.raw_tgp_now == 20 and c2.raw_tgp_range() == (0, 75, 20)
 
 
 def test_raw_tgp_never_reaches_pkexec_on_simulated_hardware(ctl, monkeypatch):

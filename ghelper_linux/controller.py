@@ -525,24 +525,37 @@ class Controller:
             if lim.get(key) is None or not power.resolve(key, keys):
                 continue
             if key == "nv_tgp" and self.raw_tgp() == "raw":
-                self.set_raw_tgp(int(lim[key]))
-                continue
+                continue                       # raw GPU Power is saved under its own key (below)
             try:
                 self.set_limit(key, int(lim[key]))
             except Exception as e:  # noqa: BLE001
                 log.warning("limit %s: %s", key, e)
+        if lim.get("nv_tgp_raw") is not None and self.raw_tgp() == "raw":
+            self.set_raw_tgp(int(lim["nv_tgp_raw"]))    # last: after Dynamic Boost and the fan curves
 
     # ------------------------------------------------------------ GPU Power through the firmware's own setter
     def raw_tgp(self) -> str | None:
         """"raw" where GPU Power goes through the root helper's tgp-raw (the full Windows range), "locked" where
-        kernel lockdown (the anti-cheat kernel) hides the interface it needs, None where it isn't needed."""
+        kernel lockdown (the anti-cheat kernel) hides the interface it needs, "unavailable" where the kernel
+        allows it but the helper can't (out-of-date system files, no debugfs), None where it isn't needed.
+        Saved raw values live under limits["nv_tgp_raw"], apart from the kernel's 80-110 nv_tgp."""
         if not hasattr(self, "_raw_tgp_state"):
-            self._raw_tgp_state = power.raw_tgp_state(self.model)
+            state = power.raw_tgp_state(self.model)
+            self.raw_tgp_error = ""
+            if state == "raw" and not sysfs.ROOT:
+                try:                           # read-only: the helper answers only if a write would work
+                    cur, top = (int(x) for x in nvgpu._helper("tgp-raw-probe").split()[:2])
+                    self.raw_tgp_now, self._raw_tgp_top = cur, top
+                    self.cfg["raw_tgp_max"] = top
+                except Exception as e:  # noqa: BLE001
+                    state, self.raw_tgp_error = "unavailable", str(e).strip()
+                    log.warning("GPU Power through the firmware: %s", self.raw_tgp_error)
+            self._raw_tgp_state = state
         return self._raw_tgp_state
 
     def raw_tgp_range(self) -> tuple[int, int, int]:
         """(0, max, default) in watts added to the base, max as upstream: GPU maximum - base - Dynamic Boost max."""
-        top = getattr(self, "_raw_tgp_top", None)
+        top = getattr(self, "_raw_tgp_top", None) or self.cfg.get("raw_tgp_max")
         if top is None:
             gpu_max = base = boost = None
             if nvgpu.gpu_present():
@@ -567,6 +580,12 @@ class Controller:
         resets it on a profile switch (Silent/Balanced 0, Turbo 20) and a fan-curve write (30)."""
         lo, hi, _ = self.raw_tgp_range()
         v = min(max(int(value), lo), hi)
+        if again and getattr(self, "_raw_tgp_timer", None):
+            self._raw_tgp_timer.cancel()          # a newer apply replaces the pending re-write
+            self._raw_tgp_timer = None
+        if sensors.on_battery():                   # the firmware's value is the charger's (ACBT); asus-armoury
+            log.info("GPU Power: on battery, left to the firmware")   # has no GPU Power on battery either
+            return
         if sysfs.ROOT:                           # simulated hardware: never reach pkexec
             log.info("GPU Power (simulated): base + %d W", v)
             return
@@ -580,6 +599,7 @@ class Controller:
             # once more after it
             t = threading.Timer(3.0, self.set_raw_tgp, args=(v, False))
             t.daemon = True
+            self._raw_tgp_timer = t
             t.start()
 
     # ------------------------------------------------------------ AMD (ModeControl.SetRyzen / AutoRyzen)
