@@ -289,7 +289,7 @@ class SliderRow(QWidget):
         """Show the "i" icon with this explanation (None hides it). Blank lines split paragraphs; the tooltip is
         rich text in a fixed-width cell so it wraps instead of running across the screen."""
         import html
-        paras = "".join(f"<p>{html.escape(t.strip())}</p>" for t in (text or "").split("\n\n") if t.strip())
+        paras = "".join(f"<p>{html.escape(t.strip(), quote=False)}</p>" for t in (text or "").split("\n\n") if t.strip())
         self.info.setToolTip(f"<table width='{px(520)}'><tr><td>{paras}</td></tr></table>" if text else "")
         self.info.setAccessibleName(" ".join((text or "").split()))
         self.info.setVisible(bool(text))
