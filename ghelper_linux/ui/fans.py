@@ -547,9 +547,9 @@ class FansWindow(QWidget):
         if power.tgp_pinned(base, lo, cap, added):
             r.s.setEnabled(False)
             r.setToolTip("")
-            r.set_info(f"Linux can't lower GPU power on this laptop: even its lowest setting runs the GPU at "
-                       f"full power. Windows G-Helper can go lower.\n\n"
-                       f"To use less power, lower Core Clock Limit.")
+            r.set_info("Linux can't lower GPU power on this laptop, even its lowest setting runs the GPU at "
+                       "full power.\n\n"
+                       "To use less power, lower Core Clock Limit.")
         else:
             r.s.setEnabled(True)
             r.set_info(None)

@@ -259,7 +259,7 @@ def boost_text(value: int) -> str:
 
 # Models measured to add nv_tgp on top of the base even though the kernel's range starts at the base:
 # on a GU605CW (kernel range 80-110) a raw sweep gave 20 -> 90 W, 40 -> 124, 60 -> 143, 75 and up -> ~164 W.
-TGP_ADDED_MODELS = ("GU605C",)
+TGP_ADDED_MODELS = ("GU605CW",)
 
 
 def tgp_cap(gpu_max_w: int | None, boost_max_w: int | None) -> int | None:
