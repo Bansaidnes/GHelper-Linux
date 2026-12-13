@@ -1,7 +1,7 @@
 """Live readings for the overlay: everything HardwareOverlay shows, read from /proc and /sys (no root).
 
 CPU package power (RAPL energy_uj) is root-only on current kernels, so it is shown only when it can be read.
-FPS needs a frame-timing source (ETW on Windows); on Linux the MangoHud overlay does that, see docs/not-ported/shell.md.
+FPS needs a frame-timing source (ETW on Windows); on Linux it comes from MangoHud's log, see mangohud.py.
 """
 from __future__ import annotations
 

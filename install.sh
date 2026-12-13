@@ -59,6 +59,7 @@ dep_hints() {
 if [[ "${1:-}" == "--uninstall" ]]; then
   pkill -f "python3 (-[EsI] )*-m ghelper_linux( |$)" 2>/dev/null || true   # git or AppImage copy
   PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.shortcuts --remove 2>/dev/null || true   # GNOME custom keybindings
+  PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.kwin --remove 2>/dev/null || true       # KDE overlay window rule
   rm -rf "$HOME/.local/lib/ghelper-linux"
   rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$HOME/.config/autostart/ghelper-linux.desktop"
   rm -f "$KWIN_ENV" "$KWIN_DROPIN"

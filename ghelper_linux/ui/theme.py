@@ -448,9 +448,24 @@ class ColorButton(RButton):
             x -= size + 3
 
 
+class Combo(QComboBox):
+    """A combo box the mouse wheel only changes once it has been clicked: Qt's own changes its value under a
+    wheel scroll that only meant to scroll the window (a scroll up through Extra set the game mode to Silent)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.StrongFocus)
+
+    def wheelEvent(self, e):
+        if self.hasFocus():
+            super().wheelEvent(e)
+        else:
+            e.ignore()                       # pass it on to the scrolling parent
+
+
 def combo(height=20) -> QComboBox:
     """RComboBox: 40 Designer px tall."""
-    c = QComboBox()
+    c = Combo()
     c.setFixedHeight(height)
     return c
 

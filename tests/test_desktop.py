@@ -587,3 +587,61 @@ def test_qt_tools_run_without_offscreen_platform(monkeypatch):
     d.internal()
     d.clamshell()
     assert envs and all(e is not None and "QT_QPA_PLATFORM" not in e and "QT_SCALE_FACTOR" not in e for e in envs)
+
+
+class RulesRC:
+    """Stateful kreadconfig6/kwriteconfig6 for kwinrulesrc."""
+    def __init__(self, ini=None):
+        self.ini = ini or {}
+        self.calls = []
+
+    def __call__(self, cmd, *a, **k):
+        self.calls.append(cmd)
+        out = ""
+        if cmd[0] in ("kreadconfig6", "kwriteconfig6"):
+            g, key = cmd[cmd.index("--group") + 1], cmd[cmd.index("--key") + 1]
+            if cmd[0] == "kreadconfig6":
+                out = self.ini.get(g, {}).get(key, "")
+            elif cmd[-1] == "--delete":
+                self.ini.get(g, {}).pop(key, None)
+            else:
+                self.ini.setdefault(g, {})[key] = cmd[-1]
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+
+def test_kde_overlay_rule_added_once_and_keeps_other_rules(monkeypatch):
+    from ghelper_linux.desktop.kde import OVERLAY_RULE, OVERLAY_RULE_ID
+    rc = RulesRC({"General": {"Order": "abc"}, "abc": {"title": "Steam"}})
+    monkeypatch.setattr(subprocess, "run", rc)
+    d = KDE()
+    assert d.ensure_overlay_rule() is True
+    assert rc.ini["General"] == {"Order": f"abc,{OVERLAY_RULE_ID}"}       # never the legacy "rules" list
+    assert rc.ini[OVERLAY_RULE_ID] == OVERLAY_RULE and rc.ini["abc"] == {"title": "Steam"}
+    assert ["qdbus6", "org.kde.KWin", "/KWin", "reconfigure"] in rc.calls
+    rc.calls.clear()
+    assert d.ensure_overlay_rule() is False
+    assert not [c for c in rc.calls if c[0] in ("kwriteconfig6", "qdbus6")]
+
+
+def test_kde_overlay_rule_fresh_file_and_legacy_list(monkeypatch):
+    from ghelper_linux.desktop.kde import OVERLAY_RULE_ID
+    rc = RulesRC()
+    monkeypatch.setattr(subprocess, "run", rc)
+    assert KDE().ensure_overlay_rule() is True and rc.ini["General"] == {"Order": OVERLAY_RULE_ID}
+    rc = RulesRC({"General": {"rules": "a,b", "count": "2"}})
+    monkeypatch.setattr(subprocess, "run", rc)
+    assert KDE().ensure_overlay_rule() is True
+    assert rc.ini["General"] == {"rules": f"a,b,{OVERLAY_RULE_ID}", "count": "3"}
+
+
+def test_kde_overlay_rule_repaired_and_removed(monkeypatch):
+    from ghelper_linux.desktop.kde import OVERLAY_RULE, OVERLAY_RULE_ID
+    rc = RulesRC({"General": {"Order": f"x,{OVERLAY_RULE_ID}"}, "x": {"title": "X"},
+                  OVERLAY_RULE_ID: {**OVERLAY_RULE, "layer": "above"}})
+    monkeypatch.setattr(subprocess, "run", rc)
+    d = KDE()
+    assert d.ensure_overlay_rule() is True and rc.ini[OVERLAY_RULE_ID]["layer"] == "popup"
+    assert rc.ini["General"] == {"Order": f"x,{OVERLAY_RULE_ID}"}
+    assert d.remove_overlay_rule() is True
+    assert rc.ini[OVERLAY_RULE_ID] == {} and rc.ini["General"] == {"Order": "x"} and rc.ini["x"] == {"title": "X"}
+    assert d.remove_overlay_rule() is False

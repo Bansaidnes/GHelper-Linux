@@ -478,3 +478,15 @@ def test_asusd_unused_points_spread_to_100():
     assert power.spread_unused(c) == [58, 62, 66, 70, 75, 80, 90, 100, 1, 6, 10, 17, 24, 35, 35, 35]
     full = [20, 25, 39, 48, 59, 68, 80, 96] + [10] * 8
     assert power.spread_unused(full) == full
+
+
+def test_limits_outside_the_firmware_range_are_clamped(ctl):
+    """A Silent limit saved on battery (25 W) is below the charger's minimum: write the nearest allowed value."""
+    c = ctl()
+    c.armoury.get = lambda k: asusd.Limit(k, c.armoury.vals[k], 45, 85, 85)
+    c.set_limit("ppt_pl1_spl", 25)
+    c.set_limit("ppt_pl2_sppt", 200)
+    assert ("limit", "ppt_pl1_spl", 45) in c.log and ("limit", "ppt_pl2_sppt", 85) in c.log
+    c.log.clear()
+    c.set_limit("ppt_pl1_spl", 30)                     # clamps to 45 again, which is already set: no write
+    assert c.log == []

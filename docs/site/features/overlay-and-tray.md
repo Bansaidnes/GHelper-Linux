@@ -13,7 +13,7 @@ The overlay reads from `/proc`, `/sys` and the GPU driver. It needs no root righ
 
 | Block | Content |
 | --- | --- |
-| FPS | Always shows `--`. Linux has no frame-timing source here. Use MangoHud if you need a frame counter. |
+| FPS | From MangoHud, in games set up for it (see [FPS from MangoHud](#fps-from-mangohud)). Other games show `--`. |
 | Temperatures | CPU and GPU temperature. |
 | Fan | CPU and GPU fan speed in RPM. |
 | Chart | A 60-sample history of CPU and GPU power. |
@@ -77,7 +77,16 @@ The state is saved as `overlay` in the config, so the overlay returns the next t
 
 ### Placement
 
-The overlay sits in one of four corners, 10 pixels from the edge. It cannot be dragged. On KDE Wayland a KWin script places it and keeps it on top. On other compositors only the Qt window hints apply, so the overlay may not stay on top or sit in the right place. See [Not ported](reference/not-ported.md).
+### FPS from MangoHud
+
+Only something running inside a game can count its frames, so the FPS counter comes from [MangoHud](https://github.com/flightlessmango/MangoHud). Games run it with G-Helper's MangoHud config (`~/.local/state/ghelper-linux/mangohud/ghelper.conf`), which makes its display invisible and logs each frame's time 20 times a second. The overlay shows the average FPS over the last 1.5 seconds. Logs are deleted 5 minutes after the game closes. Overlay → **FPS setup** shows what to do:
+
+- **Steam games:** paste the launch option it shows into the game's Properties → Launch Options. If the game already has launch options, put them in front of `%command%`.
+- **Sober (Roblox):** **Set up Sober** installs the MangoHud Vulkan layer for Flatpak from Flathub and turns it on for Sober only (`flatpak override --user`). **Remove from Sober** turns it off again. Restart Sober afterwards.
+
+Your own MangoHud settings aren't changed: games started this way read only G-Helper's config file, not yours. G-Helper keeps that file up to date, so the launch option never needs pasting again.
+
+The overlay sits in one of four corners, 10 pixels from the edge. It cannot be dragged. On KDE Wayland a KWin script places it and keeps it on top, and a KWin window rule ("G-Helper Linux: hardware overlay above fullscreen games", in System Settings → Window Rules) keeps it above fullscreen games too. On other compositors only the Qt window hints apply, so the overlay may not stay on top or sit in the right place. See [Not ported](reference/not-ported.md).
 
 ## Tray icon
 

@@ -12,7 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
-from . import config, layout
+from . import config, layout, mangohud
 from .layout import Flags
 from .sources import Readings, Source, game_running
 
@@ -45,6 +45,8 @@ class Overlay(QWidget):
         self.cpu_hist = [0.0] * HISTORY
         self.gpu_hist = [0.0] * HISTORY
         self.head = 0
+        self.fps: float | None = None
+        self.ticks = 0
         self.flags = Flags()
         self.lay = layout.compute(self.flags, self.scale())
         self.active = False
@@ -92,6 +94,8 @@ class Overlay(QWidget):
     # ------------------------------------------------------------ start / stop
     def start(self):
         self.active = True
+        mangohud.ensure_dir()                                  # MangoHud doesn't create its log folder
+        mangohud.cleanup()
         self.source.reset_power()
         self.refresh_settings()
         self.hidden_for_game = config.is_game_only(self.cfg) and not game_running()
@@ -114,6 +118,11 @@ class Overlay(QWidget):
                 self.setVisible(not hide)
             if hide:
                 return
+        self.ticks += 1
+        if self.flags.fps:
+            self.fps = mangohud.read_fps()
+        if self.ticks % 600 == 0:                              # about every 10 minutes
+            mangohud.cleanup()
         try:
             self.r = self.source.read(need_extra=True)
         except Exception:  # noqa: BLE001
@@ -169,8 +178,9 @@ class Overlay(QWidget):
         s = r.snap
         r2x, r2y = L.row2_x, L.row2_y
 
-        if f.fps:                                              # no frame-timing source on Linux
-            self.text(p, L.fps_x + (L.fps_w - QFontMetricsF(bold).horizontalAdvance("--")) / 2, top_y, "--",
+        if f.fps:                                              # from MangoHud's log; "--" without it
+            t = str(round(self.fps)) if self.fps is not None else "--"
+            self.text(p, L.fps_x + (L.fps_w - QFontMetricsF(bold).horizontalAdvance(t)) / 2, top_y, t,
                       self.gpu_c, bold)
             p.setFont(font)
         if f.names:

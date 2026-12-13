@@ -91,7 +91,7 @@ This table lists the keys that matter most. Values are `0` or `1` for switches, 
 | `gpu_usbc_eco` | Treat a USB-C charger like battery in Optimized mode. |
 | `gpu_mode` | The last GPU mode chosen in the app (`eco` or `standard`). Set again at start on models that need it. |
 | `cw_smart` | With cardwire: Standard uses cardwire's Smart mode instead of Hybrid. |
-| `game_mode` | Switch the performance mode while a game runs on AC. |
+| `game_mode` | Switch the performance mode while a game runs on AC. Default `false`. |
 | `game_mode_perf` | The mode used while a game runs. Default `turbo`. |
 | `game_apps` | A list of process names (as in `/proc/PID/comm`, at most 15 characters) that count as games, in addition to Steam, Proton and Wine games. |
 | `game_mode_prev` | Set by the app while a game runs: the mode to return to. |

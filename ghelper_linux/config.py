@@ -14,6 +14,7 @@ DEFAULTS = {
     "gpu_stop_apps": True,        # Eco stops the apps holding the dGPU without asking (toggle in Extra)
     "screen_auto": False,         # Auto refresh: 60 Hz on battery, max on AC
     "fan_rpm": False,             # header shows RPM instead of %
+    "game_mode": False,           # Extra: switch mode while a game runs (off unless the user turns it on)
     "kbd_brightness_ac": 3,
     "kbd_brightness_battery": 1,
     # per mode ("silent"/"balanced"/"turbo"): {"auto_apply_power": bool, "limits": {key: value},

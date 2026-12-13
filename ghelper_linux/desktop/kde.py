@@ -18,6 +18,13 @@ log = logging.getLogger("ghelper")
 COMPONENT, FRIENDLY = "ghelper-linux.desktop", "G-Helper Linux"
 SCRIPT = Path(__file__).resolve().parent.parent / "kwin" / "place.js"
 SCRIPT_NAME = "ghelper-linux-placement"
+# KWin keeps "keep above" windows below an active fullscreen window, so the overlay vanished under fullscreen games.
+# This window rule puts the overlay window (matched by its title) in the layer just above fullscreen windows.
+OVERLAY_RULE_ID = "ghelper-linux-overlay"
+OVERLAY_RULE = {"Description": "G-Helper Linux: hardware overlay above fullscreen games",
+                "title": "^G-Helper Overlay @", "titlematch": "3",              # 3 = regular expression
+                "wmclass": "^(ghelper-linux|python3)$", "wmclassmatch": "3",
+                "layer": "popup", "layerrule": "2"}                             # 2 = force
 
 
 def strip_ansi(s: str) -> str:
@@ -172,6 +179,61 @@ class KDE(Desktop):
             raise DisplayError(f"kwinrc {group}/{key}: {e}") from e
         return value
 
+    def _rules(self, group: str, key: str, value: str | None = None, delete: bool = False) -> str:
+        """kwinrulesrc: KWin's window rules."""
+        base = ["--file", "kwinrulesrc", "--group", group, "--key", key]
+        try:
+            if value is None and not delete:
+                return subprocess.run(["kreadconfig6", *base], capture_output=True, text=True, env=qt_env(),
+                                      timeout=KDE_TIMEOUT_S).stdout.strip()
+            subprocess.run(["kwriteconfig6", *base, *(["--delete"] if delete else [value])], check=True,
+                           env=qt_env(), timeout=KDE_TIMEOUT_S)
+        except (OSError, subprocess.SubprocessError) as e:
+            raise DisplayError(f"kwinrulesrc {group}/{key}: {e}") from e
+        return value or ""
+
+    def _rule_lists(self) -> tuple[list[str], list[str]]:
+        """(Order, legacy rules). KWin 6 keeps the rule order in General/Order and picks up any rule group missing
+        from it by itself. Never write the legacy "rules" list unless it is already there: when it is set, KWin
+        deletes every rule group it doesn't name."""
+        def split(key):
+            return [r for r in self._rules("General", key).split(",") if r]
+        return split("Order"), split("rules")
+
+    def ensure_overlay_rule(self) -> bool:
+        """Add (or repair) the overlay's window rule; True when kwinrulesrc changed. Other rules stay as they are."""
+        order, legacy = self._rule_lists()
+        listed = OVERLAY_RULE_ID in (legacy if legacy else order)
+        if listed and all(self._rules(OVERLAY_RULE_ID, k) == v for k, v in OVERLAY_RULE.items()):
+            return False
+        for k, v in OVERLAY_RULE.items():
+            self._rules(OVERLAY_RULE_ID, k, v)
+        if not listed:
+            if legacy:                                  # an older KWin's list: keep it complete
+                self._rules("General", "rules", ",".join([*legacy, OVERLAY_RULE_ID]))
+                self._rules("General", "count", str(len(legacy) + 1))
+            else:
+                self._rules("General", "Order", ",".join([*order, OVERLAY_RULE_ID]))
+        self._reconfigure()
+        return True
+
+    def remove_overlay_rule(self) -> bool:
+        """Uninstall: drop the rule and its entry in the rule list."""
+        order, legacy = self._rule_lists()
+        present = bool(self._rules(OVERLAY_RULE_ID, "title"))
+        if not present and OVERLAY_RULE_ID not in order + legacy:
+            return False
+        for k in OVERLAY_RULE:
+            self._rules(OVERLAY_RULE_ID, k, delete=True)
+        if OVERLAY_RULE_ID in order:
+            self._rules("General", "Order", ",".join(r for r in order if r != OVERLAY_RULE_ID))
+        if OVERLAY_RULE_ID in legacy:
+            rest = [r for r in legacy if r != OVERLAY_RULE_ID]
+            self._rules("General", "rules", ",".join(rest))
+            self._rules("General", "count", str(len(rest)))
+        self._reconfigure()
+        return True
+
     def _reconfigure(self):
         try:
             subprocess.run(["qdbus6", "org.kde.KWin", "/KWin", "reconfigure"], capture_output=True, env=qt_env(),
@@ -249,6 +311,10 @@ class KDE(Desktop):
         return out
 
     def place_windows(self, topmost: bool = False) -> bool:
+        try:
+            self.ensure_overlay_rule()
+        except DisplayError as e:
+            log.info("overlay window rule not written: %s", e)
         try:
             import dbus
             bus = dbus.SessionBus()

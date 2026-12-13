@@ -21,7 +21,7 @@ from ..backend.peripherals.values import (MODE_NAMES, ZONE_NAMES, Debounce, Dire
 from ..services.peripherals import bridge
 from .aura_widgets import pick_color
 from .peripherals_widgets import Background, DpiButton, ExpSlider, commit_on_release
-from .theme import FORE_MAIN, ColorButton, Picture, RButton, Slider, combo, draw_icon, enable, icon, px, title_row
+from .theme import FORE_MAIN, ColorButton, Combo, Picture, RButton, Slider, combo, draw_icon, enable, icon, px, title_row
 from .. import errors
 
 log = logging.getLogger("ghelper")
@@ -504,7 +504,7 @@ class MouseWindow(QWidget):
         ll.addSpacing(px(12))
         for slot, (_src, name) in m.button_slots().items():
             lab = QLabel(name)
-            c = QComboBox()
+            c = Combo()
             c.setFixedHeight(px(40))
             self.fill_binding_combo(c)
             c.activated.connect(lambda _i, slot=slot, c=c: self.on_binding(slot, c))

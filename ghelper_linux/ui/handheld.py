@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QWidget
 
 from ..backend import ally as be
 from ..services.ally import control
-from .theme import Picture, RButton, TrackBar, icon, px
+from .theme import Combo, Picture, RButton, TrackBar, icon, px
 
 log = logging.getLogger("ghelper")
 
@@ -52,7 +52,7 @@ def _pic(parent, name, x, y):
 
 
 def _combo(parent, x, y, w):
-    c = QComboBox(parent)
+    c = Combo(parent)
     c.setGeometry(px(x), px(y), px(w), px(40))
     return c
 

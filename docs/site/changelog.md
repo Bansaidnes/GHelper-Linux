@@ -5,6 +5,14 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+- **The overlay's FPS counter works, through MangoHud:** it used to always show `--`. In games started with MangoHud, the overlay shows their average FPS over the last 1.5 seconds, read from MangoHud's log, with MangoHud's own display made invisible. Overlay → FPS setup shows the Steam launch option to paste, and sets Sober up with one button. The launch option points at a config file G-Helper keeps up to date, so it never needs pasting again.
+- **Dropdowns no longer change when you scroll past them:** scrolling a window with the mouse wheel over a dropdown changed its value. In Extra that could set "While a game runs, switch to" to Silent without you noticing, so games then ran in Silent. A dropdown now only reacts to the wheel after you click it.
+- **Game mode is off unless you turn it on:** it always was by default; the setting is now listed with the defaults so that stays explicit.
+- **Power limits outside the firmware's range are adjusted, not dropped:** a Silent limit set on battery (for example 25 W) is below the minimum on the charger (45 W on a GU605CW), and the write failed with "Invalid argument". The nearest allowed value is used instead.
+- **The overlay now shows over fullscreen games on KDE:** KWin keeps "always on top" windows below an active fullscreen window, so fullscreen Steam/Proton games and Sober covered the overlay. The app now adds a KWin window rule ("G-Helper Linux: hardware overlay above fullscreen games") that puts the overlay in the layer above fullscreen windows. Your other window rules are left as they are, and uninstalling removes it.
+
 ## 0.5.18 (2026-12-12)
 
 - **XG Mobile switch-off stopped at the first try:** switching off stops the apps using the dock's GPU, but the switch checked again before they had fully exited and stopped with "still in use"; a second try worked. The switch now waits a few seconds for them to let go. Reported by KrAzYGEEK32.

@@ -114,11 +114,15 @@ class OverlayConfig(QWidget):
             self.combo_pos.addItem(name)
         self.combo_pos.activated.connect(self.on_position)
         row.addWidget(self.combo_pos, 1)
+        self.btn_fps = RButton("FPS setup", radius=2, height=px(40))
+        self.btn_fps.setToolTip("Set games up so MangoHud feeds the FPS counter")
+        self.btn_fps.clicked.connect(self.fps_setup)
+        row.addWidget(self.btn_fps)
         root.addLayout(row)
 
         hot = QLabel("•  Toggle: tray menu, or ghelper-linux --overlay toggle\n"
                      "•  The overlay sits in one of the four corners (it cannot be dragged on Wayland)\n"
-                     "•  FPS has no source on Linux; use MangoHud for a frame counter")
+                     "•  FPS comes from MangoHud: see FPS setup for the games you want it in")
         hot.setObjectName("dark")
         hot.setWordWrap(True)
         hot.setContentsMargins(px(10), px(14), 0, px(10))
@@ -197,6 +201,10 @@ class OverlayConfig(QWidget):
         self.cfg["overlay_anchor"] = ANCHORS[i][1]
         self.cfg["overlay_offset_x"] = self.cfg["overlay_offset_y"] = 10
         self.changed()
+
+    def fps_setup(self):
+        from .fps_setup import show
+        show(self)
 
     def reset(self):
         config.reset(self.cfg)

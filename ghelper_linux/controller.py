@@ -680,9 +680,17 @@ class Controller:
         every GPU write makes asusd restart nvidia-powerd, and too many restarts make systemd give up on it."""
         attr = power.resolve(key, self.armoury_keys()) or key
         self.ensure_tuning()
-        if self.armoury.get(attr).value == int(value):
+        cur = self.armoury.get(attr)
+        value = int(value)
+        lo, hi = cur.min, cur.max
+        if lo < hi and not lo <= value <= hi:
+            # the firmware's range depends on the power source: a Silent limit saved on battery (25 W) is
+            # below the charger's minimum, and writing it fails with EINVAL. Use the nearest allowed value.
+            log.info("limit %s: %d is outside %d-%d here, using %d", key, value, lo, hi, min(max(value, lo), hi))
+            value = min(max(value, lo), hi)
+        if cur.value == value:
             return
-        self.armoury.set(attr, int(value))
+        self.armoury.set(attr, value)
 
     # ------------------------------------------------------------ battery
     def set_charge_limit(self, pct: int) -> int:

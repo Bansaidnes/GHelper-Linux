@@ -40,6 +40,8 @@ class OverlayController:
 
     def apply(self):
         """Start or stop the window to match the 'overlay' flag (app start)."""
+        from . import mangohud
+        mangohud.refresh()
         if self.enabled:
             self.start()
         else:
