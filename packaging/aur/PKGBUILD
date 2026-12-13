@@ -1,6 +1,6 @@
 # Maintainer: Bansaidnes
 pkgname=ghelper-linux
-pkgver=0.5.18
+pkgver=0.5.19
 pkgrel=1
 pkgdesc="Linux port of G-Helper: control center for ASUS ROG, TUF, Zephyrus, Strix, Flow, Zenbook, Vivobook and ROG Ally"
 arch=('x86_64')
@@ -18,7 +18,7 @@ optdepends=('asusctl: asusd backend (recommended)'
             'nvidia-utils: NVIDIA clock offsets (NVML)'
             'lsp-plugins-lv2: loudness leveller for the Zephyrus G14/G16 speaker tuning')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('7c08ccf4bbd310f0090cf1d17154b60c8c9cd10be3f9882308bc7054eb2a39a6')
+sha256sums=('c78ec6834075f6be92f05d7d640e44452b5794474bc82b05271df4cae6370f08')
 install=ghelper-linux.install
 
 build() {
