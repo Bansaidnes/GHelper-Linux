@@ -121,11 +121,15 @@ def test_model_ranges_and_tgp_text():
     assert power.model_range("nv_dynamic_boost", lim) == (5, 20, 20)
     assert power.model_range("ppt_pl1_spl", lim)[:2] == (5, 150)
     # kernel tables: nv_tgp starts at the base -> total with the extra part
-    assert power.tgp_text(110, 80) == "190W"                      # firmware adds nv_tgp to the base
-    assert power.tgp_text(110, 80, 175) == "175W"                 # ... up to the GPU's own maximum
-    assert power.tgp_text(80, 80, 175) == "160W"
+    cap = power.tgp_cap(175, 20)                                  # upstream: GPU max minus Dynamic Boost
+    assert cap == 155
+    assert power.tgp_text(80, 80, 80, cap, added=True) == "155W"  # GU605CW: added to the 80 W base, pinned
+    assert power.tgp_pinned(80, 80, cap, True)
+    assert power.tgp_text(110, 80, 80) == "110W"                  # unmeasured models: the kernel's total
+    assert not power.tgp_pinned(80, 80, cap, False)
+    assert power.tgp_text(30, 80, 0, cap) == "110W"               # range below the base: base + value
     # upstream semantics (0..75 on top of the base)
-    assert power.tgp_text(25, 80) == "105W"
+    assert power.tgp_text(25, 80, 0) == "105W"
     assert power.tgp_text(25, None, 0) == "25W"
 
 

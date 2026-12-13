@@ -466,8 +466,28 @@ class FansWindow(QWidget):
             self._err("Starting nvidia-powerd", err or f"exit code {code}")
         self.load_gpu_info()
 
+    def _tgp_args(self):
+        r = self.gpu_rows.get("nv_tgp")
+        b = self.gpu_rows.get("nv_dynamic_boost")
+        boost = b.s.maximum() if b and not b.isHidden() else None
+        return (self.base_tgp, r.s.minimum() if r else 0, power.tgp_cap(self.gpu_max_w, boost),
+                self.ctl.model.has(*power.TGP_ADDED_MODELS))
+
     def _tgp_fmt(self, v):
-        return power.tgp_text(v, self.base_tgp, self.gpu_max_w)
+        return power.tgp_text(v, *self._tgp_args())
+
+    def _tgp_tooltip(self):
+        r = self.gpu_rows.get("nv_tgp")
+        base, lo, cap, added = self._tgp_args()
+        if not r or not base:
+            return
+        if power.tgp_pinned(base, lo, cap, added):
+            theme.unavailable(r, f"The GPU already runs at its maximum ({cap} W) at every setting Linux allows "
+                                 f"here, so there's nothing to change. Windows G-Helper can set less.")
+        else:
+            r.setEnabled(True)
+            r.setToolTip(f"How much power the NVIDIA GPU can use: its {base} W base plus this setting, "
+                         f"up to {self._tgp_fmt(r.s.maximum())}.")
 
     def _build_advanced(self) -> QWidget:
         """panelAdvanced: Temp Limit, Undervolting (CPU, iGPU), risk note, Apply, Auto Apply (AMD only)."""
@@ -1057,8 +1077,7 @@ class FansWindow(QWidget):
                     cur = default
             row.set(max(lo, min(hi, int(cur))), lo, hi)
             if key == "nv_tgp" and self.base_tgp:
-                row.setToolTip(f"How much power the NVIDIA GPU can use: its {self.base_tgp} W base plus this "
-                               f"setting, up to {self._tgp_fmt(hi)}.")
+                self._tgp_tooltip()
             elif not row.toolTip() or row.toolTip().startswith("Range"):
                 row.setToolTip(f"Range {lo}-{hi}, default {default}")
         self.check_power.blockSignals(True)
@@ -1255,9 +1274,7 @@ class FansWindow(QWidget):
             r = self.gpu_rows.get("nv_tgp")
             if r and not r.isHidden():
                 r.set(r.value(), r.s.minimum(), r.s.maximum())   # relabel with the GPU's maximum
-                if self.base_tgp:
-                    r.setToolTip(f"How much power the NVIDIA GPU can use: its {self.base_tgp} W base plus this "
-                                 f"setting, up to {self._tgp_fmt(r.s.maximum())}.")
+                self._tgp_tooltip()
             down = nvgpu.powerd_installed() and not nvgpu.powerd_running()
             self.btn_powerd.setVisible(down)
             if down:

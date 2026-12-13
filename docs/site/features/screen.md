@@ -83,8 +83,8 @@ The Visual Mode panel has three drop-down lists. On Windows, G-Helper drives ASU
 What the modes do:
 
 - **Default** applies your gamut and colour temperature.
-- **Vivid** uses the panel's full native gamut. The gamut list is disabled.
-- **Eyecare** sets a warm white of 4500 K. The colour temperature list is disabled.
+- **Vivid** uses the panel's full native gamut. The gamut list is disabled. On KDE Plasma it turns color management off (Wide Color Gamut and the color profile), and switching to another mode puts your settings back. If color management was already off, Vivid looks the same as Default.
+- **Eyecare** sets a warm white of 4500 K, through the desktop's Night Light where it has one. The colour temperature list is disabled.
 - **Disabled** removes the profile and any colour change. Both other lists are disabled.
 
 On Vivobook, Zenbook and ProArt models the visual mode list is Default, Vivid, Manual and Eyecare. Manual uses the colour temperature list.

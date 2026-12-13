@@ -146,7 +146,9 @@ The range comes from the firmware. If the firmware gives no maximum, a per-model
 
 Releasing a slider saves the value for the mode and writes it. Values you have saved are written every time the mode is applied, even if **Apply Power Limits** is off. Writing power attributes through asusd follows the same rule as the CPU limits: see [the asusd rule](features/fans-and-power.md#the-asusd-rule-for-power-limits).
 
-**GPU Power** is shown relative to the base graphics power of the GPU (`nv_base_tgp`), as `<total>W (+<extra>)`. On the GU605CW the firmware reports the minimum equal to the base value.
+**GPU Power** shows the total the GPU may draw: its base power (`nv_base_tgp`) plus the setting, as on Windows, up to the GPU's maximum minus the Dynamic Boost headroom. Where the kernel's range starts at the base value, the setting is taken as the total, except on models measured to add it to the base.
+
+On the GU605CW the kernel only allows 80–110, and the firmware adds that to the 80 W base, so every setting already reaches the GPU's maximum. The slider is greyed out there, and its tooltip says why. Windows G-Helper can set lower values because it writes the firmware directly.
 
 > [!NOTE]
 > On a GU605C, the slider's tooltip lists values measured under load on a GU605CW: +20 is about 90 W, +40 about 124 W, +60 about 143 W, and +75 and above about 164 W (a plateau). On the GU605CW the value is watts added to the 80 W base, and the extra power is only drawn while nvidia-powerd runs. Other models are not measured.
@@ -155,7 +157,7 @@ Releasing a slider saves the value for the mode and writes it. Values you have s
 
 `nvidia-powerd` is NVIDIA's Dynamic Boost daemon. It sets the live power limit while the GPU is under load. Without it, the GPU is held at its base power.
 
-The GPU tab shows the GPU's vBIOS power range and the current live limit. When the `nvidia-powerd` unit is installed but not running, the tab shows a warning that the GPU is held at its base power, and a **Start nvidia-powerd** button.
+When the `nvidia-powerd` unit is installed but not running, the GPU tab shows a warning that the GPU is stuck at its base power, and a **Start nvidia-powerd** button.
 
 The button asks for your password through polkit (`pkexec`) and runs:
 

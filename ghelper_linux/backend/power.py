@@ -257,16 +257,37 @@ def boost_text(value: int) -> str:
     return "Off" if value < BOOST_OFF_BELOW else f"{value}W"
 
 
-def tgp_total(value: int, base_tgp: int | None, cap: int | None = None) -> int:
-    """Total GPU power for an nv_tgp value. The firmware adds nv_tgp on top of nv_base_tgp, as upstream's
-    label does (VisualiseGPUSettings: base + value), whatever range the kernel allows: on a GU605CW the kernel
-    allows 80-110, and 80 already ran the GPU at its ~164 W ceiling. The GPU can't go past its own maximum."""
-    total = value + (base_tgp or 0)
+# Models measured to add nv_tgp on top of the base even though the kernel's range starts at the base:
+# on a GU605CW (kernel range 80-110) a raw sweep gave 20 -> 90 W, 40 -> 124, 60 -> 143, 75 and up -> ~164 W.
+TGP_ADDED_MODELS = ("GU605C",)
+
+
+def tgp_cap(gpu_max_w: int | None, boost_max_w: int | None) -> int | None:
+    """Upstream's top of the GPU Power slider: the GPU's maximum minus the Dynamic Boost headroom
+    (Fans.InitGPUPower: MaxGPUPower = max - base - MaxGPUBoost, shown as base + value)."""
+    return gpu_max_w - (boost_max_w or 25) if gpu_max_w else None
+
+
+def tgp_total(value: int, base_tgp: int | None, lo: int, cap: int | None = None, added: bool = False) -> int:
+    """Total GPU power for an nv_tgp value. The firmware adds it to nv_base_tgp, as upstream's label does
+    (VisualiseGPUSettings: base + value). Where the kernel's range starts at the base, the value is taken as
+    the total unless the model was measured to add it (TGP_ADDED_MODELS)."""
+    if not base_tgp:
+        total = value
+    elif lo < base_tgp or added:
+        total = base_tgp + value
+    else:
+        total = value
     return min(total, cap) if cap else total
 
 
-def tgp_text(value: int, base_tgp: int | None, cap: int | None = None) -> str:
-    return f"{tgp_total(value, base_tgp, cap)}W"
+def tgp_pinned(base_tgp: int | None, lo: int, cap: int | None, added: bool) -> bool:
+    """Every value the kernel allows already reaches the GPU's maximum: the slider can't change anything."""
+    return bool(base_tgp and cap and added and base_tgp + lo >= cap)
+
+
+def tgp_text(value: int, base_tgp: int | None, lo: int = 0, cap: int | None = None, added: bool = False) -> str:
+    return f"{tgp_total(value, base_tgp, lo, cap, added)}W"
 
 
 def _hex(s: str) -> list[int]:
