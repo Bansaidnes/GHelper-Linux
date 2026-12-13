@@ -1,6 +1,6 @@
 pkgbase = ghelper-linux
 	pkgdesc = Linux port of G-Helper: control center for ASUS ROG, TUF, Zephyrus, Strix, Flow, Zenbook, Vivobook and ROG Ally
-	pkgver = 0.5.19
+	pkgver = 0.6.0
 	pkgrel = 1
 	url = https://github.com/Bansaidnes/GHelper-Linux
 	install = ghelper-linux.install
@@ -24,7 +24,7 @@ pkgbase = ghelper-linux
 	optdepends = mangohud: ROG Ally FPS limit
 	optdepends = nvidia-utils: NVIDIA clock offsets (NVML)
 	optdepends = lsp-plugins-lv2: loudness leveller for the Zephyrus G14/G16 speaker tuning
-	source = ghelper-linux-0.5.19.tar.gz::https://github.com/Bansaidnes/GHelper-Linux/archive/refs/tags/v0.5.19.tar.gz
-	sha256sums = c78ec6834075f6be92f05d7d640e44452b5794474bc82b05271df4cae6370f08
+	source = ghelper-linux-0.6.0.tar.gz::https://github.com/Bansaidnes/GHelper-Linux/archive/refs/tags/v0.6.0.tar.gz
+	sha256sums = 3c6fa8c00864f88965ef18a7c7b0fdeecc3c64b887a015e12665dc8dea553969
 
 pkgname = ghelper-linux
