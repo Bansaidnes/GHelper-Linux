@@ -516,3 +516,82 @@ def test_slider_info_icon_shows_its_text(monkeypatch):
     assert "<table width=" in shown[0]                     # wraps instead of running across the screen
     r.set_info(None)
     assert r.info.isHidden()
+
+
+# ------------------------------------------------------------------ GPU Power through the firmware's own setter
+def test_lockdown_level_and_raw_state(monkeypatch, tmp_path):
+    (tmp_path / "sys/kernel/security").mkdir(parents=True)
+    monkeypatch.setattr(sysfs, "ROOT", str(tmp_path))
+    gu605cw = model.Model({"product_name": "ROG Zephyrus G16 GU605CW_GU605CW"})
+    assert power.lockdown_level() == "none"                     # no lockdown LSM: not locked
+    assert power.raw_tgp_state(gu605cw) == "raw"
+    (tmp_path / "sys/kernel/security/lockdown").write_text("none [integrity] confidentiality\n")
+    assert power.lockdown_level() == "integrity"
+    assert power.raw_tgp_state(gu605cw) == "locked"
+    (tmp_path / "sys/kernel/security/lockdown").write_text("[none] integrity confidentiality\n")
+    assert power.raw_tgp_state(gu605cw) == "raw"
+    assert power.raw_tgp_state(model.Model({"product_name": "ROG Zephyrus G16 GU605CP"})) is None
+    assert power.raw_tgp_max(175, 80, 20) == 75                 # upstream: max - base - Dynamic Boost max
+    assert power.raw_tgp_max(None, 80, 20) == power.RAW_TGP_FALLBACK_MAX
+    monkeypatch.setattr("platform.release", lambda: "7.3.8-1-cachyos-eac")
+    assert power.lockdown_by_eac()
+    monkeypatch.setattr("platform.release", lambda: "7.3.8-1-cachyos")
+    assert not power.lockdown_by_eac()
+
+
+def test_raw_tgp_bypasses_the_kernel_range(ctl, monkeypatch):
+    c = ctl(keys={"nv_tgp": 110, "nv_base_tgp": 80, "nv_dynamic_boost": 20})
+    c._raw_tgp_state = "raw"
+    monkeypatch.setattr(c, "raw_tgp_range", lambda: (0, 75, 20))
+    sent = []
+    monkeypatch.setattr(controller_mod().sysfs, "ROOT", "")     # past the simulation guard
+    monkeypatch.setattr(controller_mod().nvgpu, "_helper", lambda *a: sent.append(a) or "")
+    assert c.limit_range("nv_tgp") == (0, 75, 20)
+    c.mode_limits(c.mode())["nv_tgp"] = 110                     # saved under the kernel's 80-110 range
+    c.set_gpu_power(c.mode())
+    assert sent == [("tgp-raw", 75)]                            # clamped to the Windows range, through the helper
+    assert not [x for x in c.log if x[:2] == ("limit", "nv_tgp")]   # asus-armoury's nv_tgp is left alone
+    c.set_gpu_power(c.mode())
+    assert sent[-1] == ("tgp-raw", 75) and len(sent) == 2        # rewritten every time: the firmware resets it
+
+
+def test_raw_tgp_never_reaches_pkexec_on_simulated_hardware(ctl, monkeypatch):
+    c = ctl(keys={"nv_tgp": 110, "nv_base_tgp": 80, "nv_dynamic_boost": 20})
+    c._raw_tgp_state = "raw"
+    monkeypatch.setattr(c, "raw_tgp_range", lambda: (0, 75, 20))
+    monkeypatch.setattr(controller_mod().nvgpu, "_helper", lambda *a: pytest.fail("pkexec in a simulation"))
+    c.set_raw_tgp(40)
+
+
+def controller_mod():
+    from ghelper_linux import controller
+    return controller
+
+
+def test_gpu_power_locked_by_eac_message(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from ghelper_linux.ui import fans as fans_ui
+    texts = []
+    monkeypatch.setattr(fans_ui.SliderRow, "set_info", lambda self, t: texts.append(t))
+    row = fans_ui.SliderRow("GPU Power")
+    row.set(110, 80, 110)
+
+    class Ctl:
+        model = model.Model({"product_name": "ROG Zephyrus G16 GU605CW_GU605CW"})
+
+        @staticmethod
+        def raw_tgp():
+            return "locked"
+
+    class Win:
+        gpu_rows = {"nv_tgp": row}
+        base_tgp, gpu_max_w, ctl = 80, 175, Ctl()
+    for eac, needle in ((True, "locked down by the EAC (anti-cheat) kernel"), (False, "kernel's lockdown mode")):
+        monkeypatch.setattr(power, "lockdown_by_eac", lambda e=eac: e)
+        w = Win()
+        w._tgp_args = lambda w=w: fans_ui.FansWindow._tgp_args(w)
+        w._tgp_fmt = lambda v, w=w: fans_ui.FansWindow._tgp_fmt(w, v)
+        fans_ui.FansWindow._tgp_tooltip(w)
+        assert needle in texts[-1] and "Core Clock Limit" in texts[-1]
+        assert not row.s.isEnabled()

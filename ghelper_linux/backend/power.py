@@ -262,6 +262,38 @@ def boost_text(value: int) -> str:
 TGP_ADDED_MODELS = ("GU605CW",)
 
 
+LOCKDOWN = "/sys/kernel/security/lockdown"
+RAW_TGP_FALLBACK_MAX = 25      # upstream's slider top when the GPU's maximum is unknown (125 W - 80 W base - 20 W boost)
+
+
+def lockdown_level() -> str:
+    """The kernel's lockdown level: none, integrity or confidentiality (none without the lockdown LSM)."""
+    import re
+    m = re.search(r"\[(\w+)\]", sysfs.read(LOCKDOWN, "") or "")
+    return m.group(1) if m else "none"
+
+
+def lockdown_by_eac() -> bool:
+    """CachyOS's anti-cheat kernel (linux-cachyos-eac) forces lockdown for Easy Anti-Cheat."""
+    import platform
+    return "eac" in platform.release().split("-")
+
+
+def raw_tgp_state(model) -> str | None:
+    """GPU Power through the firmware's own setter (root helper tgp-raw): "raw" where it can be written, "locked"
+    where kernel lockdown hides the debug interface it needs, None on models that don't need it."""
+    if not model.has(*TGP_ADDED_MODELS):
+        return None
+    return "raw" if lockdown_level() == "none" else "locked"
+
+
+def raw_tgp_max(gpu_max_w: int | None, base_tgp: int | None, boost_max_w: int | None) -> int:
+    """Upstream's raw slider range 0..max: the GPU's maximum - base - Dynamic Boost maximum (Fans.InitGPUPower)."""
+    if not gpu_max_w or not base_tgp:
+        return RAW_TGP_FALLBACK_MAX
+    return max(0, min(gpu_max_w - base_tgp - (boost_max_w or 25), 120))
+
+
 def tgp_cap(gpu_max_w: int | None, boost_max_w: int | None) -> int | None:
     """Upstream's top of the GPU Power slider: the GPU's maximum minus the Dynamic Boost headroom
     (Fans.InitGPUPower: MaxGPUPower = max - base - MaxGPUBoost, shown as base + value)."""

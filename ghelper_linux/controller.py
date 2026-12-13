@@ -447,6 +447,8 @@ class Controller:
 
     def limit_range(self, key: str) -> tuple[int, int, int]:
         """(min, max, default) for a canonical limit key: firmware attribute, else model.Limits."""
+        if key == "nv_tgp" and self.raw_tgp() == "raw":
+            return self.raw_tgp_range()
         attr = power.resolve(key, self.armoury_keys())
         if attr:
             try:
@@ -522,10 +524,63 @@ class Controller:
         for key in power.GPU_KEYS:
             if lim.get(key) is None or not power.resolve(key, keys):
                 continue
+            if key == "nv_tgp" and self.raw_tgp() == "raw":
+                self.set_raw_tgp(int(lim[key]))
+                continue
             try:
                 self.set_limit(key, int(lim[key]))
             except Exception as e:  # noqa: BLE001
                 log.warning("limit %s: %s", key, e)
+
+    # ------------------------------------------------------------ GPU Power through the firmware's own setter
+    def raw_tgp(self) -> str | None:
+        """"raw" where GPU Power goes through the root helper's tgp-raw (the full Windows range), "locked" where
+        kernel lockdown (the anti-cheat kernel) hides the interface it needs, None where it isn't needed."""
+        if not hasattr(self, "_raw_tgp_state"):
+            self._raw_tgp_state = power.raw_tgp_state(self.model)
+        return self._raw_tgp_state
+
+    def raw_tgp_range(self) -> tuple[int, int, int]:
+        """(0, max, default) in watts added to the base, max as upstream: GPU maximum - base - Dynamic Boost max."""
+        top = getattr(self, "_raw_tgp_top", None)
+        if top is None:
+            gpu_max = base = boost = None
+            if nvgpu.gpu_present():
+                try:
+                    gpu_max = (nvgpu.info().get("power_range") or (None, None))[1]
+                except Exception:  # noqa: BLE001
+                    gpu_max = None
+            keys = self.armoury_keys()
+            try:
+                base = self.armoury.get(power.BASE_TGP).value or None
+                b = power.resolve("nv_dynamic_boost", keys)
+                boost = self.armoury.get(b).max if b else None
+            except Exception:  # noqa: BLE001
+                pass
+            top = power.raw_tgp_max(gpu_max, base, boost)
+            if gpu_max:
+                self._raw_tgp_top = top          # cache only a real reading (the GPU is off in Eco)
+        return 0, top, min(20, top)
+
+    def set_raw_tgp(self, value: int, again: bool = True):
+        """Write GPU Power through the helper. Always written, never skipped as unchanged: the firmware itself
+        resets it on a profile switch (Silent/Balanced 0, Turbo 20) and a fan-curve write (30)."""
+        lo, hi, _ = self.raw_tgp_range()
+        v = min(max(int(value), lo), hi)
+        if sysfs.ROOT:                           # simulated hardware: never reach pkexec
+            log.info("GPU Power (simulated): base + %d W", v)
+            return
+        try:
+            nvgpu._helper("tgp-raw", v)
+        except Exception as e:  # noqa: BLE001
+            log.warning("GPU Power: %s", e)
+            return
+        if again and not self.sync:
+            # asusd writes its own nv_tgp (80-110, full power) after profile and fan-curve changes: write ours
+            # once more after it
+            t = threading.Timer(3.0, self.set_raw_tgp, args=(v, False))
+            t.daemon = True
+            t.start()
 
     # ------------------------------------------------------------ AMD (ModeControl.SetRyzen / AutoRyzen)
     def auto_ryzen(self, mode: str):

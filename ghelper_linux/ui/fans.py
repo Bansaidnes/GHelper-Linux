@@ -547,9 +547,15 @@ class FansWindow(QWidget):
         if power.tgp_pinned(base, lo, cap, added):
             r.s.setEnabled(False)
             r.setToolTip("")
-            r.set_info("Linux can't lower GPU power on this laptop, even its lowest setting runs the GPU at "
-                       "full power.\n\n"
-                       "To use less power, lower Core Clock Limit.")
+            if self.ctl.raw_tgp() == "locked" and power.lockdown_by_eac():
+                why = ("Your GPU wattage is locked down by the EAC (anti-cheat) kernel, so the GPU always runs at "
+                       "full power. To change it, boot the regular CachyOS kernel.")
+            elif self.ctl.raw_tgp() == "locked":
+                why = ("Your GPU wattage is locked down by the kernel's lockdown mode, so the GPU always runs at "
+                       "full power. To change it, boot a kernel without lockdown.")
+            else:
+                why = "Linux can't lower GPU power on this laptop, even its lowest setting runs the GPU at full power."
+            r.set_info(f"{why}\n\nTo use less power now, lower Core Clock Limit.")
         else:
             r.s.setEnabled(True)
             r.set_info(None)

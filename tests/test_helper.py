@@ -206,3 +206,56 @@ def test_fnlock_and_screenpad_rules(helper):
               "/sys/class/backlight/asus_screenpad/brightness"):
         assert any(rx.fullmatch(p) for rx, _ in helper.WRITE_RULES), p
     assert not any(rx.fullmatch("/sys/class/backlight/intel_backlight/brightness") for rx, _ in helper.WRITE_RULES)
+
+
+# ------------------------------------------------------------------ tgp-raw: GPU Power through asus-nb-wmi debugfs
+def _wmi(root, value):
+    d = root / "sys/kernel/debug/asus-nb-wmi"
+    d.mkdir(parents=True)
+    for n in ("dev_id", "ctrl_param"):
+        (d / n).write_text("0x00000000\n")
+    (d / "devs").write_text(f"DEVS(0x120098, {value:#x}) = 0x1\n")     # what the kernel prints after the call
+    (d / "dsts").write_text(f"DSTS(0x120098) = {0x10000 | value:#x}\n")
+    return d
+
+
+def test_tgp_raw_writes_dev_id_and_value_and_checks_readback(helper, fake, monkeypatch):
+    root = fake("gu605cw")
+    d = _wmi(root, 20)
+    monkeypatch.setattr(helper, "raw_tgp_max", lambda: 75)
+    helper.set_raw_tgp(20)
+    assert (d / "dev_id").read_text() == "0x120098" and (d / "ctrl_param").read_text() == "0x14"
+
+
+def test_tgp_raw_refuses_out_of_range_other_boards_and_locked_kernels(helper, fake, monkeypatch):
+    root = fake("gu605cw")
+    _wmi(root, 20)
+    monkeypatch.setattr(helper, "raw_tgp_max", lambda: 75)
+    with pytest.raises(helper.WriteRefused):
+        helper.set_raw_tgp(76)
+    with pytest.raises(helper.WriteRefused):
+        helper.set_raw_tgp(-1)
+    (root / "sys/kernel/security").mkdir(parents=True)
+    (root / "sys/kernel/security/lockdown").write_text("none [integrity] confidentiality\n")
+    with pytest.raises(SystemExit) as e:
+        helper.set_raw_tgp(20)
+    assert e.value.code == 5
+    (root / "sys/kernel/security/lockdown").write_text("[none] integrity confidentiality\n")
+    (root / "sys/class/dmi/id/board_name").write_text("GU605CP\n")
+    with pytest.raises(helper.WriteRefused):
+        helper.set_raw_tgp(20)
+
+
+def test_tgp_raw_fails_when_the_firmware_disagrees(helper, fake, monkeypatch):
+    root = fake("gu605cw")
+    _wmi(root, 30)                                   # dsts reads back 30 after writing 20
+    monkeypatch.setattr(helper, "raw_tgp_max", lambda: 75)
+    with pytest.raises(SystemExit) as e:
+        helper.set_raw_tgp(20)
+    assert e.value.code == 1
+
+
+def test_tgp_raw_max_without_nvml_uses_upstreams_fallback(helper, fake, monkeypatch):
+    fake("gu605cw")
+    monkeypatch.setattr(helper, "nvml", lambda: (_ for _ in ()).throw(SystemExit(1)))
+    assert helper.raw_tgp_max() == helper.RAW_TGP_FALLBACK_MAX
