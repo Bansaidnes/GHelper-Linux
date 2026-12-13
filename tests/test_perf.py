@@ -512,6 +512,7 @@ def test_slider_info_icon_shows_its_text(monkeypatch):
     r.s.setEnabled(False)                                  # the slider is greyed out, the icon isn't
     assert r.info.isEnabled()
     r.info.enterEvent(QEnterEvent(QPointF(1, 1), QPointF(1, 1), QPointF(1, 1)))
-    assert shown == ["Linux can't lower this here."]       # shows at once, no hover delay
+    assert len(shown) == 1 and "Linux can't lower this here." in shown[0]   # at once, no hover delay
+    assert "<table width=" in shown[0]                     # wraps instead of running across the screen
     r.set_info(None)
     assert r.info.isHidden()

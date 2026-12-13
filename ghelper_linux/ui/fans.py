@@ -286,9 +286,12 @@ class SliderRow(QWidget):
         self._show(self.s.value())
 
     def set_info(self, text: str | None):
-        """Show the "i" icon with this explanation (None hides it)."""
-        self.info.setToolTip(text or "")
-        self.info.setAccessibleName(text or "")
+        """Show the "i" icon with this explanation (None hides it). Blank lines split paragraphs; the tooltip is
+        rich text in a fixed-width cell so it wraps instead of running across the screen."""
+        import html
+        paras = "".join(f"<p>{html.escape(t.strip())}</p>" for t in (text or "").split("\n\n") if t.strip())
+        self.info.setToolTip(f"<table width='{px(520)}'><tr><td>{paras}</td></tr></table>" if text else "")
+        self.info.setAccessibleName(" ".join((text or "").split()))
         self.info.setVisible(bool(text))
         self._place_info()
 
@@ -540,10 +543,9 @@ class FansWindow(QWidget):
         if power.tgp_pinned(base, lo, cap, added):
             r.s.setEnabled(False)
             r.setToolTip("")
-            r.set_info(f"Linux can't lower your GPU's power on this laptop. The kernel only accepts settings from "
-                       f"{lo} up, and the firmware adds them to the GPU's {base} W base, so every setting already "
-                       f"runs the GPU at its maximum. Windows G-Helper can set less.\n\n"
-                       f"To use less power, lower Core Clock Limit instead.")
+            r.set_info(f"Linux can't lower GPU power on this laptop: even its lowest setting runs the GPU at "
+                       f"full power. Windows G-Helper can go lower.\n\n"
+                       f"To use less power, lower Core Clock Limit.")
         else:
             r.s.setEnabled(True)
             r.set_info(None)
