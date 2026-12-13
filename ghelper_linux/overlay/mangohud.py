@@ -72,6 +72,7 @@ def refresh():
     A game started with the launch option and no config would show MangoHud's normal display instead."""
     if log_dir().is_dir():
         ensure_dir()
+        cleanup()
 
 
 def _logs(d: Path) -> list[Path]:
@@ -135,7 +136,8 @@ def read_fps(now: float | None = None) -> float | None:
 
 
 def cleanup(now: float | None = None):
-    """Logs grow while a game runs (about 1.5 MB an hour); drop the ones no game has written to lately."""
+    """Logs grow while a game runs (about 7 MB an hour at 20 lines a second); drop the ones no game has written to
+    lately."""
     now = time.time() if now is None else now
     try:
         files = list(log_dir().iterdir())

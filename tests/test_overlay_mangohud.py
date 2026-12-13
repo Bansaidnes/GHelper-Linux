@@ -128,5 +128,9 @@ def test_refresh_only_once_set_up(monkeypatch, tmp_path):
     mangohud.refresh()
     assert not mangohud.log_dir().exists()
     mangohud.log_dir().mkdir(parents=True)
+    old = mangohud.log_dir() / "game_old.csv"
+    old.write_text("x")
+    os.utime(old, (100, 100))
     mangohud.refresh()
     assert mangohud.config_path().read_text() == mangohud.config_text()
+    assert not old.exists()                                # cleaned at app start too

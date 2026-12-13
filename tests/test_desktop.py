@@ -645,3 +645,25 @@ def test_kde_overlay_rule_repaired_and_removed(monkeypatch):
     assert d.remove_overlay_rule() is True
     assert rc.ini[OVERLAY_RULE_ID] == {} and rc.ini["General"] == {"Order": "x"} and rc.ini["x"] == {"title": "X"}
     assert d.remove_overlay_rule() is False
+
+
+def test_combo_ignores_wheel_until_clicked():
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QApplication, QComboBox
+
+    from ghelper_linux.ui.theme import Combo
+    app = QApplication.instance() or QApplication([])
+
+    def wheel(c):
+        e = QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(0, -120), Qt.NoButton, Qt.NoModifier,
+                        Qt.NoScrollPhase, False)
+        app.sendEvent(c, e)
+
+    plain, ours = QComboBox(), Combo()
+    for c in (plain, ours):
+        c.addItems(["Silent", "Balanced", "Turbo"])
+        c.setCurrentIndex(1)
+        wheel(c)
+    assert plain.currentIndex() != 1                      # Qt's own combo moves under a passing scroll
+    assert ours.currentIndex() == 1                       # ours doesn't, until it has the focus

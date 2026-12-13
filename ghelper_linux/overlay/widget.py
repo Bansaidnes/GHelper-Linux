@@ -46,7 +46,6 @@ class Overlay(QWidget):
         self.gpu_hist = [0.0] * HISTORY
         self.head = 0
         self.fps: float | None = None
-        self.ticks = 0
         self.flags = Flags()
         self.lay = layout.compute(self.flags, self.scale())
         self.active = False
@@ -95,7 +94,6 @@ class Overlay(QWidget):
     def start(self):
         self.active = True
         mangohud.ensure_dir()                                  # MangoHud doesn't create its log folder
-        mangohud.cleanup()
         self.source.reset_power()
         self.refresh_settings()
         self.hidden_for_game = config.is_game_only(self.cfg) and not game_running()
@@ -118,11 +116,8 @@ class Overlay(QWidget):
                 self.setVisible(not hide)
             if hide:
                 return
-        self.ticks += 1
         if self.flags.fps:
             self.fps = mangohud.read_fps()
-        if self.ticks % 600 == 0:                              # about every 10 minutes
-            mangohud.cleanup()
         try:
             self.r = self.source.read(need_extra=True)
         except Exception:  # noqa: BLE001

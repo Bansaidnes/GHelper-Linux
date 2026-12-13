@@ -450,7 +450,7 @@ class ColorButton(RButton):
 
 class Combo(QComboBox):
     """A combo box the mouse wheel only changes once it has been clicked: Qt's own changes its value under a
-    wheel scroll that only meant to scroll the window (a scroll up through Extra set the game mode to Silent)."""
+    wheel scroll that only meant to scroll the window (a scroll up through Extra can set the game mode to Silent)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
