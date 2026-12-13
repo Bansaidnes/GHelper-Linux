@@ -27,9 +27,9 @@ class VisualSection(Section):
         hdr, _ = title_row("icons8-brightness-32.png", "Visual Mode")
         lay.addWidget(hdr)
         g = table(3, pad=px(3))
-        self.combo = combo()                                       # comboVisual
-        self.temp = combo()                                        # comboColorTemp
-        self.gamut = combo()                                       # comboGamut
+        self.combo = combo(px(48))                                       # comboVisual
+        self.temp = combo(px(48))                                        # comboColorTemp
+        self.gamut = combo(px(48))                                       # comboGamut
         self.combo.setToolTip("Default: your gamut and color temperature\nVivid: the panel's full native gamut\n"
                               f"Eyecare: warm white ({cv.EYECARE_K} K), Night Light where the desktop has one\n"
                               "Disabled: no profile, no color changes")
@@ -37,7 +37,7 @@ class VisualSection(Section):
         self.gamut.setToolTip("Native: full panel gamut, untouched\nsRGB: color-accurate sRGB (clamped to the "
                               "panel's real primaries)\nDCIP3: treat untagged content as DCI-P3")
         for c, col in ((self.combo, 0), (self.temp, 1), (self.gamut, 2)):
-            g.addWidget(cell(c, px(7), px(8), px(7), px(4)), 0, col)
+            g.addWidget(cell(c, px(4), px(4), px(4), px(4)), 0, col)
         self.gamut_cell = g.itemAtPosition(0, 2).widget()
         lay.addLayout(g)
         self.table_w = [self.combo.parentWidget(), self.temp.parentWidget(), self.gamut_cell]

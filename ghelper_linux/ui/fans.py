@@ -296,8 +296,12 @@ class SliderRow(QWidget):
         self._place_info()
 
     def _place_info(self):
+        from PySide6.QtGui import QFontMetrics
         self.lab.adjustSize()
-        self.info.move(self.lab.x() + self.lab.width() + px(8), self.lab.y() + (self.lab.height() - self.info.height()) // 2)
+        fm = QFontMetrics(self.lab.font())
+        top = self.lab.y() + self.lab.contentsRect().y() + (self.lab.contentsRect().height() - fm.height()) // 2
+        cap_mid = top + fm.ascent() - fm.capHeight() / 2
+        self.info.move(self.lab.x() + self.lab.width() + px(8), round(cap_mid - self.info.height() / 2))
 
     def resizeEvent(self, e):
         w = self.width()

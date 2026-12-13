@@ -50,7 +50,7 @@ class SpeakersSection(Section):
         hdr.layout().addWidget(self.btn_loud, 0, Qt.AlignTop)
         lay.addWidget(hdr)
         g = table(3, spacing=0)
-        self.combo = combo()
+        self.combo = combo(px(48))
         for m in CHOICES:
             self.combo.addItem(sp.MODE_NAMES[m], m)
         self.combo.setToolTip("Flat: the fix only. Tuned: balanced, closest to Windows. Bass: warmer.")
@@ -58,7 +58,7 @@ class SpeakersSection(Section):
         self.btn_eq = RButton("Equalizer", "equalizer-32.png", secondary=True, radius=2, layout="before",
                               height=px(48))
         self.btn_eq.clicked.connect(lambda: self.win.open_window("speakers"))
-        g.addWidget(cell(self.combo, px(7), px(7), px(7), px(4)), 0, 0, 1, 2)
+        g.addWidget(cell(self.combo, px(4), px(4), px(4), px(4)), 0, 0, 1, 2)
         g.addWidget(cell(self.btn_eq, px(4), px(4), px(4), px(4)), 0, 2)
         lay.addLayout(g)
         self.tip = tip()                                           # like labelBacklight: one line, 34 px
