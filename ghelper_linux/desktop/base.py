@@ -376,6 +376,15 @@ class Desktop:
         """Load the ICC file at `path` for the built-in panel; None removes ours and restores `restore`."""
         raise DisplayError(f"colour profiles are not supported on {self.name}")
 
+    def vivid_supported(self) -> bool:
+        """Can the built-in panel run without colour management (its full native gamut, for Vivid)?"""
+        return False
+
+    def set_vivid(self):
+        """Stop colour-managing the built-in panel so colours use its full native gamut. icc_set(None, prev)
+        puts the earlier state back."""
+        raise DisplayError(f"Vivid is not supported on {self.name}")
+
     def night_light_supported(self) -> bool:
         return False
 

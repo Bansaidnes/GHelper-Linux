@@ -511,3 +511,44 @@ def test_panels_duo_kde_has_miniled_fhd_hdr():
 def test_panels_hidden_without_a_desktop_backend():
     o = probe("gu605cw", "generic")
     assert not o["screen"]["visible"] and "visual" not in o                    # nothing to control: hidden, not greyed
+
+
+class VividDesktop(FakeDesktop):
+    def vivid_supported(self):
+        return True
+
+    def set_vivid(self):
+        self.calls.append(("vivid",))
+
+
+def test_vivid_turns_colour_management_off_and_back(monkeypatch, tmp_path):
+    monkeypatch.setenv("GHELPER_SYSFS_ROOT", str(GU605))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    d = VividDesktop()
+    d.icc_state = {"source": "ICC", "path": str(color_visual.icc_dir() / "ghelper-old-native-0.icc"), "wcg": True}
+    c = color_visual.VisualControl(lambda: d)
+    c.set_visual(color_visual.VIVID)
+    assert d.calls == [("vivid",)]                       # Default and Vivid used to look the same
+    assert c.store.get("icc_ours") is True
+    assert c.store.get("icc_prev") == {"source": "sRGB", "path": "", "wcg": True}   # our old file isn't kept
+    d.calls.clear()
+    c.set_visual(color_visual.DEFAULT)
+    assert d.calls == [("icc", None, {"source": "sRGB", "path": "", "wcg": True})]
+    assert c.store.get("icc_ours") is False
+
+
+def test_vivid_with_a_white_point_still_uses_a_profile(monkeypatch, tmp_path):
+    monkeypatch.setenv("GHELPER_SYSFS_ROOT", str(GU605))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    d = VividDesktop()
+    color_visual.VisualControl(lambda: d).apply(color_visual.VIVID, 30, 50)
+    assert d.calls[0][0] == "icc" and d.calls[0][1].endswith("-native-5200.icc")
+
+
+def test_kde_night_light_writes_notify_kwin(monkeypatch):
+    from ghelper_linux.desktop import kde
+    runs = []
+    monkeypatch.setattr(kde.subprocess, "run", lambda cmd, **kw: runs.append(cmd) or type("R", (), {"stdout": ""})())
+    kde.KDE().set_night_light(4500)
+    writes = [c for c in runs if c[0] == "kwriteconfig6"]
+    assert writes and all("--notify" in c for c in writes)   # KWin 6.8 ignores Night Light changes otherwise

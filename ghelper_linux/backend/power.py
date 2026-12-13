@@ -257,15 +257,16 @@ def boost_text(value: int) -> str:
     return "Off" if value < BOOST_OFF_BELOW else f"{value}W"
 
 
-def tgp_text(value: int, base_tgp: int | None, lo: int) -> str:
-    """GPU Power label relative to nv_base_tgp (VisualiseGPUSettings: base + value). The kernel's
-    asus-armoury tables report nv_tgp as a total starting at the base (min == base); upstream's
-    GPU_POWER is the part on top of the base. Show the total either way, with the extra part."""
-    if not base_tgp:
-        return f"{value}W"
-    if lo >= base_tgp:
-        return f"{value}W" if value == base_tgp else f"{value}W (+{value - base_tgp})"
-    return f"{base_tgp + value}W"
+def tgp_total(value: int, base_tgp: int | None, cap: int | None = None) -> int:
+    """Total GPU power for an nv_tgp value. The firmware adds nv_tgp on top of nv_base_tgp, as upstream's
+    label does (VisualiseGPUSettings: base + value), whatever range the kernel allows: on a GU605CW the kernel
+    allows 80-110, and 80 already ran the GPU at its ~164 W ceiling. The GPU can't go past its own maximum."""
+    total = value + (base_tgp or 0)
+    return min(total, cap) if cap else total
+
+
+def tgp_text(value: int, base_tgp: int | None, cap: int | None = None) -> str:
+    return f"{tgp_total(value, base_tgp, cap)}W"
 
 
 def _hex(s: str) -> list[int]:

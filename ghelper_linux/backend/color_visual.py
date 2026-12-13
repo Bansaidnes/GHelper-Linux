@@ -146,6 +146,9 @@ class VisualControl:
         d = self.d()
         if self._is(visual, "Disabled"):
             return {"profile": None, "night_light": None}
+        if self._is(visual, "Vivid") and temp == DEFAULT_TEMP and d.vivid_supported():
+            # Vivid with a neutral white point: the panel's full gamut, colour management off
+            return {"profile": None, "night_light": None, "vivid": True}
         g = GAMUT_NAMES.get(gamut, "native")
         if g not in color.supported_gamuts(self.panel()) and g != "native":
             g = "native"
@@ -213,15 +216,20 @@ class VisualControl:
                 self.store.set("nl_ours", False)
         except DisplayError as e:
             err = e
-        # display profile
+        # display profile (or none at all, for Vivid)
         try:
-            if plan["profile"] is None:
+            if plan.get("vivid"):
+                if not self.store.get("icc_ours", False):
+                    self.store.set("icc_prev", self._own_state(d))
+                d.set_vivid()
+                self.store.set("icc_ours", True)
+            elif plan["profile"] is None:
                 if self.store.get("icc_ours", False):
                     d.icc_set(None, self.store.get("icc_prev"))
                     self.store.set("icc_ours", False)
             else:
                 if not self.store.get("icc_ours", False):
-                    self.store.set("icc_prev", d.icc_get())
+                    self.store.set("icc_prev", self._own_state(d))
                 path = self.profile_file(*plan["profile"])
                 d.icc_set(str(path), None)
                 self.store.set("icc_ours", True)
@@ -230,6 +238,17 @@ class VisualControl:
         self.store.save()
         if err:
             raise err
+
+    @staticmethod
+    def _own_state(d) -> dict:
+        """The desktop's profile state to restore later, minus any profile file of ours left from an earlier run
+        (pruned files would otherwise be restored as a missing path)."""
+        prev = dict(d.icc_get() or {})
+        if Path(prev.get("path") or "").name.startswith(ICC_PREFIX):
+            prev["path"] = ""
+            if prev.get("source") == "ICC":
+                prev["source"] = "sRGB"
+        return prev
 
     def _persist(self, visual: int, temp: int, gamut: int):
         self.store.set("visual", int(visual))

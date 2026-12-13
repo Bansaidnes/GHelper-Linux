@@ -407,6 +407,7 @@ class FansWindow(QWidget):
             r.setVisible(nvgpu.gpu_present())
             gl.addWidget(r)
         self.base_tgp = None
+        self.gpu_max_w = None                          # the GPU's own power maximum, once the driver reports it
         if power.BASE_TGP in self.armoury:
             try:
                 self.base_tgp = self.ctl.armoury.get(power.BASE_TGP).value or None
@@ -421,10 +422,6 @@ class FansWindow(QWidget):
             r.setVisible(power.resolve(key, self.armoury) is not None)
             self.gpu_rows[key] = r
             gl.addWidget(r)
-        if self.ctl.model.has("GU605C"):
-            self.gpu_rows["nv_tgp"].setToolTip(
-                "Measured under load on a GU605CW: +20 = 90 W, +40 = 124 W, +60 = 143 W, +75 and above = ~164 W "
-                "(plateau). nvidia-powerd sets the live limit on top of this.")
         self.lab_vbios = tip()
         self.lab_vbios.setContentsMargins(px(10), px(10), px(10), 0)
         gl.addWidget(self.lab_vbios)
@@ -470,8 +467,7 @@ class FansWindow(QWidget):
         self.load_gpu_info()
 
     def _tgp_fmt(self, v):
-        r = self.gpu_rows.get("nv_tgp")
-        return power.tgp_text(v, self.base_tgp, r.s.minimum() if r else 0)
+        return power.tgp_text(v, self.base_tgp, self.gpu_max_w)
 
     def _build_advanced(self) -> QWidget:
         """panelAdvanced: Temp Limit, Undervolting (CPU, iGPU), risk note, Apply, Auto Apply (AMD only)."""
@@ -1060,9 +1056,11 @@ class FansWindow(QWidget):
                 except Exception:  # noqa: BLE001
                     cur = default
             row.set(max(lo, min(hi, int(cur))), lo, hi)
-            if not row.toolTip() or row.toolTip().startswith("Range"):
-                extra = f", base {self.base_tgp} W" if key == "nv_tgp" and self.base_tgp else ""
-                row.setToolTip(f"Range {lo}-{hi}, default {default}{extra}")
+            if key == "nv_tgp" and self.base_tgp:
+                row.setToolTip(f"How much power the NVIDIA GPU can use: its {self.base_tgp} W base plus this "
+                               f"setting, up to {self._tgp_fmt(hi)}.")
+            elif not row.toolTip() or row.toolTip().startswith("Range"):
+                row.setToolTip(f"Range {lo}-{hi}, default {default}")
         self.check_power.blockSignals(True)
         self.check_power.setChecked(bool(mc.get("auto_apply_power")))
         self.check_power.blockSignals(False)
@@ -1251,16 +1249,21 @@ class FansWindow(QWidget):
             self.row_clk.set(self.row_clk.value(), 0, top)
         except Exception:  # noqa: BLE001
             pass
+        self.lab_vbios.hide()
         if "power_range" in info:
-            lo, hi = info["power_range"]
-            self.lab_vbios.setText(f"vBIOS power range {lo}-{hi} W (default {info.get('power_default')} W), "
-                                   f"live limit now {info.get('power_enforced')} W. nvidia-powerd sets the live "
-                                   f"limit under load; keep it running.")
+            self.gpu_max_w = info["power_range"][1] or None
+            r = self.gpu_rows.get("nv_tgp")
+            if r and not r.isHidden():
+                r.set(r.value(), r.s.minimum(), r.s.maximum())   # relabel with the GPU's maximum
+                if self.base_tgp:
+                    r.setToolTip(f"How much power the NVIDIA GPU can use: its {self.base_tgp} W base plus this "
+                                 f"setting, up to {self._tgp_fmt(r.s.maximum())}.")
             down = nvgpu.powerd_installed() and not nvgpu.powerd_running()
             self.btn_powerd.setVisible(down)
             if down:
-                self.lab_vbios.setText(f"<span style='color:{theme.COLOR_TURBO}'>nvidia-powerd is not running: the GPU "
-                                       f"is held at its {info.get('power_default')} W base.</span>")
+                self.lab_vbios.setText(f"<span style='color:{theme.COLOR_TURBO}'>NVIDIA's power service isn't "
+                                       f"running, so the GPU is stuck at {info.get('power_default')} W.</span>")
+                self.lab_vbios.show()
 
     def gpu_offsets(self):
         mc = self.mc()

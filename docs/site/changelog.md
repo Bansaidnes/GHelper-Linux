@@ -5,6 +5,12 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+- **Eyecare works on KDE Plasma 6.8:** KWin now only notices Night Light changes it's notified about, so Eyecare saved its settings but never turned Night Light on.
+- **Vivid looks different from Default:** on a wide-gamut panel with Wide Color Gamut on, KWin color-manages everything, so Vivid's native-gamut profile changed nothing. On KDE, Vivid now turns color management off so the panel shows its full saturation, and switching away puts your settings back.
+- **GPU Power shows the real total:** the firmware adds the setting to the GPU's base power, as on Windows, so "110W (+30)" was wrong: at 110 the GPU ran at its maximum. The slider now shows the total, up to what the GPU can draw, and the vBIOS line under it is gone. If NVIDIA's power service isn't running, a short warning and the Start button still appear.
+
 ## 0.5.19 (2026-12-12)
 
 - **The overlay's FPS counter works, through MangoHud:** it used to always show `--`. In games started with MangoHud, the overlay shows their average FPS over the last 1.5 seconds, read from MangoHud's log, with MangoHud's own display made invisible. Overlay → FPS setup shows the Steam launch option to paste, and sets Sober up with one button. The launch option points at a config file G-Helper keeps up to date, so it never needs pasting again.

@@ -167,13 +167,27 @@ class KDE(Desktop):
                 args.append(f"output.{n}.wcg.enable")
         self._doctor(*args)
 
+    def vivid_supported(self) -> bool:
+        return self.icc_supported()
+
+    def set_vivid(self):
+        """KWin colour-manages the panel when Wide Color Gamut is on or the profile source is EDID/ICC. Turning
+        both off sends sRGB colours to the panel as they are, so a wide-gamut panel shows them more saturated."""
+        n = self._need()["name"]
+        args = [f"output.{n}.colorProfileSource.sRGB"]
+        if (self._panel_output() or {}).get("wcg", False):
+            args.append(f"output.{n}.wcg.disable")
+        self._doctor(*args)
+
     def _kwin(self, group: str, key: str, value: str | None = None) -> str:
         try:
             if value is None:
                 r = subprocess.run(["kreadconfig6", "--file", "kwinrc", "--group", group, "--key", key],
                                    capture_output=True, text=True, env=qt_env(), timeout=KDE_TIMEOUT_S)
                 return r.stdout.strip()
-            subprocess.run(["kwriteconfig6", "--file", "kwinrc", "--group", group, "--key", key, value], check=True,
+            # --notify: KWin 6.8 watches kwinrc for change notifications (Night Light ignores a plain reconfigure)
+            subprocess.run(["kwriteconfig6", "--notify", "--file", "kwinrc", "--group", group, "--key", key, value],
+                           check=True,
                            env=qt_env(), timeout=KDE_TIMEOUT_S)
         except (OSError, subprocess.SubprocessError) as e:
             raise DisplayError(f"kwinrc {group}/{key}: {e}") from e
