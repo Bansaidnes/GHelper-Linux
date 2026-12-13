@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.5.19 (2026-12-12)
 
 - **The overlay's FPS counter works, through MangoHud:** it used to always show `--`. In games started with MangoHud, the overlay shows their average FPS over the last 1.5 seconds, read from MangoHud's log, with MangoHud's own display made invisible. Overlay → FPS setup shows the Steam launch option to paste, and sets Sober up with one button. The launch option points at a config file G-Helper keeps up to date, so it never needs pasting again.
 - **Dropdowns no longer change when you scroll past them:** scrolling a window with the mouse wheel over a dropdown changed its value. In Extra that could set "While a game runs, switch to" to Silent without you noticing, so games then ran in Silent. A dropdown now only reacts to the wheel after you click it.

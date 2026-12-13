@@ -90,6 +90,11 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.5.19" date="2026-12-12">
+      <description>
+        <p>The overlay now shows over fullscreen games on KDE, and its FPS counter works through MangoHud. Dropdowns no longer change when you scroll past them, and power limits outside the firmware's range are adjusted instead of failing.</p>
+      </description>
+    </release>
     <release version="0.5.18" date="2026-12-12">
       <description>
         <p>XG Mobile: switching off no longer stops at the first try when apps using the dock's GPU are still exiting, and a "still in use" failure no longer offers a switch at the next reboot.</p>
