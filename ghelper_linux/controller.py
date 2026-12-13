@@ -139,7 +139,7 @@ class Controller:
             ac = a["ac_mode"] if on_battery else base
             bat = base if on_battery else a["battery_mode"]
             if (a["on_ac"], a["on_battery"], a["ac_mode"], a["battery_mode"]) != (True, True, ac, bat):
-                self.platform.set_auto_switch(True, True, ac, bat)
+                self.platform.set_auto_switch(True, True, ac, bat, using_battery=on_battery)
         except Exception as e:  # noqa: BLE001 - optional nicety
             log.warning("remember mode: %s", e)
 
@@ -155,7 +155,7 @@ class Controller:
             a = self.platform.auto_switch()
             ac = power.base(self.cfg, mode)
             if a["ac_mode"] != ac:
-                self.platform.set_auto_switch(a["on_ac"], a["on_battery"], ac, a["battery_mode"])
+                self.platform.set_auto_switch(a["on_ac"], a["on_battery"], ac, a["battery_mode"], using_battery=True)
         except Exception as e:  # noqa: BLE001 - optional nicety
             log.warning("keep AC profile: %s", e)
 

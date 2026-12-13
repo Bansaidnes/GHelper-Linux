@@ -7,6 +7,7 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+- **Mode switches no longer flash Silent for half a second.** asusd applies its "profile on battery" setting the moment it's written, even on the charger, and the app rewrote it on every mode change. For that moment the laptop ran Silent's fan curves and power limits, and the firmware reset GPU Power. The app now only writes the setting that changed.
 - **The main window isn't squashed on first launch anymore:** KWin's first resize could arrive after the window had sized itself to its content and shrink it back, and the app then never asked again, so a section overlapped the next until you hid and reopened the window. It now re-fits as soon as its content changes or the window is shrunk.
 - **Dropdowns in the main window are as tall as the buttons next to them.**
 - **Eyecare works on KDE Plasma 6.8:** KWin now only notices Night Light changes it's notified about, so Eyecare saved its settings but never turned Night Light on.

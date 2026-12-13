@@ -168,11 +168,26 @@ class Platform:
                 "ac_mode": PROFILE_TO_MODE.get(int(g("PlatformProfileOnAc")), "balanced"),
                 "battery_mode": PROFILE_TO_MODE.get(int(g("PlatformProfileOnBattery")), "balanced")}
 
-    def set_auto_switch(self, on_ac: bool, on_battery: bool, ac_mode: str, battery_mode: str):
-        _set(ROOT, self.IF, "ChangePlatformProfileOnAc", dbus.Boolean(on_ac))
-        _set(ROOT, self.IF, "ChangePlatformProfileOnBattery", dbus.Boolean(on_battery))
-        _set(ROOT, self.IF, "PlatformProfileOnAc", dbus.UInt32(self.profile_for(ac_mode)))
-        _set(ROOT, self.IF, "PlatformProfileOnBattery", dbus.UInt32(self.profile_for(battery_mode)))
+    def set_auto_switch(self, on_ac: bool, on_battery: bool, ac_mode: str, battery_mode: str,
+                        using_battery: bool = False):
+        """asusd applies a per-source profile the moment it's written, whichever source the laptop is on
+        (writing the battery profile on AC switched this GU605CW to Quiet for half a second, which also
+        resets the fan curves and GPU Power). So write only what changed, and if the other source's
+        profile had to change, write the current source's profile last so it's the one left applied."""
+        cur = self.auto_switch()
+        if cur["on_ac"] != on_ac:
+            _set(ROOT, self.IF, "ChangePlatformProfileOnAc", dbus.Boolean(on_ac))
+        if cur["on_battery"] != on_battery:
+            _set(ROOT, self.IF, "ChangePlatformProfileOnBattery", dbus.Boolean(on_battery))
+        mine, other = ("PlatformProfileOnBattery", "PlatformProfileOnAc") if using_battery else \
+                      ("PlatformProfileOnAc", "PlatformProfileOnBattery")
+        want = {"PlatformProfileOnAc": ac_mode, "PlatformProfileOnBattery": battery_mode}
+        have = {"PlatformProfileOnAc": cur["ac_mode"], "PlatformProfileOnBattery": cur["battery_mode"]}
+        other_changed = want[other] != have[other]
+        if other_changed:
+            _set(ROOT, self.IF, other, dbus.UInt32(self.profile_for(want[other])))
+        if other_changed or want[mine] != have[mine]:
+            _set(ROOT, self.IF, mine, dbus.UInt32(self.profile_for(want[mine])))
 
 
 # ---------------------------------------------------------------- fan curves

@@ -105,7 +105,7 @@ class SysfsPlatform:
     def auto_switch(self) -> dict:
         return {"on_ac": False, "on_battery": False, "ac_mode": "balanced", "battery_mode": "balanced"}
 
-    def set_auto_switch(self, on_ac, on_battery, ac_mode, battery_mode):
+    def set_auto_switch(self, on_ac, on_battery, ac_mode, battery_mode, using_battery=False):
         pass                        # the controller switches modes itself (native_auto_switch = False)
 
 
