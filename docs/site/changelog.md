@@ -9,7 +9,7 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 - **Eyecare works on KDE Plasma 6.8:** KWin now only notices Night Light changes it's notified about, so Eyecare saved its settings but never turned Night Light on.
 - **Vivid looks different from Default when color management is on:** with Wide Color Gamut or a color profile on, KWin color-manages everything, so Vivid's native-gamut profile changed nothing. On KDE, Vivid now turns color management off so the panel shows its full saturation, and switching away puts your settings back. If color management was already off, the screen was already showing its native colors, so Vivid and Default still look the same.
-- **GPU Power label fixed:** "110W (+30)" was wrong on the GU605CW. The firmware adds the setting to the GPU's 80 W base, as on Windows, so every value Linux allows (80–110) already runs the GPU at its maximum. The label now shows the total, capped as on Windows, and the slider is greyed out where it can't change anything. The vBIOS line under it is gone; a short warning still appears if NVIDIA's power service isn't running.
+- **GPU Power label fixed:** "110W (+30)" was wrong on the GU605CW. The firmware adds the setting to the GPU's 80 W base, as on Windows, so every value Linux allows (80–110) already runs the GPU at its maximum. The label now shows the total, capped as on Windows, and the slider is greyed out where it can't change anything, with a red "i" next to it that explains why. The vBIOS line under it is gone; a short warning still appears if NVIDIA's power service isn't running.
 
 ## 0.5.19 (2026-12-12)
 

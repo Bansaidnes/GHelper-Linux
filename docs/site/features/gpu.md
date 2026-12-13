@@ -148,7 +148,7 @@ Releasing a slider saves the value for the mode and writes it. Values you have s
 
 **GPU Power** shows the total the GPU may draw: its base power (`nv_base_tgp`) plus the setting, as on Windows, up to the GPU's maximum minus the Dynamic Boost headroom. Where the kernel's range starts at the base value, the setting is taken as the total, except on models measured to add it to the base.
 
-On the GU605CW the kernel only allows 80–110, and the firmware adds that to the 80 W base, so every setting already reaches the GPU's maximum. The slider is greyed out there, and its tooltip says why. Windows G-Helper can set lower values because it writes the firmware directly.
+On the GU605CW the kernel only allows 80–110, and the firmware adds that to the 80 W base, so every setting already reaches the GPU's maximum. The slider is greyed out there, and a red "i" next to its title explains why when you hover or click it. Windows G-Helper can set lower values because it writes the firmware directly.
 
 > [!NOTE]
 > On a GU605C, the slider's tooltip lists values measured under load on a GU605CW: +20 is about 90 W, +40 about 124 W, +60 about 143 W, and +75 and above about 164 W (a plateau). On the GU605CW the value is watts added to the 80 W base, and the extra power is only drawn while nvidia-powerd runs. Other models are not measured.

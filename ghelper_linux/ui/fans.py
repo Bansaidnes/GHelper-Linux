@@ -218,6 +218,50 @@ POWER_MODES = [("Best power efficiency", asusd.EPP["power"]), ("Balanced power",
                ("Balanced performance", asusd.EPP["balance_performance"]), ("Best performance", asusd.EPP["performance"])]
 
 
+class InfoIcon(QLabel):
+    """A small "i" next to a slider's title: hovering or clicking it shows why the slider is the way it is,
+    which a greyed-out slider can't say on its own."""
+
+    def __init__(self, parent):
+        super().__init__("i", parent)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAlignment(Qt.AlignCenter)
+        self.setFixedSize(px(30), px(30))
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.hide()
+
+    def paintEvent(self, _e):
+        """A red ring with an "i" (drawn, so it stays round at any scale)."""
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        color = QColor("#3aaeef" if self.hasFocus() else theme.COLOR_TURBO)
+        w = max(2, self.width() // 12)
+        p.setPen(QPen(color, w))
+        p.drawEllipse(QRectF(w, w, self.width() - 2 * w, self.height() - 2 * w))
+        f = QFont(self.font())
+        f.setBold(True)
+        f.setPixelSize(int(self.height() * 0.6))
+        p.setFont(f)
+        p.drawText(self.rect(), Qt.AlignCenter, "i")
+
+    def _show_text(self):
+        from PySide6.QtWidgets import QToolTip
+        QToolTip.showText(self.mapToGlobal(self.rect().bottomLeft()), self.toolTip(), self)
+
+    def enterEvent(self, e):
+        self._show_text()
+        super().enterEvent(e)
+
+    def mousePressEvent(self, _e):
+        self._show_text()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            self._show_text()
+        else:
+            super().keyPressEvent(e)
+
+
 class SliderRow(QWidget):
     """Fans slider panel (panelX, 124 Designer px): title label at (10,10), bold value right-aligned
     at the right edge, RTrackBar underneath at (6,48)."""
@@ -238,12 +282,24 @@ class SliderRow(QWidget):
         self.s.valueChanged.connect(self._show)
         self.s.valueChanged.connect(self.moved.emit)
         self.s.sliderReleased.connect(lambda: self.released.emit(self.value()))
+        self.info = InfoIcon(self)
         self._show(self.s.value())
+
+    def set_info(self, text: str | None):
+        """Show the "i" icon with this explanation (None hides it)."""
+        self.info.setToolTip(text or "")
+        self.info.setAccessibleName(text or "")
+        self.info.setVisible(bool(text))
+        self._place_info()
+
+    def _place_info(self):
+        self.lab.adjustSize()
+        self.info.move(self.lab.x() + self.lab.width() + px(8), self.lab.y() + (self.lab.height() - self.info.height()) // 2)
 
     def resizeEvent(self, e):
         w = self.width()
         self.val.setGeometry(w - px(10) - px(176), px(10), px(176), px(32) + 4)
-        self.lab.adjustSize()
+        self._place_info()
         self.s.setGeometry(px(6), px(48), w - px(12), px(90))
         super().resizeEvent(e)
 
@@ -482,10 +538,15 @@ class FansWindow(QWidget):
         if not r or not base:
             return
         if power.tgp_pinned(base, lo, cap, added):
-            theme.unavailable(r, f"The GPU already runs at its maximum ({cap} W) at every setting Linux allows "
-                                 f"here, so there's nothing to change. Windows G-Helper can set less.")
+            r.s.setEnabled(False)
+            r.setToolTip("")
+            r.set_info(f"Linux can't lower your GPU's power on this laptop. The kernel only accepts settings from "
+                       f"{lo} up, and the firmware adds them to the GPU's {base} W base, so every setting already "
+                       f"runs the GPU at its maximum. Windows G-Helper can set less.\n\n"
+                       f"To use less power, lower Core Clock Limit instead.")
         else:
-            r.setEnabled(True)
+            r.s.setEnabled(True)
+            r.set_info(None)
             r.setToolTip(f"How much power the NVIDIA GPU can use: its {base} W base plus this setting, "
                          f"up to {self._tgp_fmt(r.s.maximum())}.")
 

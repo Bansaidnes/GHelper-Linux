@@ -495,3 +495,23 @@ def test_limits_outside_the_firmware_range_are_clamped(ctl):
     c.log.clear()
     c.set_limit("ppt_pl1_spl", 30)                     # clamps to 45 again, which is already set: no write
     assert c.log == []
+
+
+def test_slider_info_icon_shows_its_text(monkeypatch):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QEnterEvent
+    from PySide6.QtWidgets import QApplication, QToolTip
+
+    from ghelper_linux.ui.fans import SliderRow
+    QApplication.instance() or QApplication([])
+    shown = []
+    monkeypatch.setattr(QToolTip, "showText", lambda pos, text, w=None: shown.append(text))
+    r = SliderRow("GPU Power")
+    r.set_info("Linux can't lower this here.")
+    assert not r.info.isHidden()
+    r.s.setEnabled(False)                                  # the slider is greyed out, the icon isn't
+    assert r.info.isEnabled()
+    r.info.enterEvent(QEnterEvent(QPointF(1, 1), QPointF(1, 1), QPointF(1, 1)))
+    assert shown == ["Linux can't lower this here."]       # shows at once, no hover delay
+    r.set_info(None)
+    assert r.info.isHidden()
