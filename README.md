@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/Bansaidnes/GHelper-Linux/main/get.s
 
 Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch, CachyOS and more. The app updates itself from the **Download Update** label in its footer. Other ways to install are [further down](#other-install-methods).
 
-**⭐ Like the app? Help spread the word.**
+**Like the app? Help spread the word.**
 
 - [Documentation](https://bansaidn.es/ghelper-linux/docs/)
 - [Install and requirements](https://bansaidn.es/ghelper-linux/docs/getting-started/install)
@@ -45,7 +45,7 @@ Needs an x86_64 distribution with glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+
 
 <img width="2113" alt="G-Helper Linux: Extra settings, Fans and Power, and the main window" src="docs/images/windows.jpg" />
 
-### :zap: Features
+### Features
 
 1. Performance modes: Silent - Balanced - Turbo, plus your own custom modes
 2. GPU modes: Eco - Standard - Optimized - Ultimate
@@ -90,7 +90,7 @@ On Linux each mode is set through asusd or the kernel's `platform_profile`, toge
 
 Eco and Standard go through [cardwire](https://github.com/OpenGamingCollective/cardwire), without a reboot. cardwire is required: the installer and the app install and start it where the distro packages it. supergfxctl is not used: its repository was archived and it is no longer supported. See [GPU](https://bansaidn.es/ghelper-linux/docs/features/gpu).
 
-### :penguin: How it works on Linux
+### How it works on Linux
 
 Backends are tried in order: **asusd** (asusctl) over D-Bus, then the **kernel's sysfs** interfaces (asus-armoury firmware attributes, `platform_profile`, the custom fan-curve hwmon, `kbd_rgb_mode`, the battery threshold), then **hidraw** ports of G-Helper's USB protocols. Writes that need root go through a small polkit-gated helper with a path allowlist. A control is shown only when the laptop has the hardware **and** a working Linux backend for it.
 
