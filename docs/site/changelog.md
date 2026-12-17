@@ -7,6 +7,9 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+- **Copy diagnostics shows the NVIDIA GPU in Eco.** cardwire hides the GPU from everything else in Eco, so the report used to say "no dGPU on the bus". It now includes cardwire's view: the GPU's power state, which programs have it open, and cardwire's own warnings and errors from this boot.
+- **Eco says when cardwire runs in its reduced mode.** On kernels with lockdown on (Secure Boot or an anti-cheat kernel), cardwire can't hide the GPU's files. Programs that read them, like GPU monitors, can then still wake the GPU, and the warning shown when the GPU stays on now says so.
+
 ## 0.6.0 (2026-12-13)
 
 - **Mode switches no longer flash Silent for half a second.** asusd applies its "profile on battery" setting the moment it's written, even on the charger, and the app rewrote it on every mode change. For that moment the laptop ran Silent's fan curves and power limits, and the firmware reset GPU Power. The app now only writes the setting that changed.

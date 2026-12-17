@@ -225,6 +225,46 @@ def cardwire_dgpu_power() -> str | None:
     return out.strip() or None if out else None
 
 
+def cardwire_dgpu_bdf() -> str | None:
+    """The PCI address of cardwire's offload dGPU (`cardwire list`), readable while Eco hides it from lspci/sysfs."""
+    gid = cardwire_dgpu_id()
+    for line in (_cardwire_cli("list") or "").splitlines():
+        cols = line.split()
+        if gid and cols and cols[0] == gid:
+            m = re.search(r"\b[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]\b", line)
+            return m.group(0) if m else None
+    return None
+
+
+def cardwire_dgpu_lsof() -> list[str]:
+    """`cardwire gpu --lsof` as lines: every open dGPU node with the programs holding it, the desktop included."""
+    gid = cardwire_dgpu_id()
+    out = _cardwire_cli("gpu", "--lsof", gid) if gid else None
+    return [" ".join(line.split()) for line in (out or "").splitlines() if line.strip()]
+
+
+def cardwired_log(pattern: str = r"^\[(WARN|ERROR) ?\]", limit: int = 12) -> list[str]:
+    """cardwired's own warnings and errors this boot (the system journal, readable without root on most distros),
+    without the BPF verifier dump that follows a failed program load."""
+    if os.environ.get("GHELPER_OFFLINE") or sysfs.ROOT:
+        return []
+    try:
+        r = subprocess.run(["journalctl", "-b", "-u", "cardwired.service", "-o", "cat", "--no-pager", "-q"],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    rows = [line.strip() for line in r.stdout.splitlines()
+            if re.search(pattern, line.strip()) and "not fully ready" not in line]
+    rows = [re.sub(r"Verifier output:.*", "Verifier output: ...", line) for line in rows]
+    return list(dict.fromkeys(rows))[-limit:]
+
+
+def cardwire_weakened() -> bool:
+    """cardwired fell back to its "weakened" mode this boot: kernel lockdown kept it from hiding the dGPU's files,
+    so programs that read them (GPU monitors, sensor tools) can still wake the dGPU in Eco."""
+    return bool(cardwired_log(r"weakened cardwired", limit=1))
+
+
 def cardwire_dgpu_users() -> list[str]:
     """Process names with the dGPU's own device nodes open (`cardwire gpu --lsof`). The shared NVIDIA nodes
     (/dev/nvidiactl, nvidia-uvm, nvidia-modeset) don't count: apps that render on the iGPU open them too, and

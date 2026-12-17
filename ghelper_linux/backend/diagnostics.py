@@ -127,12 +127,18 @@ def _armoury_all() -> list[str]:
 
 def _dgpu_power() -> list[str]:
     """Why a dGPU stays powered in Eco: runtime PM state, the driver's RTD3, monitors on its own ports."""
-    from . import pci
+    from . import gfx, pci
+    rows = []
+    try:
+        if gfx.backend() == "cardwire":
+            rows += _cardwire_rows(gfx)
+    except Exception as e:  # noqa: BLE001
+        rows.append(f"(cardwire: {e})")
     g = pci.dgpu()
     if g is None:
-        return ["no dGPU on the bus"]
+        return rows + ["no dGPU on the bus" + (" (cardwire hides it in Eco)" if rows else "")]
     dev = f"/sys/bus/pci/devices/{g.bdf}"
-    rows = [f"runtime_status {sysfs.read(dev + '/power/runtime_status') or '?'}  "
+    rows += [f"runtime_status {sysfs.read(dev + '/power/runtime_status') or '?'}  "
             f"control {sysfs.read(dev + '/power/control') or '?'}"]
     for line in (sysfs.read(f"/proc/driver/nvidia/gpus/{g.bdf}/power") or "").splitlines():
         if line.startswith(("Runtime D3 status", "Video Memory:")):
@@ -141,6 +147,17 @@ def _dgpu_power() -> list[str]:
         for st in sorted(sysfs.glob(f"/sys/class/drm/{g.card}-*/status")):
             name = st.split("/")[-2]
             rows.append(f"{name}: {sysfs.read(st) or '?'}, {sysfs.read(st[:-6] + 'enabled') or '?'}")
+    return rows
+
+
+def _cardwire_rows(gfx) -> list[str]:
+    """What cardwire sees of the dGPU: in Eco it hides the dGPU from everyone else, so this is the only view."""
+    rows = [f"cardwire dGPU {gfx.cardwire_dgpu_bdf() or '?'}  power {gfx.cardwire_dgpu_power() or '?'}"]
+    lsof = gfx.cardwire_dgpu_lsof()
+    rows += ["open by:"] + [f"  {line}" for line in lsof] if lsof else ["open by: nothing"]
+    log = gfx.cardwired_log()
+    if log:
+        rows += ["cardwired warnings this boot:"] + [f"  {line}" for line in log]
     return rows
 
 

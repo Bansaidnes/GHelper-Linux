@@ -317,3 +317,63 @@ def test_only_known_daemons_are_restarted(monkeypatch):
     monkeypatch.setattr(sysfs, "run_helper", lambda *a: calls.append(a) or "")
     assert gpu_switch.release_monitors(["chrome", "lact", "lact"]) == ["lactd.service"]
     assert calls == [("restart-gpu-monitor", "lactd.service")]
+
+
+CW_LIST = ("ID  NAME  PCI  RENDER  CARD  DEFAULT DISCRETE  BLOCKED\n--\n"
+           "0   AMD Radeon 780M Graphics  0000:65:00.0  renderD128  card1  (*)      ( )      false\n"
+           "1   NVIDIA GeForce RTX 4070 Laptop GPU  0000:01:00.0  renderD129  card0  ( )      (*)      true\n")
+
+
+def test_cardwire_bdf_and_full_lsof(monkeypatch):
+    out = {("list",): CW_LIST,
+           ("gpu", "--lsof", "1"): '  /dev/nvidia0:   ["kwin_wayland", "cardwired"]\n\n  /dev/dri/card0: ["Xwayland"]\n'}
+    monkeypatch.setattr(gfx, "_cardwire_cli", lambda *a: out.get(a))
+    assert gfx.cardwire_dgpu_bdf() == "0000:01:00.0"
+    assert gfx.cardwire_dgpu_lsof() == ['/dev/nvidia0: ["kwin_wayland", "cardwired"]', '/dev/dri/card0: ["Xwayland"]']
+
+
+def test_cardwired_log_keeps_warnings_without_noise(monkeypatch):
+    import subprocess
+    journal = ("[INFO ] IOMMU detected\n"
+               "[WARN ] DRM nodes (card/render) for PCI 0000:00:02.0 not fully ready, attempt 1/10\n"
+               "[WARN ] Failed to load sys_exit_getdents64. Lockdown status: true\n"
+               "[WARN ] the BPF_PROG_LOAD syscall returned Invalid argument (os error 22). Verifier output: 0: R1\n"
+               "    0: (bf) r6 = r1\n"
+               "[WARN ] falling back to a weakened cardwired...\n"
+               "[ERROR] failed to apply mode at startup: switching to hybrid...\n"
+               "[WARN ] Failed to load sys_exit_getdents64. Lockdown status: true\n")
+    monkeypatch.setattr(gfx.sysfs, "ROOT", "")
+    monkeypatch.delenv("GHELPER_OFFLINE", raising=False)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, journal, ""))
+    rows = gfx.cardwired_log()
+    assert rows == ["[WARN ] Failed to load sys_exit_getdents64. Lockdown status: true",
+                    "[WARN ] the BPF_PROG_LOAD syscall returned Invalid argument (os error 22). Verifier output: ...",
+                    "[WARN ] falling back to a weakened cardwired...",
+                    "[ERROR] failed to apply mode at startup: switching to hybrid..."]
+    assert gfx.cardwire_weakened()
+
+
+def test_weakened_cardwire_is_named_when_the_dgpu_stays_on(st, desk, monkeypatch):
+    st["procs"], st["awake"] = [], True
+    monkeypatch.setattr(gpu_switch, "awake_reasons", _AWAKE_REASONS)
+    monkeypatch.setattr(gpu_switch, "dgpu_holders", lambda: [])
+    monkeypatch.setattr(gpu_switch.pci, "dgpu", lambda: None)
+    monkeypatch.setattr(gfx, "cardwire_weakened", lambda: True)
+    res = gpu_switch.run(Ctl(st, {"eco_restart_gpu_monitors": False}), "eco", False, check_sleep=True)
+    assert "reduced mode" in res.warning
+
+
+def test_diagnostics_show_cardwires_view_in_eco(monkeypatch):
+    from ghelper_linux.backend import diagnostics
+    out = {("list",): CW_LIST, ("gpu", "--power", "1"): "D0\n",
+           ("gpu", "--lsof", "1"): '  /dev/nvidia0: ["kwin_wayland"]\n'}
+    monkeypatch.setattr(gfx, "_cardwire_cli", lambda *a: out.get(a))
+    monkeypatch.setattr(gfx, "backend", lambda: "cardwire")
+    monkeypatch.setattr(gfx, "cardwired_log", lambda *a, **k: ["[ERROR] failed to apply mode at startup"])
+    monkeypatch.setattr(diagnostics.R, "_pci", lambda: [])
+    import ghelper_linux.backend.pci as pci
+    monkeypatch.setattr(pci, "dgpu", lambda: None)
+    rows = diagnostics._dgpu_power()
+    assert rows[0] == "cardwire dGPU 0000:01:00.0  power D0"
+    assert '  /dev/nvidia0: ["kwin_wayland"]' in rows and "  [ERROR] failed to apply mode at startup" in rows
+    assert rows[-1] == "no dGPU on the bus (cardwire hides it in Eco)"
