@@ -350,17 +350,6 @@ def test_cardwired_log_keeps_warnings_without_noise(monkeypatch):
                     "[WARN ] the BPF_PROG_LOAD syscall returned Invalid argument (os error 22). Verifier output: ...",
                     "[WARN ] falling back to a weakened cardwired...",
                     "[ERROR] failed to apply mode at startup: switching to hybrid..."]
-    assert gfx.cardwire_weakened()
-
-
-def test_weakened_cardwire_is_named_when_the_dgpu_stays_on(st, desk, monkeypatch):
-    st["procs"], st["awake"] = [], True
-    monkeypatch.setattr(gpu_switch, "awake_reasons", _AWAKE_REASONS)
-    monkeypatch.setattr(gpu_switch, "dgpu_holders", lambda: [])
-    monkeypatch.setattr(gpu_switch.pci, "dgpu", lambda: None)
-    monkeypatch.setattr(gfx, "cardwire_weakened", lambda: True)
-    res = gpu_switch.run(Ctl(st, {"eco_restart_gpu_monitors": False}), "eco", False, check_sleep=True)
-    assert "reduced mode" in res.warning
 
 
 def test_diagnostics_show_cardwires_view_in_eco(monkeypatch):

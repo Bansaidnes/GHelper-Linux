@@ -8,7 +8,6 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 ## Unreleased
 
 - **Copy diagnostics shows the NVIDIA GPU in Eco.** cardwire hides the GPU from everything else in Eco, so the report used to say "no dGPU on the bus". It now includes cardwire's view: the GPU's power state, which programs have it open, and cardwire's own warnings and errors from this boot.
-- **Eco says when cardwire runs in its reduced mode.** On kernels with lockdown on (Secure Boot or an anti-cheat kernel), cardwire can't hide the GPU's files. Programs that read them, like GPU monitors, can then still wake the GPU, and the warning shown when the GPU stays on now says so.
 
 ## 0.6.0 (2026-12-13)
 

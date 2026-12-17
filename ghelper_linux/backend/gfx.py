@@ -259,12 +259,6 @@ def cardwired_log(pattern: str = r"^\[(WARN|ERROR) ?\]", limit: int = 12) -> lis
     return list(dict.fromkeys(rows))[-limit:]
 
 
-def cardwire_weakened() -> bool:
-    """cardwired fell back to its "weakened" mode this boot: kernel lockdown kept it from hiding the dGPU's files,
-    so programs that read them (GPU monitors, sensor tools) can still wake the dGPU in Eco."""
-    return bool(cardwired_log(r"weakened cardwired", limit=1))
-
-
 def cardwire_dgpu_users() -> list[str]:
     """Process names with the dGPU's own device nodes open (`cardwire gpu --lsof`). The shared NVIDIA nodes
     (/dev/nvidiactl, nvidia-uvm, nvidia-modeset) don't count: apps that render on the iGPU open them too, and

@@ -148,12 +148,6 @@ def awake_reasons(displays: list[str] | None = None) -> list[str]:
         rtd3 = sysfs.read(f"/proc/driver/nvidia/gpus/{g.bdf}/power") or ""
         if re.search(r"Runtime D3 status:\s*Disabled", rtd3):
             out.append("the NVIDIA driver's runtime power-down (RTD3) is disabled")
-    try:
-        if gfx.backend() == "cardwire" and gfx.cardwire_weakened():
-            out.append("cardwire is running in its reduced mode on this kernel (kernel lockdown), so programs that "
-                       "read the GPU's files, like GPU monitors, can still wake it")
-    except Exception:  # noqa: BLE001
-        pass
     users = [f"{u} (the {GPU_MONITORS[u]} system service: sudo systemctl restart {GPU_MONITORS[u]})"
              if u in GPU_MONITORS else u for u in dgpu_holders()]
     if users:
