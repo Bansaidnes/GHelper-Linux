@@ -18,7 +18,7 @@ optdepends=('asusctl: asusd backend (recommended)'
             'nvidia-utils: NVIDIA clock offsets (NVML)'
             'lsp-plugins-lv2: loudness leveller for the Zephyrus G14/G16 speaker tuning')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('677bf0d796c8e2eea8089072080674ddc1bfc85b9bee5156f521b6116a8fba16')
+sha256sums=('adae9f2d42dac632f10b911969057c7f7d14aa32f82bfd286cc6e821eb2295eb')
 install=ghelper-linux.install
 
 build() {
