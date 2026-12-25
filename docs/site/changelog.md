@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.6.2 (2026-12-26)
 
 - **Monitors on the NVIDIA GPU's own port work in Standard and Optimized after a start in Eco (KDE).** On laptops whose HDMI port is wired to the NVIDIA GPU, such as the 2024 G14 (GA403), the port stayed dead until you switched to Ultimate or logged in again. If the laptop started in Eco, KDE never learned about the NVIDIA GPU, and nothing told it when Eco ended. The app now does. In Eco the port stays off, as on Windows (issue #5). This needs the system files update the app offers.
 

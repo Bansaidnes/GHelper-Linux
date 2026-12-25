@@ -90,6 +90,11 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.2" date="2026-12-26">
+      <description>
+        <p>Monitors on the NVIDIA GPU's own port work after a start in Eco on KDE, and many bug fixes: CPU Boost and Power Mode stay with their mode, power sliders apply at once, refresh rate and HDR work on GNOME and Hyprland, and updates keep your startup and shortcut settings.</p>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-25">
       <description>
         <p>The window opens right away when you press M4, and the Fans + Power sliders no longer freeze it. The NVIDIA GPU is woken less often in Eco, custom modes come back after a charger change, and several smaller bugs are fixed.</p>
