@@ -2,7 +2,7 @@
 - In Eco, a GPU daemon that opened the dGPU before cardwire switched (LACT's lactd starts before it at boot, and
   reopens GPUs after a resume in Standard) holds it and wakes it up again and again: it is restarted once per stay
   in Eco, after which cardwire keeps it off the dGPU. Checked once a minute (cardwire lists the dGPU's open files
-  from /proc, without waking it).
+  from /proc, without waking it). When Eco ends outside this app, KWin gets the dGPU back (gpu_switch).
 - On battery, an app keeping the NVIDIA GPU awake: one notification per app per session (Eco or closing it
   saves power). Checked once a minute, without waking the GPU (runtime_status is read, nothing is opened).
 - The dGPU "fell off the bus" (Xid 79 / "GPU has fallen off the bus"): one notification saying a restart
@@ -100,6 +100,7 @@ class EcoMonitorRelease(Service):
         super().__init__(ctl)
         self.last = time.monotonic()        # first look a minute after start: cardwire may still be switching
         self.done: set[str] = set()         # units restarted during this stay in Eco
+        self.eco = False
         self.busy = False
 
     def start(self):
@@ -115,18 +116,35 @@ class EcoMonitorRelease(Service):
 
     def on_tick(self, _snap):
         now = time.monotonic()
-        if self.busy or now - self.last < CHECK_S or not self.ctl.cfg.get("eco_restart_gpu_monitors", True):
+        if self.busy or now - self.last < CHECK_S:
             return
         self.last = now
         from ..backend import gfx
         try:
             if gfx.backend() != "cardwire" or gfx.mode() != "eco":   # on the GUI thread, like every cardwire call
                 self.done.clear()           # out of Eco: the daemon may reopen the dGPU, so the next Eco re-arms
+                if self.eco:                # maybe by someone else (cardwire's tray, its own auto-switch)
+                    self.eco, self.busy = False, True
+                    threading.Thread(target=self.left_eco, daemon=True).start()
                 return
         except Exception:  # noqa: BLE001
             return
+        self.eco = True
+        if not self.ctl.cfg.get("eco_restart_gpu_monitors", True):
+            return
         self.busy = True
         threading.Thread(target=self.check, daemon=True).start()
+
+    def left_eco(self):
+        from ..backend import gpu_switch
+        try:
+            done = gpu_switch.give_desktop_the_dgpu()
+            if done:
+                log.info("%s", done)
+        except Exception as e:  # noqa: BLE001
+            log.debug("the desktop and the NVIDIA GPU: %s", e)
+        finally:
+            self.busy = False
 
     def check(self):
         from ..backend import gpu_switch

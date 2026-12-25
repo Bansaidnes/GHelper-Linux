@@ -76,6 +76,12 @@ ghelper-linux --gpu ultimate
 
 The command prints the next step (`nothing`, `logout` or `reboot`). The tray menu lists the GPU modes too.
 
+### Monitors on the NVIDIA GPU's ports
+
+On some laptops the HDMI port is wired to the NVIDIA GPU (the 2024 G14 GA403, for example). A monitor there works in Standard, in Optimized on the charger and in Ultimate. In Eco the port is off, as on Windows, and so it is in Smart mode.
+
+KDE only uses the graphics cards it finds at login, plus those announced later. When the laptop starts in Eco, cardwire hides the NVIDIA GPU, so KDE misses it. When Eco ends, the app has the root helper announce the GPU again, and KDE picks it up without a new login. Other desktops may need you to log out and in again after a start in Eco.
+
 ### Smart mode (cardwire)
 
 cardwire's Smart mode keeps the NVIDIA GPU for the apps you allow; the rest run on the integrated GPU, so the NVIDIA GPU can sleep more. Turn it on in Extra with **Standard: NVIDIA GPU only for apps you allow (Smart)**: Standard (and Optimized on AC) then uses Smart instead of Hybrid. **Apps on the NVIDIA GPU** in Extra lists the apps cardwire has seen asking for the GPU, with a box to allow each. To start one program on the NVIDIA GPU regardless:

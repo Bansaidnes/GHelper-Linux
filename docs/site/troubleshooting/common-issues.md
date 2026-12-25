@@ -141,6 +141,10 @@ If the slider and the **100%** button are disabled, the battery has no charge li
 
 On models limited to 60, 80 and 100, other values are rounded.
 
+## A monitor on the HDMI port stays dark
+
+On laptops whose HDMI port is wired to the NVIDIA GPU, the port is off in Eco, so switch to Standard. If it stays dark in Standard on KDE after a start in Eco, install the system files the app offers and switch to Eco and back once. On other desktops, log out and in again while in Standard. See [Monitors on the NVIDIA GPU's ports](features/gpu.md#monitors-on-the-nvidia-gpus-ports).
+
 ## The GPU mode will not switch
 
 - GPU modes need `cardwired`. The app starts it at every start when it is installed; without it, the GPU panel offers to install it. Check it with `systemctl status cardwired` and `journalctl -u cardwired`.

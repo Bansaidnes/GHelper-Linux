@@ -263,6 +263,44 @@ def outputs_on(ctl) -> str:
     return f"monitor {', '.join(back)} turned back on" if back else ""
 
 
+KWIN_OPEN_WAIT_S = 5.0
+
+
+def give_desktop_the_dgpu() -> str:
+    """KDE on Wayland: make KWin open the dGPU if it doesn't have it. Monitors on the dGPU's own ports (HDMI on the
+    G14 GA403) stay dark otherwise (issue #5). KWin opens the GPUs it finds when it starts and those the kernel
+    announces later; when the laptop starts in Eco, cardwire hides the dGPU from it, and nothing announces the dGPU
+    when Eco ends. The root helper repeats that announcement ("add" event); KWin ignores it for a GPU it already has.
+    Only for KWin: Mutter crashed on GPUs that appear late (cardwire issue #179). Returns what was done, '' for
+    nothing. Blocking."""
+    from .. import desktop
+    if os.environ.get("KWIN_DRM_DEVICES") or desktop.detect() != "kde" or not os.environ.get("WAYLAND_DISPLAY"):
+        return ""                   # KWIN_DRM_DEVICES: kept off the dGPU on purpose (install.sh --xgm-kde)
+    if not gfx.cardwire_hybrid():
+        return ""
+    found = gfx.cardwire_dgpu_card()
+    if not found or "kwin_wayland" in found[1]:
+        return ""
+    card = found[0]
+    sysfs.run_helper("announce-gpu", card)
+    deadline = time.monotonic() + KWIN_OPEN_WAIT_S
+    while time.monotonic() < deadline:
+        time.sleep(0.5)
+        now = gfx.cardwire_dgpu_card()
+        if now and "kwin_wayland" in now[1]:
+            return f"KWin opened the NVIDIA GPU ({card}), its display ports work now"
+    return f"KWin still doesn't use the NVIDIA GPU ({card}): monitors on its ports need a new login"
+
+
+def _give_desktop_the_dgpu():
+    try:
+        done = give_desktop_the_dgpu()
+        if done:
+            log.info("%s", done)
+    except Exception as e:  # noqa: BLE001 - an older root helper, no cardwire: the switch itself went through
+        log.warning("the desktop and the NVIDIA GPU: %s", e)
+
+
 def auto_skip_reason() -> str:
     """Optimized leaves the GPU alone (upstream AutoGPUMode guards)."""
     from . import xgm
@@ -343,7 +381,9 @@ def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = 
                 res.warning = res.warning or "Eco is on, but the NVIDIA GPU is still powered: " + "; ".join(why)
             else:
                 log.info("Eco: the dGPU is still in D0 after %.0f s, no reason found", SLEEP_WAIT_S)
-    elif p.target != "eco" and before == "eco" and (ctl.cfg.get("eco_outputs_off")
+    if p.target == "standard" and before == "eco" and res.action == "nothing" and gfx.backend() == "cardwire":
+        _give_desktop_the_dgpu()    # before outputs_on: KWin can only turn a monitor on once it has the GPU
+    if p.target != "eco" and before == "eco" and (ctl.cfg.get("eco_outputs_off")
                                                       or ctl.cfg.get("eco_cw_display_switch")):
         outputs_on(ctl)
     if (p.target != "eco" and before == "eco" and res.action == "nothing" and gfx.backend() == "cardwire"
@@ -396,7 +436,7 @@ def boot_probe(ctl, on_battery: bool) -> str:
 def startup(ctl, on_battery: bool) -> Result:
     """At start: the boot fixes, then Optimized (one worker job, so they can't race)."""
     # the dGPU back on the bus first (leftover firmware Eco, GU605 half-state), then cardwire's GPU detection
-    for step in (gfx.ensure_cardwire, lambda: boot_probe(ctl, on_battery),
+    for step in (gfx.ensure_cardwire, lambda: boot_probe(ctl, on_battery), give_desktop_the_dgpu,
                  lambda: outputs_on(ctl) if (ctl.cfg.get("eco_outputs_off") or ctl.cfg.get("eco_cw_display_switch"))
                  and gfx.mode() != "eco" else "",
                  lambda: "" if gfx.redetect_eco() or gfx.backend() != "cardwire" else

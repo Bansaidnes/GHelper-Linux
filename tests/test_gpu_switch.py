@@ -366,3 +366,74 @@ def test_diagnostics_show_cardwires_view_in_eco(monkeypatch):
     assert rows[0] == "cardwire dGPU 0000:01:00.0  power D0"
     assert '  /dev/nvidia0: ["kwin_wayland"]' in rows and "  [ERROR] failed to apply mode at startup" in rows
     assert rows[-1] == "no dGPU on the bus (cardwire hides it in Eco)"
+
+
+# ---------------------------------------------------------------- KWin started while Eco hid the dGPU (issue #5)
+@pytest.fixture
+def kwin(monkeypatch):
+    """KDE on Wayland; KWin gets the card once the helper announces it, as KWin 6.8's handleUdevEvent does."""
+    from ghelper_linux import sysfs
+    k = {"holders": ["systemd-logind", "cardwired"], "calls": [], "cw": gfx.CW_HYBRID, "opens": True}
+
+    def helper(*a):
+        k["calls"].append(a)
+        if k["opens"]:
+            k["holders"].append("kwin_wayland")
+        return ""
+    monkeypatch.setenv("GHELPER_DESKTOP", "kde")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    monkeypatch.delenv("KWIN_DRM_DEVICES", raising=False)
+    monkeypatch.setattr(gfx, "_cardwire", lambda method=None: k["cw"])
+    monkeypatch.setattr(gfx, "cardwire_dgpu_lsof", lambda: [
+        '/dev/nvidia0: ["kwin_wayland"]', "/dev/dri/card0: [%s]" % ", ".join(f'"{h}"' for h in k["holders"])])
+    monkeypatch.setattr(sysfs, "run_helper", helper)
+    monkeypatch.setattr(gpu_switch, "KWIN_OPEN_WAIT_S", 0.01)
+    monkeypatch.setattr(gpu_switch.time, "sleep", lambda s: None)
+    return k
+
+
+def test_kwin_is_told_about_the_dgpu_once(kwin):
+    assert "ports work now" in gpu_switch.give_desktop_the_dgpu()
+    assert kwin["calls"] == [("announce-gpu", "card0")]
+    assert gpu_switch.give_desktop_the_dgpu() == ""         # it has the card: nothing to do
+    assert len(kwin["calls"]) == 1
+
+
+def test_kwin_that_doesnt_take_the_dgpu_is_reported(kwin):
+    kwin["opens"] = False
+    assert "new login" in gpu_switch.give_desktop_the_dgpu()
+
+
+@pytest.mark.parametrize("why", ["eco", "smart", "gnome", "x11", "kept off"])
+def test_kwin_isnt_told_when_it_cant_or_shouldnt_open_the_dgpu(kwin, monkeypatch, why):
+    if why in ("eco", "smart"):
+        kwin["cw"] = gfx.CW_INTEGRATED if why == "eco" else gfx.CW_SMART
+    elif why == "gnome":
+        monkeypatch.setenv("GHELPER_DESKTOP", "gnome")
+    elif why == "x11":
+        monkeypatch.delenv("WAYLAND_DISPLAY")
+    else:
+        monkeypatch.setenv("KWIN_DRM_DEVICES", "/dev/dri/card1")
+    assert gpu_switch.give_desktop_the_dgpu() == "" and kwin["calls"] == []
+
+
+def test_leaving_eco_gives_kwin_the_dgpu_before_monitors_come_back(st, desk, kwin, monkeypatch):
+    st["procs"], st["mode"] = [], "eco"
+    monkeypatch.setattr(gpu_switch, "active_monitor_units", lambda: [])
+    monkeypatch.setattr(gpu_switch, "outputs_on", lambda ctl: st["log"].append(("outputs_on", len(kwin["calls"]))))
+    ctl = Ctl(st, {"eco_outputs_off": ["HDMI-A-1"]})
+    res = gpu_switch.run(ctl, "optimized", False, auto=True)        # the charger was plugged in
+    assert res.target == "standard" and not res.error
+    assert kwin["calls"] == [("announce-gpu", "card0")] and ("outputs_on", 1) in st["log"]
+
+
+def test_an_older_root_helper_doesnt_fail_the_switch(st, desk, kwin, monkeypatch):
+    from ghelper_linux import sysfs
+
+    def old(*a):
+        raise sysfs.SysfsError("usage")
+    st["procs"], st["mode"] = [], "eco"
+    monkeypatch.setattr(gpu_switch, "active_monitor_units", lambda: [])
+    monkeypatch.setattr(sysfs, "run_helper", old)
+    res = gpu_switch.run(Ctl(st), "standard", False)
+    assert res.target == "standard" and not res.error and not res.warning

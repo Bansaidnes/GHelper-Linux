@@ -5,6 +5,10 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+- **Monitors on the NVIDIA GPU's own port work in Standard and Optimized after a start in Eco (KDE).** On laptops whose HDMI port is wired to the NVIDIA GPU, such as the 2024 G14 (GA403), the port stayed dead until you switched to Ultimate or logged in again. If the laptop started in Eco, KDE never learned about the NVIDIA GPU, and nothing told it when Eco ended. The app now does. In Eco the port stays off, as on Windows (issue #5). This needs the system files update the app offers.
+
 ## 0.6.1 (2026-12-25)
 
 - **The window opens right away when you press M4 (or a shortcut).** It took close to half a second. Each press started a second copy of the whole app just to tell the running one to open, and the window then waited for the screen and speaker checks before it showed. Now a tiny messenger does the first part, and the window shows at once and fills in those panels a moment later. Measured on a GU605CW: 275 → 23 ms for the first part, 171 → 20 ms for the second. The AppImage no longer has to be mounted for each key press either. Thanks to P1XZL for the report and for pointing to [ShiftRay](https://github.com/sprinterz5/shiftray), which does this well.

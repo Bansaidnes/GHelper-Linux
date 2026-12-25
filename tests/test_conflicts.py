@@ -116,3 +116,19 @@ def test_helper_restarts_only_known_gpu_monitors(helper, monkeypatch, capsys):
         with pytest.raises(SystemExit):
             helper.main(["restart-gpu-monitor", bad])
     assert len(runs) == 1
+
+
+def test_helper_announces_only_graphics_cards(helper, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    monkeypatch.setenv("GHELPER_HELPER_TEST", "1")
+    monkeypatch.setenv("GHELPER_SYSFS_ROOT", str(tmp_path))
+    for name in ("card0", "renderD128", "card0-HDMI-A-1"):
+        d = tmp_path / "sys/class/drm" / name
+        d.mkdir(parents=True)
+        (d / "uevent").write_text("")
+    helper.main(["announce-gpu", "card0"])
+    assert (tmp_path / "sys/class/drm/card0/uevent").read_text() == "add"
+    for bad in ("card9", "renderD128", "card0-HDMI-A-1", "../card0", "card0\n", ""):
+        with pytest.raises(SystemExit):
+            helper.main(["announce-gpu", bad])
+    assert (tmp_path / "sys/class/drm/renderD128/uevent").read_text() == ""

@@ -108,3 +108,25 @@ def test_eco_restarts_lact_once_per_stay_in_eco(monkeypatch):
     svc.done.clear()
     tick()
     assert len(st["calls"]) == 2
+
+
+def test_kwin_gets_the_dgpu_when_eco_ends_outside_the_app(monkeypatch):
+    from ghelper_linux.backend import gpu_switch
+    st, told = {"mode": "standard"}, []
+    monkeypatch.setattr(gfx, "backend", lambda: "cardwire")
+    monkeypatch.setattr(gfx, "mode", lambda: st["mode"])
+    monkeypatch.setattr(gpu_switch, "active_monitor_units", lambda: [])
+    monkeypatch.setattr(gpu_switch, "give_desktop_the_dgpu", lambda: told.append(1) or "")
+
+    class T:
+        def __init__(self, target, daemon):
+            self.target = target
+
+        def start(self):
+            self.target()
+    monkeypatch.setattr(gw.threading, "Thread", T)
+    svc = gw.EcoMonitorRelease(NS(cfg={"eco_restart_gpu_monitors": False}))
+    for mode, n in (("standard", 0), ("eco", 0), ("standard", 1), ("standard", 1)):
+        st["mode"], svc.last = mode, -1e9
+        svc.on_tick(None)
+        assert len(told) == n and not svc.busy

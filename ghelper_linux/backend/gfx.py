@@ -261,6 +261,21 @@ def cardwired_log(pattern: str = r"^\[(WARN|ERROR) ?\]", limit: int = 12) -> lis
     return list(dict.fromkeys(rows))[-limit:]
 
 
+def cardwire_dgpu_card() -> tuple[str, list[str]] | None:
+    """The dGPU's display node and the programs that have it open: ("card0", ["kwin_wayland", ...]). None when
+    cardwire doesn't say."""
+    for line in cardwire_dgpu_lsof():
+        m = re.match(r"/dev/dri/(card\d+):", line)
+        if m:
+            return m.group(1), re.findall(r'"([^"]+)"', line)
+    return None
+
+
+def cardwire_hybrid() -> bool:
+    """cardwire hides the dGPU from nobody (in Smart it still does, from every app not on its list)."""
+    return _cardwire() == CW_HYBRID
+
+
 def cardwire_dgpu_users() -> list[str]:
     """Process names with the dGPU's own device nodes open (`cardwire gpu --lsof`). The shared NVIDIA nodes
     (/dev/nvidiactl, nvidia-uvm, nvidia-modeset) don't count: apps that render on the iGPU open them too, and
