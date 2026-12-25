@@ -68,6 +68,45 @@ class Background(QObject):
         threading.Thread(target=work, daemon=True).start()
 
 
+class Queue(QObject):
+    """Slow changes from sliders, one after the other on a worker thread. A newer change replaces one with the same
+    key that is still waiting, so a quick run of drags ends with the last value. done(result or exception) runs on
+    the Qt thread."""
+    _finished = Signal(object, object)
+
+    def __init__(self):
+        super().__init__()
+        self._lock = threading.Lock()
+        self._todo: dict = {}
+        self._running = False
+        self._finished.connect(self._finish)
+
+    def submit(self, key, fn, done=None):
+        with self._lock:
+            self._todo[key] = (fn, done)
+            if self._running:
+                return
+            self._running = True
+        threading.Thread(target=self._work, daemon=True).start()
+
+    def _work(self):
+        while True:
+            with self._lock:
+                if not self._todo:
+                    self._running = False
+                    return
+                fn, done = self._todo.pop(next(iter(self._todo)))
+            try:
+                res = fn()
+            except Exception as e:  # noqa: BLE001
+                res = e
+            self._finished.emit(done, res)
+
+    def _finish(self, done, res):
+        if done:
+            done(res)
+
+
 class DpiButton(RButton):
     """buttonDPI1..4: colour dot above "DPI n" and the value; the active profile gets the accent border in the
     profile's colour. With a variable profile count a "+" slot adds one and a cross (hover, top right) deletes."""

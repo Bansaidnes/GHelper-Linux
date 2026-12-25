@@ -7,10 +7,10 @@ import sys
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QAction, QGuiApplication
-from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import actions, cli_ops, hotkeys, kwin, osd, tray
+from . import __version__, actions, applog, cli_ops, hotkeys, ipc, kwin, osd, tray
 from .autostart import Autostart
 from .backend import asusd, gfx, gpu_switch, xgm_live
 from .backend import sensors
@@ -19,19 +19,7 @@ from .events import events
 from .ui import theme
 
 log = logging.getLogger("ghelper")
-SOCKET = "ghelper-linux"
-
-
-def send_to_running(msg: str) -> bool:
-    s = QLocalSocket()
-    s.connectToServer(SOCKET)
-    if not s.waitForConnected(300):
-        return False
-    s.write(msg.encode())
-    s.flush()
-    s.waitForBytesWritten(300)
-    s.disconnectFromServer()
-    return True
+SOCKET = ipc.NAME
 
 
 def is_dark() -> bool:
@@ -71,8 +59,9 @@ class App:
             QTimer.singleShot(1500, self.setup.offer_asusctl)   # first start ever: offer asusctl, centred
 
         self.server = QLocalServer()
-        QLocalServer.removeServer(SOCKET)
-        self.server.listen(SOCKET)
+        QLocalServer.removeServer(ipc.own(SOCKET))
+        if not self.server.listen(ipc.own(SOCKET)):
+            log.warning("shortcuts can't reach the app: %s", self.server.errorString())
         self.server.newConnection.connect(self._on_message)
 
         from . import overlay
@@ -90,9 +79,7 @@ class App:
         self.rebuild_menu()
         self.tray.setContextMenu(self.menu)
         self.tray.show()
-        self._tray_timer = QTimer()
-        self._tray_timer.timeout.connect(self.update_tray)
-        self._tray_timer.start(5000)
+        self._was_eco = False
         events().tick.connect(self.on_tick)
         self.update_tray()
 
@@ -140,7 +127,7 @@ class App:
         self.run_quiet(self.charge.auto)
         self.update_tray()
         if self.main.isVisible():
-            self.main.refresh()
+            self.main.refresh_soon()
 
     RESUME_DELAY_MS = 3000          # upstream waits for the EC after wake
     RESUME_DEBOUNCE_S = 10.0        # ... and ignores a second wake event within 10 s
@@ -161,7 +148,10 @@ class App:
             hooks = getattr(self, "hooks", None)
             if hooks is not None and hooks.reset_done:
                 hooks.reset_done = False
-                self.ctl.apply_mode(self.ctl.cfg.get("performance_mode") or "balanced", set_profile=True)
+                try:
+                    self.ctl.apply_mode(self.ctl.cfg.get("performance_mode") or "balanced", set_profile=True)
+                finally:
+                    self.ctl.mode_hops -= 1
             else:
                 self.ctl.apply_mode_settings(self.ctl.mode())
         except Exception as e:  # noqa: BLE001
@@ -209,7 +199,7 @@ class App:
         self.overlay.toggle()
         self.rebuild_menu()
         if self.main.isVisible():
-            self.main.refresh()
+            self.main.refresh_soon()
 
     def quit(self):
         from . import services
@@ -296,19 +286,29 @@ class App:
             return
         try:
             mode = self.ctl.mode()
-            real = gfx.mode() if gfx.available()[0] else "standard"
             base = self.ctl.mode_base(mode)
-            gpu_name = None if self.ctl.model.no_gpu or not gfx.available()[0] else real
+            try:
+                real = gfx.mode()
+                gpu_name = None if self.ctl.model.no_gpu else real
+            except gfx.GfxError:                # no GPU modes
+                real, gpu_name = "standard", None
         except Exception:  # noqa: BLE001
             return
+        if self._gpu_job is None:
+            if self._was_eco and real != "eco":     # GPU limits aren't written in Eco: do it now
+                import threading
+                threading.Thread(target=lambda: self.run_quiet(lambda: self.ctl.set_gpu_power(mode)),
+                                 daemon=True).start()
+            self._was_eco = real == "eco"
         cfg = self.ctl.cfg
         gpu = tray.effective_gpu_mode(real, base, bool(cfg.get("icon_mode")))
         state = (gpu, bool(cfg.get("bw_icon")), is_dark())
         if state != self._icon_state:
             self._icon_state = state
             self.tray.setIcon(theme.icon(tray.icon_file(*state)))
-        self.tray.setToolTip("G-Helper Linux\n" + tray.tooltip(self.ctl.mode_name(mode), gpu_name, self._snap,
-                                                                self.main.fan_text))
+        tip = "G-Helper Linux\n" + tray.tooltip(self.ctl.mode_name(mode), gpu_name, self._snap, self.main.fan_text)
+        if tip != self.tray.toolTip():              # each one goes to the desktop's panel over D-Bus
+            self.tray.setToolTip(tip)
 
     def set_gpu(self, name):
         if name == "ultimate" and self.ctl.gpu_mode() != "ultimate":
@@ -353,7 +353,7 @@ class App:
             osd.show(gpu_switch.describe(res), "video-display")
         self.update_tray()
         if self.main.isVisible():
-            self.main.refresh()
+            self.main.refresh_soon()
 
     def optimized_check(self):
         """Optimized: Eco on battery, Standard on the charger. On a charger change, at start and after resume
@@ -370,7 +370,7 @@ class App:
             log.warning("%s", e)
             self.tray.showMessage("G-Helper Linux", str(e), QSystemTrayIcon.Warning, 4000)
         if self.main.isVisible():
-            self.main.refresh()
+            self.main.refresh_soon()
 
     # ------------------------------------------------------------ hotkeys / IPC
     def on_hotkey(self, key: str):
@@ -420,12 +420,14 @@ class App:
 
 
 def run_gui(show: bool) -> int:
+    if ipc.send("show" if show else "tray", SOCKET):        # one instance: the running one takes over
+        return 0
+    applog.start()
+    log.info("G-Helper Linux %s starts", __version__)
     QGuiApplication.setDesktopFileName("ghelper-linux")
     qapp = QApplication(sys.argv)
     qapp.setApplicationName("G-Helper Linux")
     qapp.setQuitOnLastWindowClosed(False)
-    if send_to_running("show" if show else "tray"):
-        return 0
     qapp.setStyleSheet(theme.QSS)
     qapp.setWindowIcon(theme.icon("standard.ico"))
     if not QSystemTrayIcon.isSystemTrayAvailable():

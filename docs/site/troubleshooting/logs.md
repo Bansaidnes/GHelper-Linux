@@ -5,14 +5,16 @@ description: How to see what G-Helper Linux is doing, and what to collect when y
 
 ## Where the log goes
 
-G-Helper Linux does not write a log file. It prints messages to standard error with the Python logging module. Each line starts with the logger name, for example `ghelper: Matrix Off`.
+The tray app writes `~/.local/state/ghelper-linux/app.log`: informational messages, warnings and errors, with the full details of errors it didn't expect. At 512 KB it is renamed to `app.log.1` and a new one starts. **Extra → Copy diagnostics** includes the last 80 lines.
+
+It also prints messages to standard error. Each line starts with the logger name, for example `ghelper: Matrix Off`:
 
 | Run mode | What you see |
 | --- | --- |
 | Default | Warnings and errors only. |
 | `-v` or `--verbose` | Also informational messages: which backend was chosen, hotkey status, what each device did. |
 
-The simplest way to see the messages is to start the app from a terminal:
+To watch the messages live, start the app from a terminal:
 
 ```bash
 ghelper-linux -v
@@ -20,7 +22,7 @@ ghelper-linux -v
 
 If a tray instance is already running, `ghelper-linux` only asks it to show its window, and the new process exits. Quit the tray app first (tray menu, then **Quit**), or you will not see the messages of the running one.
 
-When you start the app from the menu or from autostart, the messages go wherever your desktop session sends the standard error of started programs. The app itself does not choose. For a report, start it from a terminal.
+When you start the app from the menu or from autostart, the messages go wherever your desktop session sends the standard error of started programs. The app itself does not choose.
 
 Some failures also show as a tray notification and as an error dialog in the window you used.
 

@@ -90,11 +90,19 @@ class SpeakersSection(Section):
         self.tip.setToolTip("\n".join(lines))
         self.tip.setVisible(bool(lines))
 
+    slow = True
+    _ahead: sp.Status | None = None
+
+    def prefetch(self):
+        if not self.busy:
+            self._ahead = self.spk.status(firmware=False)
+
     def refresh(self):
+        st, self._ahead = self._ahead, None
         if self.busy:
             return
         try:
-            st = self.spk.status(firmware=False)
+            st = st or self.spk.status(firmware=False)
         except Exception as e:  # noqa: BLE001 - never raise out of refresh
             self.win.err("Reading speakers", e)
             return

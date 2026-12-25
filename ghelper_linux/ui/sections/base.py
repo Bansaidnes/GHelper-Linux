@@ -55,6 +55,11 @@ class Section(QWidget):
         """False hides the section entirely."""
         return True
 
+    slow = False        # refresh() starts programs: with refresh_soon() it runs after prefetch() has, on a worker
+
+    def prefetch(self):
+        """slow sections: do the slow reads (on a worker thread: no widgets), so the refresh() after it is quick."""
+
     def refresh(self):
         """Re-read state from the backends."""
 

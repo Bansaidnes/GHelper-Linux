@@ -67,8 +67,13 @@ def active() -> bool:
 
 # ------------------------------------------------------------------ user files
 def launcher_text(appimage: Path) -> str:
-    """What install.sh writes to ~/.local/bin/ghelper-linux for an AppImage."""
-    return f'#!/bin/sh\nexec "{appimage}" "$@"\n'
+    """What install.sh writes to ~/.local/bin/ghelper-linux for an AppImage. Shortcuts go straight to the running app
+    (ipc.py, copied out of the AppImage): mounting the AppImage for each key press takes far longer."""
+    return ('#!/bin/sh\n'
+            'case "${1-}" in --key|--show)\n'
+            '  python3 -I -S "$HOME/.local/lib/ghelper-linux/ipc.py" "$@" 2>/dev/null && exit 0 ;;\n'
+            'esac\n'
+            f'exec "{appimage}" "$@"\n')
 
 
 def needs_user_setup(cfg: dict, appimage: Path, launcher: Path = LAUNCHER) -> bool:

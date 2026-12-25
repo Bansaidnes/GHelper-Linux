@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 from ..backend.display import DisplayError
@@ -35,15 +36,36 @@ class KDE(Desktop):
     name = "kde"
 
     # ---- kscreen-doctor
+    OUTPUTS_TTL_S = 0.5             # one refresh of the main window asks five times, at ~27 ms a run
+    _outs: tuple[float, list[dict]] | None = None
+    _writes = 0
+
     def _doctor(self, *args) -> str:
-        return strip_ansi(run(["kscreen-doctor", *args]))
+        """Any call but a plain listing changes the screens, so what was read before it no longer counts."""
+        try:
+            return strip_ansi(run(["kscreen-doctor", *args]))
+        finally:
+            if args != ("-o",):
+                self._writes += 1
+                self._outs = None
 
     def _outputs(self) -> list[dict]:
+        cached = self._outs
+        if cached and time.monotonic() - cached[0] < self.OUTPUTS_TTL_S:
+            return cached[1]
+        writes = self._writes
         try:
             data = json.loads(run(["kscreen-doctor", "-j"]))
         except ValueError as e:
             raise DisplayError(f"kscreen-doctor -j: bad JSON: {e}") from e
-        return [o for o in data.get("outputs", []) if isinstance(o, dict)]
+        outs = [o for o in data.get("outputs", []) if isinstance(o, dict)]
+        if writes == self._writes:                  # not changed (from another thread) while this was being read
+            self._outs = (time.monotonic(), outs)
+        return outs
+
+    def prefetch(self):
+        self._outs = None
+        self._outputs()
 
     def set_output_enabled(self, name: str, on: bool):
         outs = self._outputs()
@@ -179,19 +201,18 @@ class KDE(Desktop):
             args.append(f"output.{n}.wcg.disable")
         self._doctor(*args)
 
-    def _kwin(self, group: str, key: str, value: str | None = None) -> str:
+    def _kwin(self, group: str, key: str, value: str | None = None, delete: bool = False) -> str:
         try:
-            if value is None:
+            if value is None and not delete:
                 r = subprocess.run(["kreadconfig6", "--file", "kwinrc", "--group", group, "--key", key],
                                    capture_output=True, text=True, env=qt_env(), timeout=KDE_TIMEOUT_S)
                 return r.stdout.strip()
             # --notify: KWin 6.8 watches kwinrc for change notifications (Night Light ignores a plain reconfigure)
-            subprocess.run(["kwriteconfig6", "--notify", "--file", "kwinrc", "--group", group, "--key", key, value],
-                           check=True,
-                           env=qt_env(), timeout=KDE_TIMEOUT_S)
+            subprocess.run(["kwriteconfig6", "--notify", "--file", "kwinrc", "--group", group, "--key", key,
+                            "--delete" if delete else value], check=True, env=qt_env(), timeout=KDE_TIMEOUT_S)
         except (OSError, subprocess.SubprocessError) as e:
             raise DisplayError(f"kwinrc {group}/{key}: {e}") from e
-        return value
+        return value or ""
 
     def _rules(self, group: str, key: str, value: str | None = None, delete: bool = False) -> str:
         """kwinrulesrc: KWin's window rules."""
@@ -206,10 +227,18 @@ class KDE(Desktop):
             raise DisplayError(f"kwinrulesrc {group}/{key}: {e}") from e
         return value or ""
 
+    def _kwin_reads_order(self) -> bool:
+        """KWin 6.8 and newer (assumed when the version can't be read)."""
+        try:
+            m = re.search(r"(\d+)\.(\d+)", run(["kwin_wayland", "--version"], timeout=KDE_TIMEOUT_S, check=False))
+        except DisplayError:
+            m = None
+        return m is None or (int(m[1]), int(m[2])) >= (6, 8)
+
     def _rule_lists(self) -> tuple[list[str], list[str]]:
-        """(Order, legacy rules). KWin 6 keeps the rule order in General/Order and picks up any rule group missing
-        from it by itself. Never write the legacy "rules" list unless it is already there: when it is set, KWin
-        deletes every rule group it doesn't name."""
+        """(Order, rules). KWin 6.8 keeps the rule order in General/Order and picks up any rule group missing from it
+        by itself; there, never write the older "rules" list unless it is already set: KWin then deletes every rule
+        group it doesn't name. KWin up to 6.7 knows only "rules" and "count"."""
         def split(key):
             return [r for r in self._rules("General", key).split(",") if r]
         return split("Order"), split("rules")
@@ -217,17 +246,18 @@ class KDE(Desktop):
     def ensure_overlay_rule(self) -> bool:
         """Add (or repair) the overlay's window rule; True when kwinrulesrc changed. Other rules stay as they are."""
         order, legacy = self._rule_lists()
-        listed = OVERLAY_RULE_ID in (legacy if legacy else order)
+        by_order = not legacy and self._kwin_reads_order()
+        listed = OVERLAY_RULE_ID in (order if by_order else legacy)
         if listed and all(self._rules(OVERLAY_RULE_ID, k) == v for k, v in OVERLAY_RULE.items()):
             return False
         for k, v in OVERLAY_RULE.items():
             self._rules(OVERLAY_RULE_ID, k, v)
         if not listed:
-            if legacy:                                  # an older KWin's list: keep it complete
+            if by_order:
+                self._rules("General", "Order", ",".join([*order, OVERLAY_RULE_ID]))
+            else:                                       # an older KWin's list: keep it complete
                 self._rules("General", "rules", ",".join([*legacy, OVERLAY_RULE_ID]))
                 self._rules("General", "count", str(len(legacy) + 1))
-            else:
-                self._rules("General", "Order", ",".join([*order, OVERLAY_RULE_ID]))
         self._reconfigure()
         return True
 
@@ -260,20 +290,19 @@ class KDE(Desktop):
         return which("kreadconfig6") and which("kwriteconfig6")
 
     def set_night_light(self, kelvin: int | None, restore: dict | None = None) -> dict | None:
-        """Plasma Night Light in constant mode at `kelvin`; returns what was there before. Passing None puts
-        `restore` back (or just switches it off if it is still our constant setting)."""
-        keys = (("Active", "false"), ("Mode", "Constant"), ("NightTemperature", "4500"))
+        """Plasma Night Light in constant mode at `kelvin`; returns what was there before (None = not set: Plasma's
+        default, e.g. following day and night). Passing None puts `restore` back (or just switches it off if it is
+        still our constant setting)."""
         if kelvin:
-            prev = {k: self._kwin("NightColor", k) or dflt for k, dflt in keys}
+            prev = {k: self._kwin("NightColor", k) or None for k in ("Active", "Mode", "NightTemperature")}
             self._kwin("NightColor", "Mode", "Constant")
             self._kwin("NightColor", "NightTemperature", str(int(kelvin)))
             self._kwin("NightColor", "Active", "true")
             self._reconfigure()
             return prev
         if restore:
-            for k, _d in keys:
-                if k in restore:
-                    self._kwin("NightColor", k, str(restore[k]))
+            for k, v in restore.items():
+                self._kwin("NightColor", k, None if v is None else str(v), delete=v is None)
         else:
             self._kwin("NightColor", "Active", "false")
         self._reconfigure()

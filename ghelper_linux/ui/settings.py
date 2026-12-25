@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
 
 from ..backend.sensors import Snapshot
 from ..events import events
+from .peripherals_widgets import Background
 from .sections import ORDER
 from .theme import px
 from .. import errors
@@ -39,6 +40,9 @@ class SettingsWindow(QWidget):
         self.open_updates = open_updates or (lambda: self.toggle_window("updates"))
         self.quit_app = quit_app or (lambda: None)
         self.on_battery = None
+        self._slow = Background()               # refresh_soon()
+        self._slow.done.connect(self._refresh_slow)
+        self._slow_state = ""                   # "", "running", "again"
         model = ctl.model.bios_model or ctl.model.short
         self.setWindowTitle(f"G-Helper Linux - {model}" if model else "G-Helper Linux")  # "G-Helper - <model>"
         self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint)
@@ -167,8 +171,8 @@ class SettingsWindow(QWidget):
 
     # ---------------------------------------------------------------- refresh
     def showEvent(self, e):
-        self.refresh()
         self.ev.set_interval(2000)
+        self.refresh_soon()                     # the slow panels follow: the window must not wait for them
         super().showEvent(e)
         self._refits = 0
         QTimer.singleShot(0, self.fit)          # sizes are only final once the shown window has been polished
@@ -199,13 +203,44 @@ class SettingsWindow(QWidget):
         super().hideEvent(e)
 
     def refresh(self):
-        for sec in self.sections:
+        self._refresh(self.sections)
+        self.refresh_sensors()
+        self.fit()
+
+    @staticmethod
+    def _refresh(sections):
+        for sec in sections:
             try:
                 sec.refresh()
             except Exception:  # noqa: BLE001
                 log.exception("refresh %s", type(sec).__name__)
+
+    def refresh_soon(self):
+        """refresh() without the wait: panels that start programs to read their state (screen, visual mode,
+        speakers) keep what they showed last until a worker has read it."""
+        self._refresh([s for s in self.sections if not s.slow])
         self.refresh_sensors()
         self.fit()
+        if self._slow_state:
+            self._slow_state = "again"          # changed while a read was running: read once more after it
+            return
+        self._slow_state = "running"
+        self._slow.run(self._prefetch)
+
+    def _prefetch(self):
+        for sec in self.sections:
+            if sec.slow:
+                try:
+                    sec.prefetch()
+                except Exception as e:  # noqa: BLE001 - refresh() reports it
+                    log.debug("prefetch %s: %s", type(sec).__name__, e)
+
+    def _refresh_slow(self, _res):
+        again, self._slow_state = self._slow_state == "again", ""
+        self._refresh([s for s in self.sections if s.slow])
+        self.fit()
+        if again:
+            self.refresh_soon()
 
     def fit(self):
         """Height follows the sections (G-Helper's AutoSize form). The fixed width stops Qt from enforcing the

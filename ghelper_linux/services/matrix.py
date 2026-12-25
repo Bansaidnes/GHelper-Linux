@@ -20,7 +20,7 @@ from PySide6.QtGui import QImage, QImageReader
 from .. import audio
 from ..backend import anime as am
 from ..backend import slash as sl
-from ..backend.sensors import Sensors
+from ..backend.sensors import battery_pct
 from ..events import events
 from . import Service, register
 
@@ -88,7 +88,7 @@ class MatrixControl(QObject):
     @staticmethod
     def _battery_pct() -> int:
         try:
-            return Sensors().read().battery_pct or 0
+            return battery_pct() or 0
         except Exception:  # noqa: BLE001
             return 0
 

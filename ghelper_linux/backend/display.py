@@ -32,6 +32,11 @@ def internal() -> dict | None:
     return _d().internal()
 
 
+def prefetch():
+    """Worker thread: have the screen state at hand, so that the reads right after it return at once."""
+    _d().prefetch()
+
+
 def available() -> tuple[bool, str]:
     try:
         return (internal() is not None, "No built-in display found")

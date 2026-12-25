@@ -574,7 +574,7 @@ def test_tray_app_builds_and_toggles():
 def test_cli_rejects_unknown_mode(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     from ghelper_linux import __main__ as m
-    monkeypatch.setattr("ghelper_linux.app.send_to_running", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("sent")))
+    monkeypatch.setattr("ghelper_linux.ipc.send", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("sent")))
     assert m.main(["--mode", "bogus"]) == 2
     assert "unknown mode" in capsys.readouterr().err
 
@@ -666,7 +666,7 @@ def fake_gui(show):
     QApplication(sys.argv)
     print("gui", show)
     return 0
-with mock.patch.object(appmod, "send_to_running", return_value=False), mock.patch.object(appmod, "run_gui", fake_gui):
+with mock.patch.object(m.ipc, "send", return_value=False), mock.patch.object(appmod, "run_gui", fake_gui):
     print(m.main(["--key", "m4"]))
 """
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", GHELPER_OFFLINE="1")
@@ -811,3 +811,44 @@ def test_calibration_replaces_values_typed_in_by_hand():
     from ghelper_linux.backend import sensors
     assert sensors.fan_max("GU605CW", 0, {"fan_max_0": 40, "fan_max_manual": 1}) == 40
     assert sensors.fan_max("GU605CW", 0, {"fan_max_0": 40}) != 40   # a low calibration is still dropped
+
+
+def test_check_for_updates_asks_once():
+    """The automatic question used to open under the button's own, and both could start an update."""
+    code = """
+        from ghelper_linux.simulate import make
+        from ghelper_linux.ui.sections import footer
+        w = make("settings", ctl); w.show(); app.processEvents()
+        f = next(s for s in w.sections if type(s).__name__ == "FooterSection")
+        asked = []
+        class Box(footer.QMessageBox):
+            def exec(self): asked.append("auto")
+        footer.QMessageBox = Box
+        f.start_update = lambda latest, confirmed=False: asked.append("button")
+        f.checker.check = lambda **k: None
+        new = {"tag": "99.0", "url": "x"}
+        f.check_now()
+        f.on_result(new); f.on_manual_result(new, None); f.on_result(new)
+        print(asked)
+        del f.start_update
+        f.updating = True
+        footer.self_update.status = lambda: 1 / 0
+        f.start_update(new)                 # one is running: nothing happens
+    """
+    assert sim("gu605cw", code).strip().splitlines()[-1] == "['button']"
+
+
+def test_app_log_keeps_whole_tracebacks(tmp_path):
+    code = """
+import logging, sys, threading
+from ghelper_linux import applog
+logging.basicConfig(level=logging.WARNING)
+applog.start()
+logging.getLogger("ghelper").info("quiet line")
+t = threading.Thread(target=lambda: 1 / 0, name="job"); t.start(); t.join()
+"""
+    env = dict(os.environ, XDG_STATE_HOME=str(tmp_path), PYTHONPATH=ROOT)
+    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
+    assert "quiet line" not in r.stderr                       # the journal keeps to warnings
+    text = (tmp_path / "ghelper-linux" / "app.log").read_text()
+    assert "INFO quiet line" in text and "in thread job" in text and "ZeroDivisionError" in text

@@ -30,6 +30,7 @@ class GfxError(RuntimeError):
     pass
 
 
+READ_TIMEOUT_S = 5          # not D-Bus's 25 s: a hung cardwired must not freeze the window for that long
 _SIM: dict = {}             # --simulate / fixtures: a cardwire that follows the fixture's firmware
 
 
@@ -57,7 +58,8 @@ def _cardwire(method: str | None = None):
     try:
         obj = dbus.SystemBus().get_object(CW_BUS, CW_PATH, introspect=False)   # no XML round trip each call
         if method is None:
-            return int(dbus.Interface(obj, "org.freedesktop.DBus.Properties").Get(CW_MODE_IF, "Mode"))
+            return int(dbus.Interface(obj, "org.freedesktop.DBus.Properties").Get(CW_MODE_IF, "Mode",
+                                                                                    timeout=READ_TIMEOUT_S))
         return getattr(dbus.Interface(obj, CW_MODE_IF), method)()
     except (dbus.DBusException, TypeError, ValueError):
         return None
@@ -320,11 +322,13 @@ def supported() -> list[str]:
 
 
 def mode() -> str:
-    _need()
+    cur = _cardwire()               # one call: cardwired logs every one of them
+    if cur is None:
+        raise GfxError(NONE_MSG)
     mux = _attr("gpu_mux_mode")
     if mux and sysfs.read_int(mux) == 0:
         return "ultimate"
-    return CW_TO_MODE.get(_cardwire(), "standard")
+    return CW_TO_MODE.get(cur, "standard")
 
 
 def pending_mode() -> str | None:

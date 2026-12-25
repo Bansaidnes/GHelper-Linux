@@ -219,7 +219,7 @@ cd GHelper-Linux/packaging/aur
 makepkg -si
 ```
 
-The package downloads the source for the version in the `PKGBUILD` (currently 0.6.0), installs the Python package system-wide, and puts the root helper at `/usr/lib/ghelper-linux/ghelper-linux-helper`. pacman then owns the system files, so the app doesn't offer to install them, and it doesn't update itself: its update notice says to use your package manager.
+The package downloads the source for the version in the `PKGBUILD` (currently 0.6.1), installs the Python package system-wide, and puts the root helper at `/usr/lib/ghelper-linux/ghelper-linux-helper`. pacman then owns the system files, so the app doesn't offer to install them, and it doesn't update itself: its update notice says to use your package manager.
 
 It depends on `python`, `pyside6`, `python-dbus`, `python-gobject`, `polkit` and `wayland`. Optional: `asusctl`, `cardwire` (GPU modes on laptops with an NVIDIA GPU), `pciutils`, `python-numpy`, `python-evdev`, `ryzenadj`, `mangohud`, `nvidia-utils` and `lsp-plugins-lv2`.
 

@@ -617,3 +617,77 @@ def test_gpu_power_locked_by_eac_message(monkeypatch):
         fans_ui.FansWindow._tgp_tooltip(w)
         assert needle in texts[-1] and "Core Clock Limit" in texts[-1]
         assert not row.s.isEnabled()
+
+
+def test_no_gpu_limit_writes_in_eco(ctl, monkeypatch):
+    """Each one wakes the NVIDIA GPU for ~20 s; they are applied when Eco ends (App.update_tray)."""
+    c = ctl()
+    config.mode_cfg(c.cfg, "balanced")["limits"] = {"nv_dynamic_boost": 15}
+    monkeypatch.setattr(controller_mod().gfx, "mode", lambda: "eco")
+    c.set_gpu_power("balanced")
+    assert c.log == []
+    monkeypatch.setattr(controller_mod().gfx, "mode", lambda: "standard")
+    c.set_gpu_power("balanced")
+    assert c.log == [("limit", "nv_dynamic_boost", 15)]
+
+
+def test_following_an_outside_change_does_not_write_the_profile_again(ctl, monkeypatch):
+    c = ctl()
+    monkeypatch.setattr(controller_mod().sensors, "on_battery", lambda: False)
+    config.mode_cfg(c.cfg, "turbo").update(auto_apply=True)
+    c.platform._mode = "turbo"                          # Fn+F5 in the kernel
+    c.follow_mode("turbo")
+    assert c.cfg["performance_mode"] == "turbo"
+    assert not [x for x in c.log if x[0] == "profile"]
+    assert [x for x in c.log if x[0] == "curve"]        # the profile write dropped the fan curve: applied again
+    n = len(c.log)
+    c.follow_mode("turbo")                              # the same change, already handled as a charger change
+    assert len(c.log) == n
+
+
+def test_mode_reset_is_marked_as_a_hop(ctl):
+    c = ctl(product="ROG Zephyrus G14 GA403UV_GA403UV")
+    if not c.model.is_reset_required:
+        pytest.skip("model rule changed")
+    c.set_mode("turbo")
+    c.custom_power, seen = 70, []
+    real = c.platform.set_mode
+    c.platform.set_mode = lambda m: (seen.append((m, c.mode_hops)), real(m))
+    c.set_mode("turbo")
+    assert seen[0] == ("balanced", 1) and c.mode_hops == 0 and c.platform.mode() == "turbo"
+
+
+def test_a_new_mode_cancels_the_last_ones_gpu_power(ctl):
+    import threading
+    c = ctl()
+    fired = []
+    c._raw_tgp_timer = t = threading.Timer(30, fired.append, args=(1,))
+    t.start()
+    c.set_mode("silent")
+    assert t.finished.is_set() and not fired
+
+
+def test_slider_queue_keeps_order_and_only_the_newest_value():
+    import threading
+    import time
+    from PySide6.QtWidgets import QApplication
+
+    from ghelper_linux.ui.peripherals_widgets import Queue
+    app = QApplication.instance() or QApplication([])
+    q, gate, ran, done = Queue(), threading.Event(), [], []
+
+    def slow():
+        gate.wait(10)
+        ran.append("first")
+    q.submit("cpu", slow)
+    time.sleep(0.05)
+    for v in (1, 2, 3):
+        q.submit("cpu", lambda v=v: ran.append(v) or v, done.append)
+    q.submit("gpu", lambda: 1 / 0, done.append)
+    gate.set()
+    end = time.monotonic() + 10
+    while len(done) < 2 and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.002)
+    assert ran == ["first", 3]
+    assert done[0] == 3 and isinstance(done[1], ZeroDivisionError)

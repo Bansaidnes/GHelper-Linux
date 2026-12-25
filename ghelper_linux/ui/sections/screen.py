@@ -55,6 +55,12 @@ class ScreenSection(Section):
         lay.addWidget(self.tip)
         self.lay.addWidget(w)
 
+    slow = True
+    low_hz = 60
+
+    def prefetch(self):
+        display.prefetch()
+
     # ---------------------------------------------------------------- helpers
     def _overdrive(self) -> bool:
         return display.overdrive_available()
@@ -72,8 +78,7 @@ class ScreenSection(Section):
         return display.low_high(d["rates"], self.ctl.cfg)
 
     def _tip(self, which):
-        d = self._panel()
-        lo = self._lo_hi(d)[0] if d and d.get("rates") else 60
+        lo = self.low_hz                # as last shown: hovering a button must not start a program
         return {"auto": f"Sets {lo}Hz to save battery, and back when plugged",
                 "low": f"{lo}Hz refresh rate to save battery",
                 "high": "Max refresh rate for lower latency"}[which]
@@ -100,6 +105,7 @@ class ScreenSection(Section):
         lo = hi = d["current"] if d else 0
         if d:
             lo, hi = self._lo_hi(d)
+            self.low_hz = lo
         multi = d is not None and hi > lo
         for b in (self.btn_auto, self.btn_low, self.btn_high):
             b.setEnabled(enabled)

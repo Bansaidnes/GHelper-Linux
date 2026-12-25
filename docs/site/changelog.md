@@ -5,8 +5,22 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.6.1 (2026-12-25)
 
+- **The window opens right away when you press M4 (or a shortcut).** It took close to half a second. Each press started a second copy of the whole app just to tell the running one to open, and the window then waited for the screen and speaker checks before it showed. Now a tiny messenger does the first part, and the window shows at once and fills in those panels a moment later. Measured on a GU605CW: 275 → 23 ms for the first part, 171 → 20 ms for the second. The AppImage no longer has to be mounted for each key press either. Thanks to P1XZL for the report and for pointing to [ShiftRay](https://github.com/sprinterz5/shiftray), which does this well.
+- **Fans + Power sliders no longer freeze the window.** Letting go of a power or clock slider blocked it for half a second or more. The change now runs in the background, and a quick run of drags applies only the last value.
+- **Fewer NVIDIA GPU wake-ups in Eco:** GPU limits aren't written in Eco anymore (they are applied when you leave it), and a mode changed with Fn+F5, asusctl or the charger isn't written a second time. Each such write can wake the sleeping GPU for about 20 seconds.
+- **Less work in the background:** with the window hidden, the app reads the GPU's temperature once a minute instead of every 10 seconds, and not at all on battery. It also asks cardwire for the GPU mode far less often: it used to ask about 75 times a minute, and cardwire logs each request, which came to some 90 MB a day in the system journal.
+- **A custom mode comes back after plugging or unplugging the charger.** With asusd, the app took asusd's own switch for a choice of yours and saved the plain mode over the custom one.
+- **Sleep no longer resets the mode to Balanced on the GU605MI, GU605MV and GU605CR,** and selecting the same mode again no longer ends in the wrong one on the GA403UI/UU/UV and FA507XV. Both came from the same mix-up.
+- **GPU Power of the last mode no longer lands in the next one** when you switch modes within 3 seconds.
+- **The overlay's window rule works on KDE Plasma 6.7 and older.** Those versions read the rule list from another place, so the overlay still went under fullscreen games if you had no window rules of your own.
+- **Turning Eyecare off gives Night Light its schedule back.** If Night Light used Plasma's default day and night schedule, it stayed warm all day.
+- **Custom headset equalizer presets can be created:** picking an unused one jumped back to "Default", and the change wasn't saved.
+- **Check for Updates asks once.** It could open two questions on top of each other, and saying yes to both started two updates.
+- **The app keeps a log** at `~/.local/state/ghelper-linux/app.log` (1 MB at most), and Copy diagnostics includes the end of it, with full error details.
+- **Uninstalling also undoes the Sober FPS setup,** which would otherwise have kept writing logs with nothing to delete them.
+- **Two users logged in at once** each get their own running app. A hung asusd or cardwired freezes the window for 5 seconds at most per read, not 25.
 - **Copy diagnostics shows the NVIDIA GPU in Eco.** cardwire hides the GPU from everything else in Eco, so the report used to say "no dGPU on the bus". It now includes cardwire's view: the GPU's power state, which programs have it open, and cardwire's own warnings and errors from this boot.
 
 ## 0.6.0 (2026-12-13)

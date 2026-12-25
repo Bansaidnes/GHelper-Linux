@@ -121,8 +121,10 @@ def model_hooks(ctl) -> Hooks:
         # GU605MI/MV/CR: the EC comes back from sleep in a broken thermal state unless it went to sleep in
         # Balanced; the user's mode is set again after resume (App.on_resume)
         log.info("sleep reset: Balanced before sleep")
+        if not h.reset_done:
+            h.reset_done = True
+            ctl.mode_hops += 1          # until App._after_resume: not a mode the user picked
         ctl.platform.set_mode("balanced")
-        h.reset_done = True
 
     def shutdown():
         if m.is_shutdown_reset:

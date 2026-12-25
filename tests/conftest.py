@@ -9,6 +9,13 @@ def _no_real_cardwire(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_running_app(monkeypatch, tmp_path):
+    """`main(["--key", ...])` in a test must not reach the tray app running on this machine."""
+    from ghelper_linux import ipc
+    monkeypatch.setattr(ipc, "path", lambda name: str(tmp_path / name))
+
+
+@pytest.fixture(autouse=True)
 def _no_real_conflict_check(monkeypatch):
     """The Extra window runs the conflict check on a worker: never the real systemctl / UPower in tests."""
     from ghelper_linux.backend import conflicts

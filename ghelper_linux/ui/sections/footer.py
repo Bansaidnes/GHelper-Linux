@@ -65,6 +65,7 @@ class FooterSection(Section):
         self.checker.result.connect(self.on_result)
         self.checker.manual_result.connect(self.on_manual_result)
         self.asked = False
+        self.checking = False                       # Check for Updates was clicked: its answer comes separately
         self.latest = None
         self.updating = False
         self.update_done.connect(self._update_finished)
@@ -100,7 +101,7 @@ class FooterSection(Section):
             from ...desktop.base import alert
             alert(f"G-Helper Linux {latest['tag']} is available",
                   "Open G-Helper Linux and click the version at the bottom to update.", "system-software-update")
-        if latest and not self.asked and self.ctl.cfg.get("skip_version") != latest["tag"] and self.win.isVisible():
+        if latest and not self.asked and not self.checking and self.ctl.cfg.get("skip_version") != latest["tag"] and self.win.isVisible():
             self.asked = True                      # AutoUpdateControl: ask once; "No" skips this version
             box = QMessageBox(QMessageBox.Question, "Update", f"G-Helper Linux {latest['tag']} is available "
                               f"(you have {__version__}).", parent=self.win)
@@ -118,16 +119,19 @@ class FooterSection(Section):
         """Check for Updates: ask GitHub now, then install a newer release (even a skipped one) or say why not."""
         if self.updating:
             return
+        self.checking = True
         self.b_check.setEnabled(False)
         self.b_check.setText("Checking...")
         self.checker.check(manual=True)
 
     def on_manual_result(self, latest, error):
+        self.checking = False
         self.b_check.setEnabled(True)
         self.b_check.setText("Check for Updates")
         if error:
             QMessageBox.warning(self.win, "Check for Updates", f"Couldn't check for updates: {error}")
         elif latest:
+            self.asked = True
             self.start_update(latest)
         else:
             QMessageBox.information(self.win, "Check for Updates",
@@ -145,6 +149,8 @@ class FooterSection(Section):
 
     # ---------------------------------------------------------------- in-place update (AutoUpdate)
     def start_update(self, latest: dict, confirmed: bool = False):
+        if self.updating:
+            return
         tag = latest["tag"]
         st = self_update.status()
         if st.kind == "package":

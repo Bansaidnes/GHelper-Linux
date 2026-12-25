@@ -13,7 +13,7 @@ From a source checkout, use `.venv/bin/python -m ghelper_linux` instead of `ghel
 
 ## How commands reach the app
 
-The running app listens on a local socket named `ghelper-linux`. The command connects to it and sends one short message. If nothing answers within 300 ms, the app is treated as not running.
+The running app listens on a local socket, `/tmp/ghelper-linux-<user ID>` (`$TMPDIR` instead of `/tmp` when it is set). The command connects to it and sends one short message. If nothing answers within 300 ms, the app is treated as not running.
 
 When the app handles the command, its settings stay current. When it does not, the command runs the operation itself, with a fresh load of the [config file](reference/config.md).
 

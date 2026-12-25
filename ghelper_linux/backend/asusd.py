@@ -14,6 +14,7 @@ BUS = "xyz.ljones.Asusd"
 ROOT = "/xyz/ljones"
 ARMOURY = "/xyz/ljones/asus_armoury"
 PROPS = "org.freedesktop.DBus.Properties"
+READ_TIMEOUT_S = 5          # D-Bus waits 25 s by default, and reads run on the GUI thread: a hung daemon froze the window
 
 # asusd PlatformProfile enum (rog-platform/src/platform.rs) -> G-Helper mode names
 PROFILE_BALANCED, PROFILE_PERFORMANCE, PROFILE_QUIET, PROFILE_LOWPOWER, PROFILE_CUSTOM = 0, 1, 2, 3, 4
@@ -50,7 +51,7 @@ def _iface(path: str, iface: str, introspect: bool = True):
 def _get(path: str, iface: str, prop: str):
     try:
         # Get takes two strings: no introspection needed (it cost a round trip and an XML parse on each read)
-        return _iface(path, PROPS, introspect=False).Get(iface, prop)
+        return _iface(path, PROPS, introspect=False).Get(iface, prop, timeout=READ_TIMEOUT_S)
     except dbus.DBusException as e:
         raise AsusdError(f"{prop}: {e.get_dbus_message()}") from e
 

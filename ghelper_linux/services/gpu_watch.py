@@ -131,6 +131,8 @@ class EcoMonitorRelease(Service):
     def check(self):
         from ..backend import gpu_switch
         try:
+            if not gpu_switch.active_monitor_units():       # nothing to release: don't ask cardwire who uses the GPU
+                return
             holders = [h for h in gpu_switch.dgpu_holders()
                        if h in gpu_switch.GPU_MONITORS and gpu_switch.GPU_MONITORS[h] not in self.done]
             if holders:

@@ -247,3 +247,24 @@ def remove_sober() -> str:
     if r is None or r.returncode != 0:
         return f"flatpak override failed: {(r.stderr if r else '').strip()}"
     return ""
+
+
+def uninstall():
+    """install.sh --uninstall: without the app nothing deletes the logs, so nothing may keep writing them."""
+    try:
+        ours = str(config_path()) in _override_file().read_text()
+    except OSError:
+        ours = False
+    if ours:
+        err = remove_sober()
+        if err:
+            print(err)
+    if log_dir().exists():
+        shutil.rmtree(log_dir(), ignore_errors=True)
+        print("If a Steam game's launch options have MANGOHUD_CONFIGFILE=...ghelper.conf, remove that.")
+
+
+if __name__ == "__main__":
+    import sys
+    if "--remove" in sys.argv[1:]:
+        uninstall()

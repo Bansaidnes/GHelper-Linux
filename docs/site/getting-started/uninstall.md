@@ -38,6 +38,7 @@ Both ask for `sudo` to remove the system files.
 | Autostart entry | `~/.config/autostart/ghelper-linux.desktop` |
 | Charge limit unit | `~/.config/systemd/user/ghelper-linux-charge.service` (disabled first) |
 | Speaker fix | `ghelper-linux-speakers.service`, `ghelper-linux-speakers-filter.service` (disabled first), `~/.config/wireplumber/wireplumber.conf.d/51-ghelper-linux-speakers.conf` and `~/.config/ghelper-linux/speakers-filter.conf`. WirePlumber restarts if the fix was on. |
+| FPS logging | The MangoHud setup for Sober, if you turned it on, and `~/.local/state/ghelper-linux/mangohud`. |
 | Root helper | `/usr/local/libexec/ghelper-linux-helper` |
 | Polkit policy | `/usr/share/polkit-1/actions/org.ghelperlinux.helper.policy` |
 | udev rules | `/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules` and `70-ghelper-linux-hid.rules` |
@@ -50,6 +51,8 @@ It then reloads systemd and udev.
 ### What it keeps
 
 - Your settings in the config folder. See below.
+- The app's log, `~/.local/state/ghelper-linux/app.log`.
+- MangoHud launch options you pasted into Steam games. Remove them in each game's Properties.
 - The checkout folder you ran the script from, or the AppImage file. Delete it yourself if you no longer need it.
 - Dependencies such as PySide6, `asusctl` or `cardwire`.
 

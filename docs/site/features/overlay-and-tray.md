@@ -90,7 +90,7 @@ The overlay sits in one of four corners, 10 pixels from the edge. It cannot be d
 
 ## Tray icon
 
-When the app runs, it puts an icon in the system tray. The icon follows your GPU mode: Eco, Standard or Ultimate. The tooltip shows the performance mode and GPU mode, then the CPU and GPU temperature and fan speed, then the battery.
+When the app runs, it puts an icon in the system tray. The icon follows your GPU mode: Eco, Standard or Ultimate. The tooltip shows the performance mode and GPU mode, then the CPU and GPU temperature and fan speed, then the battery. While the window is hidden, the GPU temperature is read once a minute, and not at all on battery, so the GPU can sleep.
 
 A left click on the icon shows or hides the main window. The right-click menu has these rows:
 
@@ -155,7 +155,7 @@ The **Serial** field is read from the DMI data, which only root can read on most
 
 ## App update check
 
-The version label at the bottom of the main window shows `Version: 0.6.0`. When a newer release exists on GitHub (`Bansaidnes/GHelper-Linux`), it changes to `Download Update: old → new` and the app asks once: **Update now**, **Later** (asks again the next time the app starts) or **Skip this version**.
+The version label at the bottom of the main window shows `Version: 0.6.1`. When a newer release exists on GitHub (`Bansaidnes/GHelper-Linux`), it changes to `Download Update: old → new` and the app asks once: **Update now**, **Later** (asks again the next time the app starts) or **Skip this version**.
 
 Clicking the red label updates the app in place and restarts it: the AppImage downloads the new AppImage and replaces itself, and a git checkout installed with `install.sh` moves to the release tag. See [Updating](getting-started/install.md#updating) for what it does and when it refuses. A packaged install is updated with your package manager. While no update is waiting, clicking the label opens the releases page.
 

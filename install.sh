@@ -60,6 +60,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   pkill -f "python3 (-[EsI] )*-m ghelper_linux( |$)" 2>/dev/null || true   # git or AppImage copy
   PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.shortcuts --remove 2>/dev/null || true   # GNOME custom keybindings
   PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.kwin --remove 2>/dev/null || true       # KDE overlay window rule
+  PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.overlay.mangohud --remove 2>/dev/null || true   # Sober's FPS log
   rm -rf "$HOME/.local/lib/ghelper-linux"
   rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$HOME/.config/autostart/ghelper-linux.desktop"
   rm -f "$KWIN_ENV" "$KWIN_DROPIN"
@@ -117,8 +118,13 @@ else
 fi
 mkdir -p "$(dirname "$BIN")" "$APPS" "$(dirname "$ICON")"
 if [[ -n $APPIMAGE ]]; then
+# shortcuts go straight to the running app; keep in step with launcher_text() in services/appimage.py
+install -Dm644 "$ROOT/ghelper_linux/ipc.py" "$HOME/.local/lib/ghelper-linux/ipc.py"
 cat > "$BIN" <<SH
 #!/bin/sh
+case "\${1-}" in --key|--show)
+  python3 -I -S "\$HOME/.local/lib/ghelper-linux/ipc.py" "\$@" 2>/dev/null && exit 0 ;;
+esac
 exec "$APPIMAGE" "\$@"
 SH
 else

@@ -53,6 +53,8 @@ class VisualSection(Section):
         self.temp.currentIndexChanged.connect(self.set_visual)
         self.gamut.currentIndexChanged.connect(self.set_gamut)
 
+    slow = True                 # HDR state: the Screen section's prefetch() has just read it
+
     def _fill(self):
         for c, items in ((self.combo, self.vc.visual_modes()), (self.temp, self.vc.temperatures()),
                          (self.gamut, self.vc.gamut_modes())):

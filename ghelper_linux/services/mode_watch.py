@@ -52,10 +52,21 @@ class ModeWatch(Service):
         if now is None or now == self.last:
             return
         self.last = now
+        self._power_source()
         if self.busy:
             return
         self.busy = True
         threading.Thread(target=self.follow, daemon=True).start()
+
+    @staticmethod
+    def _power_source():
+        """asusd switches the profile itself when the charger is plugged or unplugged. Let the app handle the new
+        power source first (its own check comes up to 10 s later): it knows a custom mode used there last."""
+        from .. import events
+        from ..backend import sensors
+        ev = events._events
+        if ev is not None and ev.on_battery is not None and sensors.on_battery() != ev.on_battery:
+            ev.poll()
 
     def follow(self):
         try:
@@ -68,16 +79,23 @@ class ModeWatch(Service):
     def _follow(self):
         from ..backend import power
         ctl = self.ctl
-        if getattr(ctl, "_cycle_pending", None) or getattr(ctl, "calibrating", False):
-            return                      # the app's own Fn+F5 cycle is about to switch, or a calibration runs
+        if getattr(ctl, "_cycle_pending", None) or getattr(ctl, "calibrating", False) or getattr(ctl, "mode_hops", 0):
+            return                      # the app's own Fn+F5 cycle is about to switch, a calibration runs, or the
+            #                             app sets another mode for a moment (mode reset, Balanced for sleep)
         base = ctl.platform.mode()
         mine = ctl.cfg.get("performance_mode")
         if mine and power.exists(ctl.cfg, mine) and power.base(ctl.cfg, mine) == base:
             return                      # the app's own switch (it records the mode before writing it)
-        log.info("performance mode changed outside the app (Fn+F5, asusctl...): %s", base)
         from .. import osd
-        osd.show(f"{ctl.mode_name(base)} mode")
-        ctl.set_mode(base)
+        from ..backend import sensors
+        last = ctl.cfg.get("mode_battery" if sensors.on_battery() else "mode_ac")
+        if last and power.exists(ctl.cfg, last) and power.base(ctl.cfg, last) == base:
+            mode = last                 # the charger changed: a custom mode on this base was used here last
+        else:
+            mode = base
+        log.info("performance mode changed outside the app (Fn+F5, asusctl...): %s", mode)
+        osd.show(f"{ctl.mode_name(mode)} mode")
+        ctl.follow_mode(mode)
 
 
 register(ModeWatch)

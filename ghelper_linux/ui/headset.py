@@ -304,6 +304,9 @@ class HeadsetWindow(QWidget):
 
     def find_preset(self) -> int:
         gains = list(self.headset.eq_gains)
+        chosen = getattr(self, "chosen_preset", -1)     # an unused custom preset is flat, exactly like "Default"
+        if 0 <= chosen < len(self.presets) and self.preset_gains(chosen) == gains:
+            return chosen
         for i in range(len(self.presets)):
             if self.preset_gains(i) == gains:
                 return i
@@ -383,6 +386,7 @@ class HeadsetWindow(QWidget):
 
     def on_preset(self, i):
         if 0 <= i < len(self.presets):
+            self.chosen_preset = i
             gains = self.preset_gains(i)
             self.run(lambda: self.headset.set_eq_gains(gains))
 

@@ -890,7 +890,7 @@ def run_daemon(sys_: Sys | None = None):  # pragma: no cover - long-running loop
             time.sleep(5)
             continue
         for line in proc.stdout:
-            if "on card" in line or "on sink" in line:
+            if "on card #" in line or "on sink #" in line:     # not "on sink-input #": every app that plays something
                 last = daemon_step(sys_, last)
         proc.wait()
         time.sleep(2)                           # pipewire-pulse restarted: resubscribe

@@ -102,14 +102,14 @@ def test_model_hooks_only_where_needed():
         modes = []
         def set_mode(self, m):
             self.modes.append(m)
-    ctl = NS(model=model(), platform=Platform())
+    ctl = NS(model=model(), platform=Platform(), mode_hops=0)
     h = logind.model_hooks(ctl)
     assert h._what() == "" and not h.start()
     ctl.model = model(is_sleep_reset=True)
     h = logind.model_hooks(ctl)
     assert h._what() == "sleep"
     h.before_sleep()
-    assert Platform.modes == ["balanced"] and h.reset_done
+    assert Platform.modes == ["balanced"] and h.reset_done and ctl.mode_hops == 1
 
 
 def test_standard_mode_fix_undoes_eco_in_the_firmware(monkeypatch):

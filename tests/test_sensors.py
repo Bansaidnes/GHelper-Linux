@@ -360,3 +360,26 @@ def test_gpu_processes_skip_shared_nvidia_nodes_unless_asked(model, tmp_path, mo
     with mock.patch.object(pci, "dgpu", return_value=node):
         assert dict(gfx.gpu_processes()) == {P+2: "game"}
         assert dict(gfx.gpu_processes(shared=True)) == {P+1: "chrome", P+2: "game"}
+
+
+def test_gpu_is_read_once_a_minute_while_the_window_is_hidden(monkeypatch):
+    from types import SimpleNamespace
+
+    from ghelper_linux import events
+    reads, bat = [], [False]
+    monkeypatch.setattr(sensors, "gpu_reading", lambda: reads.append(1) or sensors.GpuReading(temp=50))
+    monkeypatch.setattr(sensors, "on_battery", lambda: bat[0])
+    ms = [2000]
+    ev = SimpleNamespace(timer=SimpleNamespace(interval=lambda: ms[0]), _gpu=None, _gpu_at=-1e9,
+                         HIDDEN_MS=events.Events.HIDDEN_MS, HIDDEN_GPU_S=events.Events.HIDDEN_GPU_S)
+    read = lambda: events.Events._gpu_reading(ev)                  # noqa: E731
+    read(), read()
+    assert len(reads) == 2                                         # window open: every time
+    ms[0] = 10000
+    assert read().temp == 50 and len(reads) == 2                   # hidden: the last reading
+    ev._gpu_at -= 61
+    read()
+    assert len(reads) == 3
+    bat[0] = True
+    ev._gpu_at -= 61
+    assert read().temp is None and len(reads) == 3                 # on battery: leave the GPU asleep

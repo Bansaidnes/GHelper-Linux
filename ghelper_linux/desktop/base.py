@@ -337,6 +337,9 @@ class Desktop:
     def internal(self) -> dict | None:
         return self._panel_info()
 
+    def prefetch(self):
+        """Run the slow reads behind internal() / hdr() ahead of time. Called on a worker thread."""
+
     def _need(self) -> dict:
         info = self._panel_info()
         if not info:

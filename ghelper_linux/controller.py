@@ -43,6 +43,8 @@ class Controller:
         self.sync = False           # tests: run the apply sequence inline
         self._cycle_timer: threading.Timer | None = None
         self._cycle_pending: str | None = None
+        self._applied = (None, None, 0.0)       # mode, on battery, when: the last apply
+        self.mode_hops = 0          # >0: a firmware mode is set for a moment only (services/mode_watch ignores it)
         self.delay_scale = 1.0      # tests: 0 skips the 100 ms / 1 s firmware settle delays
         self.on_applied = None      # UI hook, called from the worker thread when a mode finished applying
         self.custom_fans, self.custom_power = False, 0
@@ -229,6 +231,15 @@ class Controller:
         power.rename(self.cfg, mode, name)
         self.save()
 
+    def follow_mode(self, mode: str):
+        """The firmware mode was switched outside the app (Fn+F5, asusctl, asusd on a charger change): take `mode`
+        over without writing the profile again. Each profile write wakes a sleeping NVIDIA GPU for ~20 s."""
+        self.cfg["performance_mode"] = mode
+        self.remember_mode(mode)
+        if self._applied[:2] == (mode, sensors.on_battery()) and time.monotonic() - self._applied[2] < 3:
+            return                  # on_power_change() has just applied it for the same change
+        self.apply_mode(mode, set_profile=False)
+
     def apply_mode_settings(self, mode: str):
         """Re-apply this mode's saved fans/limits/clocks without switching the firmware mode
         (start-up, resume from sleep, charger change; G-Helper 'Auto Apply')."""
@@ -248,6 +259,10 @@ class Controller:
         with self._lock:
             self._gen += 1
             gen = self._gen
+        if getattr(self, "_raw_tgp_timer", None):
+            self._raw_tgp_timer.cancel()          # the previous mode's GPU Power must not land in this one
+            self._raw_tgp_timer = None
+        self._applied = (mode, sensors.on_battery(), time.monotonic())
         base = power.base(self.cfg, mode)
         mc = config.mode_cfg(self.cfg, mode)
         self.seed_mode(mode)
@@ -276,12 +291,16 @@ class Controller:
         try:
             self.custom_fans, self.custom_power = False, 0
             if reset:
-                self.platform.set_mode("balanced" if base == "turbo" else "turbo")   # "ModeReset"
-                self._sleep(1.5)
-                if not self._alive(gen):
-                    return
-                if set_profile:
-                    self.set_base(base)
+                self.mode_hops += 1
+                try:
+                    self.platform.set_mode("balanced" if base == "turbo" else "turbo")   # "ModeReset"
+                    self._sleep(1.5)
+                    if not self._alive(gen):
+                        return
+                    if set_profile:
+                        self.set_base(base)
+                finally:
+                    self.mode_hops -= 1
             self.apply_gpu_clocks(mode)
             self._sleep(0.1)
             if not self._alive(gen):
@@ -518,7 +537,10 @@ class Controller:
                 log.warning("limit %s: %s", key, e)
 
     def set_gpu_power(self, mode: str):
-        """ModeControl.SetGPUPower: TGP, Dynamic Boost, Thermal Target (applied whenever saved)."""
+        """ModeControl.SetGPUPower: TGP, Dynamic Boost, Thermal Target (applied whenever saved). Not in Eco: each
+        write wakes the GPU, and App.update_tray applies them when Eco ends."""
+        if self.gpu_off():
+            return
         lim = self.mode_limits(mode)
         keys = self.armoury_keys()
         for key in power.GPU_KEYS:
@@ -583,6 +605,8 @@ class Controller:
         if again and getattr(self, "_raw_tgp_timer", None):
             self._raw_tgp_timer.cancel()          # a newer apply replaces the pending re-write
             self._raw_tgp_timer = None
+        if self.gpu_off():                         # Eco since: the write would only wake the GPU
+            return
         if sensors.on_battery():                   # the firmware's value is the charger's (ACBT); asus-armoury
             log.info("GPU Power: on battery, left to the firmware")   # has no GPU Power on battery either
             return
@@ -777,6 +801,14 @@ class Controller:
         return pct
 
     # ------------------------------------------------------------ GPU mode
+    @staticmethod
+    def gpu_off() -> bool:
+        """Eco: the NVIDIA GPU is blocked and asleep."""
+        try:
+            return gfx.mode() == "eco"
+        except gfx.GfxError:
+            return False                # no GPU modes on this laptop
+
     def gpu_mode(self) -> str:
         return "optimized" if self.cfg.get("gpu_auto") else gfx.mode()
 

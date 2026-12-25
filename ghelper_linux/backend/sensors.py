@@ -297,8 +297,9 @@ class Sensors:
                 self._xg = False
         return self._xg
 
-    def read(self) -> Snapshot:
-        gpu = gpu_reading()
+    def read(self, gpu: GpuReading | None = None) -> Snapshot:
+        """gpu: use this reading instead of asking the GPU."""
+        gpu = gpu_reading() if gpu is None else gpu
         bw = pct = None
         status = "Unknown"
         bats = batteries()

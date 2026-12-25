@@ -123,6 +123,7 @@ def test_kde_refresh(monkeypatch):
 
 
 def test_kde_hdr_incapable_and_capable(monkeypatch):
+    monkeypatch.setattr(KDE, "OUTPUTS_TTL_S", 0)            # the screens change between the steps
     fake(monkeypatch, kde_table())
     d = KDE()
     assert not d.hdr_supported() and not d.hdr()
@@ -212,6 +213,16 @@ def test_kde_night_light_roundtrip(monkeypatch):
     f.calls.clear()
     d.set_night_light(None, {"Active": "false", "Mode": "Automatic", "NightTemperature": "5000"})
     assert [c[-1] for c in f.calls if c[0] == "kwriteconfig6"] == ["false", "Automatic", "5000"]
+
+
+def test_kde_night_light_on_plasmas_default_schedule_comes_back(monkeypatch):
+    """Keys that aren't in kwinrc mean Plasma's defaults (follow day and night), not "always warm"."""
+    f = kde_colour(monkeypatch, {("kreadconfig6",): "\n", ("kwriteconfig6",): "", ("qdbus6",): ""})
+    prev = KDE().set_night_light(4500)
+    assert prev == {"Active": None, "Mode": None, "NightTemperature": None}
+    f.calls.clear()
+    KDE().set_night_light(None, prev)
+    assert [c[-1] for c in f.calls if c[0] == "kwriteconfig6"] == ["--delete"] * 3
 
 
 def test_kde_missing_tool_is_display_error(monkeypatch):
@@ -591,13 +602,14 @@ def test_qt_tools_run_without_offscreen_platform(monkeypatch):
 
 class RulesRC:
     """Stateful kreadconfig6/kwriteconfig6 for kwinrulesrc."""
-    def __init__(self, ini=None):
+    def __init__(self, ini=None, version=""):
         self.ini = ini or {}
+        self.version = version
         self.calls = []
 
     def __call__(self, cmd, *a, **k):
         self.calls.append(cmd)
-        out = ""
+        out = f"kwin {self.version}" if cmd[0] == "kwin_wayland" else ""
         if cmd[0] in ("kreadconfig6", "kwriteconfig6"):
             g, key = cmd[cmd.index("--group") + 1], cmd[cmd.index("--key") + 1]
             if cmd[0] == "kreadconfig6":
@@ -624,10 +636,20 @@ def test_kde_overlay_rule_added_once_and_keeps_other_rules(monkeypatch):
 
 
 def test_kde_overlay_rule_fresh_file_and_legacy_list(monkeypatch):
-    from ghelper_linux.desktop.kde import OVERLAY_RULE_ID
+    from ghelper_linux.desktop.kde import OVERLAY_RULE, OVERLAY_RULE_ID
     rc = RulesRC()
     monkeypatch.setattr(subprocess, "run", rc)
     assert KDE().ensure_overlay_rule() is True and rc.ini["General"] == {"Order": OVERLAY_RULE_ID}
+    for version, general in (("6.8.4", {"Order": OVERLAY_RULE_ID}),
+                             ("6.7.2", {"rules": OVERLAY_RULE_ID, "count": "1"})):      # it doesn't know Order
+        rc = RulesRC(version=version)
+        monkeypatch.setattr(subprocess, "run", rc)
+        assert KDE().ensure_overlay_rule() is True and rc.ini["General"] == general
+        assert KDE().ensure_overlay_rule() is False
+    # an earlier release wrote Order there, which that KWin never read: repaired
+    rc = RulesRC({"General": {"Order": OVERLAY_RULE_ID}, OVERLAY_RULE_ID: dict(OVERLAY_RULE)}, version="6.6.0")
+    monkeypatch.setattr(subprocess, "run", rc)
+    assert KDE().ensure_overlay_rule() is True and rc.ini["General"]["rules"] == OVERLAY_RULE_ID
     rc = RulesRC({"General": {"rules": "a,b", "count": "2"}})
     monkeypatch.setattr(subprocess, "run", rc)
     assert KDE().ensure_overlay_rule() is True
@@ -667,3 +689,20 @@ def test_combo_ignores_wheel_until_clicked():
         wheel(c)
     assert plain.currentIndex() != 1                      # Qt's own combo moves under a passing scroll
     assert ours.currentIndex() == 1                       # ours doesn't, until it has the focus
+
+
+def test_kde_reads_the_outputs_once_per_refresh(monkeypatch):
+    """kscreen-doctor takes ~27 ms a run, and one refresh of the main window needs its answer five times."""
+    f = fake(monkeypatch, kde_table({("kscreen-doctor", "output.eDP-1.mode.2560x1600@60"): ""}))
+    d = KDE()
+    reads = lambda: f.calls.count(["kscreen-doctor", "-j"])             # noqa: E731
+    d.internal(), d.hdr_supported(), d.hdr(), d.internal()
+    assert reads() == 1
+    d.set_refresh_rate(60)
+    d.internal()
+    assert reads() == 2                                                 # our own change: read again
+    d.prefetch()
+    assert reads() == 3                                                 # a refresh always starts with a new read
+    monkeypatch.setattr(KDE, "OUTPUTS_TTL_S", 0)
+    d.internal()
+    assert reads() == 4

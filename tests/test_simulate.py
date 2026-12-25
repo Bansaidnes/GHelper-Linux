@@ -88,3 +88,36 @@ def test_main_window_grows_when_a_section_appears():
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=ROOT)
     r = subprocess.run([sys.executable, "-c", LATE_SECTION], env=env, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr[-3000:]
+
+
+SHOW_FIRST = r"""
+import sys, threading, time
+from ghelper_linux.simulate import setup_env
+setup_env("gu605cw")
+from PySide6.QtWidgets import QApplication
+from ghelper_linux.controller import Controller
+from ghelper_linux.simulate import make
+app = QApplication(sys.argv)
+w = make("settings", Controller())
+screen = next(s for s in w.sections if type(s).__name__ == "ScreenSection")
+gate, log = threading.Event(), []
+def prefetch():
+    log.append("read on worker" if threading.current_thread() is not threading.main_thread() else "read on GUI")
+    gate.wait(20)
+screen.prefetch, screen.refresh = prefetch, lambda: log.append("refresh")
+w.show(); app.processEvents()
+assert w.isVisible() and "refresh" not in log, log       # shown while the slow read is still running
+w.refresh_soon(); w.refresh_soon()                       # changes meanwhile: one more round, not two
+gate.set()
+end = time.monotonic() + 20
+while log.count("refresh") < 2 and time.monotonic() < end:
+    app.processEvents(); time.sleep(0.005)
+time.sleep(0.1); app.processEvents()
+assert log == ["read on worker", "refresh"] * 2, log
+"""
+
+
+def test_main_window_shows_before_the_slow_panels_are_read():
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=ROOT)
+    r = subprocess.run([sys.executable, "-c", SHOW_FIRST], env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-3000:]

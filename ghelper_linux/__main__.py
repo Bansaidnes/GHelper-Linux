@@ -2,12 +2,18 @@
              [--overlay ...] [--open WINDOW [--tab cpu|gpu|uv]] [--action NAME] [--key KEY]"""
 from __future__ import annotations
 
-import argparse
-import logging
-import os
 import sys
 
-from . import __version__
+from . import ipc
+
+if __name__ == "__main__" and ipc.quick(sys.argv[1:]):      # a shortcut, and the app is running: nothing else to load
+    sys.exit(0)
+
+import argparse                                              # noqa: E402
+import logging                                               # noqa: E402
+import os                                                    # noqa: E402
+
+from . import __version__                                    # noqa: E402
 
 EPILOG = """\
 Operations run in the tray app when it is running (so its settings stay current), otherwise directly.
@@ -27,8 +33,7 @@ Operations run in the tray app when it is running (so its settings stay current)
 """
 
 TABS = {"cpu": 0, "gpu": 1, "uv": 2}
-# the bindable ASUS keys (hotkeys.DEFAULTS; listed here so --help needs no evdev import)
-KEY_NAMES = ["m1", "m2", "m3", "m4", "m5", "fn_f4", "fn_f5", "fnc", "fnv", "fne", "cc", "paddle"]
+KEY_NAMES = list(ipc.KEYS)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -182,10 +187,7 @@ def main(argv=None) -> int:
             return 2
     if ops:
         import json
-        from PySide6.QtCore import QCoreApplication
-        from .app import send_to_running
-        QCoreApplication(sys.argv)
-        if send_to_running("ops:" + json.dumps(ops)):
+        if ipc.send("ops:" + json.dumps(ops)):
             return 0
         from . import cli_ops
         from .controller import Controller
@@ -198,34 +200,22 @@ def main(argv=None) -> int:
         return 0
 
     if a.open:
-        from PySide6.QtCore import QCoreApplication
-        from .app import send_to_running
-        QCoreApplication(sys.argv)
         msg = "open:" + a.open + (f":{TABS[a.tab]}" if a.tab and a.open == "fans" else "")
-        if send_to_running(msg):
+        if ipc.send(msg):
             return 0
         print("ghelper-linux is not running (start it, then use --open)", file=sys.stderr)
         return 1
 
     if a.action:
-        from PySide6.QtCore import QCoreApplication
-        from .app import send_to_running
-        QCoreApplication(sys.argv)
-        if not send_to_running(a.action):
+        if not ipc.send(a.action):
             print("ghelper-linux is not running", file=sys.stderr)
             return 1
         return 0
 
     if a.key:
-        from PySide6.QtCore import QCoreApplication
-        from .app import send_to_running
-        core = QCoreApplication(sys.argv)
-        if send_to_running("key:" + a.key):
+        if ipc.send("key:" + a.key):
             return 0
         a.show = True  # not running yet: M4 starts it
-        # run_gui needs a QApplication, and Qt allows one application object per process
-        core.shutdown()
-        del core
 
     from .app import run_gui
     return run_gui(show=a.show or not a.tray)

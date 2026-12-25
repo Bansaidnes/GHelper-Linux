@@ -285,3 +285,31 @@ def test_every_model_window_builds(tmp_path):
     lines = r.stdout.strip().splitlines()
     assert len(lines) == len(HEADSETS)
     assert all(" True " in line for line in lines), lines
+
+
+PRESET = WINDOW.split("for pid, cls")[0] + r"""
+from ghelper_linux.backend.peripherals.headset import HEADSETS
+cls = next(c for c in HEADSETS.values() if getattr(c, "eq_presets", None) and c.report_id != 0xFF)
+out = {0xCC: cls.packet_size - 1}
+dev = hid.Device.__new__(hid.Device)
+dev.__dict__.update(node="/dev/hidraw9", vid=0x0B05, pid=1, sys="", interface="1.3", name=cls.name,
+                    reports=hid.Reports(output=out, input=dict(out), feature={}))
+h = cls(dev, {}, None)
+h.channel.responder = None if not h.write_only else (lambda d, p: None)
+h.synchronize()
+w = HeadsetWindow(SimpleNamespace(cfg={}), h)
+h.send = lambda *a: None
+w.run = lambda fn: (fn(), w.visualize())
+n = len(h.eq_presets)
+w.combo_eq.setCurrentIndex(n); w.on_preset(n)
+assert w.combo_eq.currentIndex() == n, w.combo_eq.currentIndex()
+w.bands[0].setValue(w.bands[0].maximum()); w.on_band(0)
+assert w.combo_eq.currentIndex() == n and h.custom_preset(1) == list(h.eq_gains) and any(h.custom_preset(1))
+"""
+
+
+def test_an_unused_custom_preset_can_be_filled(tmp_path):
+    """It is flat like "Default": the selector jumped back there and the change wasn't saved."""
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=ROOT, GHELPER_SYSFS_ROOT=str(tmp_path))
+    r = subprocess.run([sys.executable, "-c", PRESET], env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-3000:]

@@ -39,17 +39,35 @@ class Events(QObject):
 
     def __init__(self, interval_ms: int = 2000):
         super().__init__()
-        from .backend.sensors import Sensors
+        from .backend.sensors import GpuReading, Sensors
         self.sensors = Sensors()
         self.on_battery: bool | None = None
         self.lid: bool | None = lid_closed()
         self._gap = _sleep_gap()
+        self._gpu = GpuReading()
+        self._gpu_at = -1e9
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.timer.start(interval_ms)
 
+    HIDDEN_MS = 10000               # from this interval on nobody is looking at the readings
+    HIDDEN_GPU_S = 60
+
     def set_interval(self, ms: int):
         self.timer.start(ms)
+
+    def _gpu_reading(self):
+        """With the window hidden only the tray's tooltip shows the GPU temperature. Reading it opens the NVIDIA
+        driver, which costs ~25 ms and can keep the GPU from going to sleep: once a minute then, never on battery."""
+        from .backend import sensors
+        if self.timer.interval() >= self.HIDDEN_MS:
+            if sensors.on_battery():
+                self._gpu, self._gpu_at = sensors.GpuReading(), -1e9
+                return self._gpu
+            if time.monotonic() - self._gpu_at < self.HIDDEN_GPU_S:
+                return self._gpu
+        self._gpu, self._gpu_at = sensors.gpu_reading(), time.monotonic()
+        return self._gpu
 
     def poll(self):
         gap = _sleep_gap()
@@ -59,7 +77,7 @@ class Events(QObject):
             self.resumed.emit()
         self._gap = gap
         try:
-            s = self.sensors.read()
+            s = self.sensors.read(self._gpu_reading())
         except Exception:  # noqa: BLE001
             log.exception("sensors")
             return

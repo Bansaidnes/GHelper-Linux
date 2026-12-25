@@ -44,6 +44,9 @@ def _conflicts(cfg: dict) -> list[str]:
 
 
 def _app_log() -> list[str]:
+    from .. import applog
+    if rows := applog.tail():
+        return rows
     text = R._run("journalctl", "--user", "-b", "-q", "--no-pager", "-o", "short-monotonic", "--grep",
                   "ghelper", timeout=20)
     return text.splitlines()[-60:] or ["(nothing in the user journal)"]
@@ -101,7 +104,7 @@ def build(cfg: dict | None = None) -> str:
         ("Audio", _audio()),
         *([("ASUS headsets", rows)] if (rows := _headsets()) else []),
         ("Conflicting tools", _conflicts(cfg)),
-        ("G-Helper Linux log (this boot)", _app_log()),
+        ("G-Helper Linux log", _app_log()),
         ("Kernel (this boot)", R._journal("-k", "--grep", R.KERNEL_GREP, lines=40)),
     ]
     out = ["### G-Helper Linux diagnostics", ""]

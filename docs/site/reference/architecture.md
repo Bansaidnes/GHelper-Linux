@@ -12,7 +12,7 @@ This page is an overview for people who want to read or change the code. It stay
           |               |              |                     |
           v               v              v                     v
    +-------------------------------------------------------------------+
-   |  app.py    tray app: one instance, local socket "ghelper-linux"   |
+   |  app.py    tray app: one instance, local socket (ipc.py)          |
    |  ui/       main window + sections, secondary windows              |
    |  overlay/  hardware overlay            services/  background jobs |
    +-----------------------------+-------------------------------------+
@@ -41,6 +41,8 @@ This page is an overview for people who want to read or change the code. It stay
 | Path | Role |
 | --- | --- |
 | `__main__.py` | The command line. Parses options and sends them to the running app, or runs them directly. See [Command line](reference/cli.md). |
+| `ipc.py` | The client for the running app's socket. Standard library only: `__main__.py` tries it before importing anything else, so a shortcut doesn't load Qt. |
+| `applog.py` | The log file and the handlers for uncaught errors. |
 | `app.py` | The tray app. Creates the controller, the main window, the tray icon, the local socket for commands, the hotkey reader and the services. |
 | `controller.py` | The `Controller`: performance modes, fan curves, power limits, GPU clocks and modes, charge limit, refresh rate. It is shared by every window and service. |
 | `model.py` | The `Model`: reads the DMI product name and BIOS version, and exposes yes/no questions about the laptop. |

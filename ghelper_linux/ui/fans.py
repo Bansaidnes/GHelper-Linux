@@ -1205,13 +1205,31 @@ class FansWindow(QWidget):
             if self._link_fans_to_power():
                 self.update_curve_colors()
         self.ctl.save()
-        if key in self.cpu_rows:
-            self._run(lambda: self.ctl.auto_power(m), f"Setting {key}")
-        else:
-            self._run(lambda: self.ctl.set_gpu_power(m), f"Setting {key}")
-            if nvgpu.gpu_present():
+        cpu, gen = key in self.cpu_rows, self.ctl._gen
+        write = self.ctl.auto_power if cpu else self.ctl.set_gpu_power
+
+        def apply():
+            if self.ctl._alive(gen):                 # else another mode was applied since, with its saved limits
+                write(m)
+
+        def done(res):
+            if isinstance(res, Exception):
+                self._err(f"Setting {key}", res)
+            self.after_apply()
+            if not cpu and nvgpu.gpu_present():
                 self.load_gpu_info()
+        self.queue().submit("cpu limits" if cpu else "gpu limits", apply, done)
         self.update_curve_colors()
+
+    def queue(self):
+        """The sliders' writes: they wait for the firmware (0.5 s and more) and must not freeze the window."""
+        if not hasattr(self, "_queue"):
+            from .peripherals_widgets import Queue
+            self._queue = Queue()
+        return self._queue
+
+    def _submit(self, key, fn, what):
+        self.queue().submit(key, fn, lambda res: self._err(what, res) if isinstance(res, Exception) else None)
 
     def toggle_power(self, on):
         mc = self.mc()
@@ -1370,10 +1388,8 @@ class FansWindow(QWidget):
         mc = self.mc()
         mc["gpu_core"], mc["gpu_memory"] = self.row_core.value(), self.row_mem.value()
         self.ctl.save()
-        try:
-            nvgpu.apply_offsets(mc["gpu_core"], mc["gpu_memory"])
-        except Exception as e:  # noqa: BLE001
-            self._err("Setting GPU clock offsets", e)
+        core, mem = mc["gpu_core"], mc["gpu_memory"]
+        self._submit("offsets", lambda: nvgpu.apply_offsets(core, mem), "Setting GPU clock offsets")
 
     def gpu_clock_limit(self):
         mc = self.mc()
@@ -1381,7 +1397,4 @@ class FansWindow(QWidget):
         v = 0 if v < 300 else v
         mc["gpu_clock_limit"] = v
         self.ctl.save()
-        try:
-            nvgpu.set_clock_limit(v)
-        except Exception as e:  # noqa: BLE001
-            self._err("Setting GPU clock limit", e)
+        self._submit("clock limit", lambda: nvgpu.set_clock_limit(v), "Setting GPU clock limit")
