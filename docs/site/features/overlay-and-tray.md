@@ -75,8 +75,6 @@ The state is saved as `overlay` in the config, so the overlay returns the next t
 
 "Overlay only in games" cannot look at the focused window on Wayland. It checks for a running `gamescope`, `wineserver`, `wine64-preloader`, `wine-preloader` or Steam `reaper` process of your user instead.
 
-### Placement
-
 ### FPS from MangoHud
 
 Only something running inside a game can count its frames, so the FPS counter comes from [MangoHud](https://github.com/flightlessmango/MangoHud). Games run it with G-Helper's MangoHud config (`~/.local/state/ghelper-linux/mangohud/ghelper.conf`), which makes its display invisible and logs each frame's time 20 times a second. The overlay shows the average FPS over the last 1.5 seconds. Logs are deleted 5 minutes after the game closes. Overlay → **FPS setup** shows what to do:

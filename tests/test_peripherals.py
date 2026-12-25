@@ -254,8 +254,9 @@ def test_pink_speed_bytes():
     key = next(k for k, s in MODELS.items() if s.light_write == "pink")
     m = make(key)
     for sp, b in ((Speed.SLOW, 0x8C), (Speed.MEDIUM, 0x64), (Speed.FAST, 0x3F)):
-        pk = m.lighting_packet(LightingSetting(Mode.STATIC, 2, (1, 2, 3), speed=sp), m.spec.zones[0])
+        pk = m.lighting_packet(LightingSetting(Mode.RAINBOW, 2, (1, 2, 3), speed=sp), m.spec.zones[0])
         assert pk[-1] == b and pk[8:11] == bytes([1, 2, 3])
+    assert m.lighting_packet(LightingSetting(Mode.STATIC, 2, (1, 2, 3)), m.spec.zones[0])[-1] == 0
 
 
 def test_lighting_clamps_unsupported_mode_and_brightness():

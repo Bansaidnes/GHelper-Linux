@@ -328,7 +328,7 @@ class FakeColord:
         self.calls = []
         self.devices = devices or {"/org/freedesktop/ColorManager/devices/d1": {"XRANDR_name": "eDP-1"},
                                    "/org/freedesktop/ColorManager/devices/d2": {"XRANDR_name": "DP-1"}}
-        self.profiles = {}
+        self.profiles, self.added = {}, []
 
     def call(self, bus, path, iface, method, *args, signature=None):
         self.calls.append((path, method, args))
@@ -341,7 +341,7 @@ class FakeColord:
             if what == "Embedded":
                 return path.endswith("d1")
             if what == "Profiles":
-                return list(self.profiles)
+                return list(self.added) if "/devices/" in path else list(self.profiles)
             if what == "ProfileId":
                 return self.profiles[path]
         if method == "FindProfileById":
@@ -353,6 +353,10 @@ class FakeColord:
             p = "/org/freedesktop/ColorManager/profiles/p1"
             self.profiles[p] = args[0]
             return p
+        if method == "AddProfile":
+            if args[1] in self.added:
+                raise DisplayError("profile has already been added")       # as colord does
+            self.added.append(args[1])
         return None
 
 
@@ -368,7 +372,9 @@ def test_colord_assign_and_clear(monkeypatch):
     assert methods[-2:] == ["AddProfile", "MakeProfileDefault"] and "CreateProfileWithFd" in methods
     assert fc.calls[-2][2] == ("hard", p)
     color_colord.assign(str(prof), "eDP-1", "ghelper-x")                    # existing profile is reused
-    assert methods.count("CreateProfileWithFd") == 1
+    methods = [c[1] for c in fc.calls]
+    assert methods.count("CreateProfileWithFd") == 1 and methods.count("AddProfile") == 1
+    assert methods[-1] == "MakeProfileDefault"
     color_colord.clear("eDP-1", "ghelper-")
     assert fc.calls[-1][1] == "RemoveProfile"
 
@@ -389,7 +395,7 @@ def gnome_state(color_mode=0, supported=(0, 1)):
            {"is-builtin": True, "is-underscanning": False, "color-mode": color_mode,
             "supported-color-modes": list(supported)})
     lm = (0, 0, 1.0, 0, True, [("eDP-1", "SDC", "x", "1", {})], {})
-    return (7, [mon], [lm], {"layout-mode": 1})
+    return (7, [mon], [lm], {"layout-mode": 1, "supports-changing-layout-mode": True})
 
 
 def test_gnome_hdr_and_property_carry(monkeypatch):

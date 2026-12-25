@@ -56,7 +56,7 @@ sudo dmesg | grep -i -E "asus|armoury|nvidia"
 
 ## Test without changing anything
 
-`--simulate` shows the app for another laptop model, with no hardware access and no writes. It reads a fake sysfs tree from `tests/fixtures/sysfs/`. Use it to check how a section looks on a model you do not own, or to reproduce a layout problem.
+`--simulate` shows the app for another laptop model, with no hardware access and no writes. It reads a fake sysfs tree from `tests/fixtures/sysfs/`. Use it to check how a section looks on a model you do not own, or to reproduce a layout problem. It needs a git checkout: the AppImage doesn't contain the fake laptops.
 
 ```bash
 ghelper-linux --simulate amd_ga403

@@ -5,6 +5,7 @@ from .. import desktop
 
 if __name__ == "__main__" and "--remove" in sys.argv[1:]:
     d = desktop.get()
+    d.unplace_windows()
     if hasattr(d, "remove_overlay_rule"):
         try:
             d.remove_overlay_rule()

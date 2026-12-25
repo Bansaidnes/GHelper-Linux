@@ -117,6 +117,13 @@ class FullCharge:
         if self.on:
             self.restore()
         else:
+            if self.saved_limit() is None:          # set outside the app: remember it, or there's nothing to go back to
+                try:
+                    now = self.ctl.platform.charge_limit()
+                    if now and 40 <= int(now) < 100:
+                        self.ctl.cfg["charge_limit"] = int(now)
+                except Exception as e:  # noqa: BLE001
+                    log.info("charge limit before the full charge: %s", e)
             self.ctl.platform.full_charge_once()
             self._set(True)
 

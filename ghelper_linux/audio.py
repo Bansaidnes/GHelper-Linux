@@ -18,10 +18,12 @@ import shutil
 import struct
 import subprocess
 import threading
+import time
 
 log = logging.getLogger("ghelper")
 RATE = 22050
 CHUNK = 1024                      # samples per analysis window (~46 ms)
+REVIVE_S = 5.0                    # how often a capture that ended is started again
 
 try:
     import numpy as np
@@ -42,6 +44,7 @@ class AudioCapture:
         self._samples: list[float] = [0.0] * CHUNK
         self._lock = threading.Lock()
         self._users = 0
+        self._started = 0.0
 
     # ---------------------------------------------------------------- lifecycle (ref-counted)
     def start(self):
@@ -51,6 +54,10 @@ class AudioCapture:
         ok, why = available()
         if not ok:
             raise RuntimeError(why)
+        self._spawn()
+
+    def _spawn(self):
+        self._started = time.monotonic()
         self._proc = subprocess.Popen(
             ["parec", "--device=@DEFAULT_MONITOR@", "--format=float32le", f"--rate={RATE}", "--channels=1",
              "--latency-msec=30", "--raw", "--client-name=G-Helper Linux"],
@@ -69,6 +76,19 @@ class AudioCapture:
     def running(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
+    def _revive(self):
+        """parec ends when PipeWire restarts: silence instead of the last sound, and a new capture."""
+        with self._lock:
+            if not self._users or self._proc is None or self._proc.poll() is None:
+                return
+            self._samples = [0.0] * CHUNK
+            if time.monotonic() - self._started < REVIVE_S:
+                return
+            try:
+                self._spawn()
+            except OSError as e:
+                log.info("audio capture: %s", e)
+
     def _reader(self):
         proc = self._proc
         size = CHUNK * 4
@@ -83,6 +103,7 @@ class AudioCapture:
     # ---------------------------------------------------------------- analysis
     def spectrum(self) -> list[float]:
         """Magnitudes of the last window's positive frequencies (CHUNK/2 bins)."""
+        self._revive()
         with self._lock:
             s = self._samples
         if np is not None:
@@ -108,6 +129,7 @@ class AudioCapture:
 
     def level(self) -> float:
         """RMS loudness 0..1 (for pulse effects)."""
+        self._revive()
         with self._lock:
             s = self._samples
         rms = math.sqrt(sum(x * x for x in s) / len(s)) if s else 0.0

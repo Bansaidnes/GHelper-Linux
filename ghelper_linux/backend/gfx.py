@@ -93,6 +93,9 @@ def redetect_eco() -> bool:
             return False
     if has_eco():
         return True
+    mux = _attr("gpu_mux_mode")
+    if mux and sysfs.read_int(mux) == 0:
+        return False                    # Ultimate: the dGPU is the default GPU, a restart can't change that
     if _redetected[0] or not _attr("dgpu_disable") or backend() != "cardwire":
         return False                    # no switchable dGPU in the firmware: nothing to detect
     _redetected[0] = True
@@ -550,13 +553,13 @@ def gpu_processes(shared: bool = False) -> list[tuple[int, str]]:
     return out
 
 
-def stop_gpu_apps(timeout: float = 3.0, include_vms: bool = False, shared: bool = False) -> list[str]:
+def stop_gpu_apps(timeout: float = 3.0, include_vms: bool = False, shared: bool = False, procs=None) -> list[str]:
     """SIGTERM (then SIGKILL) this user's apps using the dGPU, like G-Helper's 'Stop GPU applications'.
     Virtual machines only with include_vms (after the user confirmed): killing one loses its guest's work.
-    shared: as gpu_processes (the XG Mobile switch)."""
+    shared: as gpu_processes (the XG Mobile switch). procs: stop these instead of looking them up."""
     import signal
     import time
-    procs = [p for p in gpu_processes(shared=shared) if include_vms or not is_vm(p[1])]
+    procs = [p for p in (gpu_processes(shared=shared) if procs is None else procs) if include_vms or not is_vm(p[1])]
     for pid, _ in procs:
         try:
             os.kill(pid, signal.SIGTERM)

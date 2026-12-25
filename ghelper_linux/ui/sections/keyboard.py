@@ -125,6 +125,8 @@ class KeyboardSection(Section):
         try:
             on = not toggles.fnlock_get(self.ctl.model.is_inverted_fn_lock)
             toggles.fnlock_set(on, self.ctl.model.is_inverted_fn_lock)
+            self.ctl.cfg["fn_lock"] = int(on)
+            self.ctl.save()
         except Exception as e:  # noqa: BLE001
             self.win.err("Fn-Lock", e)
         self.visualise_toggles()

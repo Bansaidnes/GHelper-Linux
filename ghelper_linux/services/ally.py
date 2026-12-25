@@ -160,7 +160,7 @@ class AllyControl(QObject):
         if cur is None:
             return
         try:
-            self.ctl.aura.set_brightness((cur + 1) % 4)
+            self.ctl.set_kbd_brightness((cur + 1) % 4)
         except Exception as e:  # noqa: BLE001
             log.warning("backlight: %s", e)
         self.changed.emit()

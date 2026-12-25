@@ -23,7 +23,7 @@ IDLE_CANDIDATES = [Path.home() / ".local/lib/ghelper-linux/ghelper-idle", Path("
 
 
 # ---------------------------------------------------------------- helpers
-QT_TOOLS = {"kscreen-doctor", "kreadconfig6", "kwriteconfig6", "qdbus6"}
+QT_TOOLS = {"kscreen-doctor", "kreadconfig6", "kwriteconfig6", "qdbus6", "qdbus-qt6"}
 
 
 def qt_env() -> dict:

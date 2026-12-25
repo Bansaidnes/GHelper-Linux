@@ -12,6 +12,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BIN="$HOME/.local/bin/ghelper-linux"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 APPS="$HOME/.local/share/applications"
 ICON="$HOME/.local/share/icons/hicolor/256x256/apps/ghelper-linux.png"
 HELPER=/usr/local/libexec/ghelper-linux-helper
@@ -22,11 +23,11 @@ UNIT=/etc/systemd/system/ghelper-linux-gpu.service
 XGM_UNIT=/etc/systemd/system/ghelper-linux-xgm@.service
 UDEV_EGPU=/etc/udev/rules.d/72-ghelper-linux-egpu.rules
 UDEV_IGPU=/etc/udev/rules.d/70-ghelper-linux-igpu.rules
-KWIN_ENV="$HOME/.config/plasma-workspace/env/ghelper-linux-kwin.sh"
-KWIN_DROPIN="$HOME/.config/systemd/user/plasma-kwin_wayland.service.d/ghelper-linux.conf"
+KWIN_ENV="$CONF/plasma-workspace/env/ghelper-linux-kwin.sh"
+KWIN_DROPIN="$CONF/systemd/user/plasma-kwin_wayland.service.d/ghelper-linux.conf"
 EGPU_ARMOURY=/sys/class/firmware-attributes/asus-armoury/attributes/egpu_enable
 EGPU_NB_WMI=/sys/devices/platform/asus-nb-wmi/egpu_enable
-CHARGE_UNIT="$HOME/.config/systemd/user/ghelper-linux-charge.service"
+CHARGE_UNIT="$CONF/systemd/user/ghelper-linux-charge.service"
 PY="${GHELPER_PYTHON:-python3}"
 APPIMAGE="${GHELPER_APPIMAGE:-}"
 
@@ -59,22 +60,23 @@ dep_hints() {
 if [[ "${1:-}" == "--uninstall" ]]; then
   pkill -f "python3 (-[EsI] )*-m ghelper_linux( |$)" 2>/dev/null || true   # git or AppImage copy
   PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.shortcuts --remove 2>/dev/null || true   # GNOME custom keybindings
-  PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.kwin --remove 2>/dev/null || true       # KDE overlay window rule
+  PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.kwin --remove 2>/dev/null || true       # KDE window script and overlay rule
   PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.overlay.mangohud --remove 2>/dev/null || true   # Sober's FPS log
   rm -rf "$HOME/.local/lib/ghelper-linux"
-  rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$HOME/.config/autostart/ghelper-linux.desktop"
+  rm -f "$BIN" "$APPS/ghelper-linux.desktop" "$ICON" "$CONF/autostart/ghelper-linux.desktop"
   rm -f "$KWIN_ENV" "$KWIN_DROPIN"
   systemctl --user disable ghelper-linux-charge.service 2>/dev/null || true
   rm -f "$CHARGE_UNIT"
   systemctl --user disable --now ghelper-linux-speakers.service ghelper-linux-speakers-filter.service 2>/dev/null || true
-  SPK_RULE="${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber/wireplumber.conf.d/51-ghelper-linux-speakers.conf"
+  SPK_RULE="$CONF/wireplumber/wireplumber.conf.d/51-ghelper-linux-speakers.conf"
   had_spk=0; [[ -f $SPK_RULE ]] && had_spk=1
-  rm -f "$SPK_RULE" "${XDG_CONFIG_HOME:-$HOME/.config}/ghelper-linux/speakers-filter.conf" \
-        "${XDG_CONFIG_HOME:-$HOME/.config}"/systemd/user/ghelper-linux-speakers{,-filter}.service
+  rm -f "$SPK_RULE" "$CONF/ghelper-linux/speakers-filter.conf" \
+        "$CONF"/systemd/user/ghelper-linux-speakers{,-filter}.service
   systemctl --user daemon-reload 2>/dev/null || true
   (( had_spk )) && { systemctl --user restart wireplumber.service 2>/dev/null || true; }
   $SUDO systemctl disable ghelper-linux-gpu.service 2>/dev/null || true
   $SUDO rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT" "$XGM_UNIT" "$UDEV_EGPU" "$UDEV_IGPU"
+  $SUDO rm -rf /var/lib/ghelper-linux              # the clock offsets and limit re-applied at boot
   $SUDO systemctl daemon-reload; $SUDO udevadm control --reload
   if have kwriteconfig6; then
     for key in _launch mode m4; do
@@ -116,6 +118,7 @@ if [[ -x "$ROOT/idle-helper/ghelper-idle" ]]; then
 else
   echo "note: idle helper not built (needs make, gcc and wayland headers): the keyboard backlight timeout stays off"
 fi
+FIRST=1; [[ -e $BIN ]] && FIRST=0      # an update keeps what you changed: autostart, the charge unit, shortcut keys
 mkdir -p "$(dirname "$BIN")" "$APPS" "$(dirname "$ICON")"
 if [[ -n $APPIMAGE ]]; then
 # shortcuts go straight to the running app; keep in step with launcher_text() in services/appimage.py
@@ -142,8 +145,9 @@ from PySide6.QtGui import QGuiApplication, QIcon
 app = QGuiApplication([])
 QIcon(sys.argv[1]).pixmap(256, 256).save(sys.argv[2])
 PY
-mkdir -p "$HOME/.config/autostart"
-cat > "$HOME/.config/autostart/ghelper-linux.desktop" <<DESK
+if (( FIRST )); then
+mkdir -p "$CONF/autostart"
+cat > "$CONF/autostart/ghelper-linux.desktop" <<DESK
 [Desktop Entry]
 Type=Application
 Name=G-Helper Linux
@@ -151,16 +155,17 @@ Exec=$BIN --tray
 Icon=ghelper-linux
 X-KDE-autostart-after=panel
 DESK
+fi
 # The charge limit: re-apply it at login (upstream's scheduled `GHelper charge` task); a systemd user unit
 if have systemctl; then
   mkdir -p "$(dirname "$CHARGE_UNIT")"
   sed "s|@BIN@|$BIN|g" "$ROOT/packaging/ghelper-linux-charge.service" > "$CHARGE_UNIT"
   systemctl --user daemon-reload 2>/dev/null || true
-  systemctl --user enable ghelper-linux-charge.service 2>/dev/null || true
+  (( FIRST )) && { systemctl --user enable ghelper-linux-charge.service 2>/dev/null || true; }
 fi
 # KDE global shortcuts like G-Helper: Ctrl+Shift+F12 opens it, Ctrl+Shift+F5 toggles the mode (other desktops: bind
 # a key to `ghelper-linux --show` / `ghelper-linux --mode next` yourself).
-if have kwriteconfig6; then
+if (( FIRST )) && have kwriteconfig6; then
   kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key _launch "Ctrl+Shift+F12"
   kwriteconfig6 --file kglobalshortcutsrc --group services --group ghelper-linux.desktop --key mode "Ctrl+Shift+F5"
   # M4 (ROG key) comes from the keyboard as KEY_PROG1 on newer models, not from asus-nb-wmi
@@ -168,7 +173,7 @@ if have kwriteconfig6; then
 fi
 have update-desktop-database && update-desktop-database "$APPS" 2>/dev/null || true
 have kbuildsycoca6 && { kbuildsycoca6 >/dev/null 2>&1 || true; }
-PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.shortcuts || true   # live, no re-login needed
+if (( FIRST )); then PYTHONPATH="$ROOT" "$PY" -m ghelper_linux.shortcuts || true; fi   # live, no re-login needed
 
 fi
 

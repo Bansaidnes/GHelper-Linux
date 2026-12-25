@@ -36,6 +36,7 @@ class Events(QObject):
     resumed = Signal()
     lid_changed = Signal(bool)      # closed
     tick = Signal(object)           # sensors Snapshot every poll, for live readouts
+    woke = Signal()                 # logind says sleep is over (from any thread); see logind.Hooks
 
     def __init__(self, interval_ms: int = 2000):
         super().__init__()
@@ -46,6 +47,8 @@ class Events(QObject):
         self._gap = _sleep_gap()
         self._gpu = GpuReading()
         self._gpu_at = -1e9
+        self._resumes = 0
+        self.woke.connect(self._woke)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.timer.start(interval_ms)
@@ -69,11 +72,20 @@ class Events(QObject):
         self._gpu, self._gpu_at = sensors.gpu_reading(), time.monotonic()
         return self._gpu
 
+    def _woke(self):
+        """A sleep that was cancelled or took under 2 s leaves no gap for poll() to see, but the reset before it
+        (Balanced) has to be undone all the same."""
+        n = self._resumes
+        self.poll()
+        if self._resumes == n:
+            self.resumed.emit()
+
     def poll(self):
         gap = _sleep_gap()
         if gap - self._gap > 2.0:           # the machine was suspended since the last poll
             self._gap = gap
             log.info("resumed from sleep")
+            self._resumes += 1
             self.resumed.emit()
         self._gap = gap
         try:

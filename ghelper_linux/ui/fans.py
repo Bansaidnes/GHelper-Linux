@@ -7,7 +7,7 @@ import logging
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel, QMessageBox, QStackedWidget,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel, QMessageBox, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from .. import config
@@ -321,6 +321,7 @@ class SliderRow(QWidget):
             self.val.setText(f"{v:+d} {self.unit}" if self.signed else f"{v}{self.unit}")
 
     def set(self, v, lo=None, hi=None):
+        self.s.settle.stop()            # a key press still waiting to be saved belongs to the mode shown before
         self.s.blockSignals(True)
         if lo is not None:
             self.s.setRange(lo, hi)
@@ -463,7 +464,7 @@ class FansWindow(QWidget):
         self.row_clk.setToolTip("Caps the NVIDIA GPU's core clock: cooler and quieter, a little slower. Default = no limit")
         self.row_clk.released.connect(lambda _v: self.gpu_clock_limit())
         self.row_core = SliderRow("Core Clock Offset", "MHz", -250, 250, 5, tick=50, fmt=lambda v: f"{v} MHz")
-        self.row_mem = SliderRow("Memory Clock Offset", "MHz", -250, 250, 50, tick=50, fmt=lambda v: f"{v} MHz")
+        self.row_mem = SliderRow("Memory Clock Offset", "MHz", -500, 1500, 50, tick=50, fmt=lambda v: f"{v} MHz")
         self.row_core.released.connect(lambda _v: self.gpu_offsets())
         self.row_mem.released.connect(lambda _v: self.gpu_offsets())
         for r in (self.row_clk, self.row_core, self.row_mem):
@@ -808,6 +809,8 @@ class FansWindow(QWidget):
         """RenameToggle: the combo becomes editable; Enter (or the button again) keeps the name."""
         if not self.combo_mode.isEditable():
             self.combo_mode.setEditable(True)
+            self.combo_mode.setCompleter(None)          # "Turb" + Enter completed to Turbo and switched to it
+            self.combo_mode.setInsertPolicy(QComboBox.NoInsert)
             le = self.combo_mode.lineEdit()
             le.selectAll()
             le.setFocus()
@@ -831,6 +834,8 @@ class FansWindow(QWidget):
         self.init_gpu()
         self.after_apply()
 
+    _shown_error = ""
+
     def mode_applied(self):
         """A mode was set or finished applying (main window, tray, hotkey, CLI or this window): show the
         new mode's curves, limits and GPU settings if it isn't the one on screen."""
@@ -848,6 +853,9 @@ class FansWindow(QWidget):
         res = self.ctl.fans_result
         if res and self.calib is None:
             self.result(res)
+        elif not res and self._shown_error and self.lab_result.text() == self._shown_error:
+            self.result("")             # written fine since
+        self._shown_error = res
         self.update_curve_colors()
 
     def _err(self, what, e):
@@ -926,7 +934,17 @@ class FansWindow(QWidget):
             if not c.isHidden():
                 self.ctl.set_mode_curve(m, fan, c.curve())
         if self.mc().get("auto_apply"):
-            self._run(lambda: self.ctl.auto_fans(m), "Applying fan curve")
+            self._queue_curve(m)
+
+    def _queue_curve(self, m):
+        """Off the GUI thread: a second or more on some models, and a root-helper call per point without asusd."""
+        gen = self.ctl._gen
+
+        def done(res):
+            if isinstance(res, Exception):
+                self._err("Applying fan curve", res)
+            self.after_apply()
+        self.queue().submit("fan curve", lambda: self.ctl._alive(gen) and self.ctl.auto_fans(m), done)
 
     def toggle_curve(self, on):
         """CheckApplyFans_Click: store the flag and re-apply the mode. Fan-required models: no fan curve means no
@@ -1032,6 +1050,14 @@ class FansWindow(QWidget):
         """Nothing that would change the fans while they run at full speed for the measurement."""
         for w in (self.btn_calib, self.btn_fanmax, self.b_def, self.check_curve, self.combo_mode,
                   *self.charts.values()):
+            w.setEnabled(enabled)
+        # the laptop runs in Turbo meanwhile: a limit set now would be saved for that mode
+        if not enabled:
+            self._calib_off = [w for w in (self.check_power, self.btn_add, self.btn_remove, self.btn_rename,
+                                           *self.cpu_rows.values(), *self.gpu_rows.values(), self.row_clk,
+                                           self.row_core, self.row_mem, self.combo_boost, self.combo_epp)
+                               if w.isEnabled()]
+        for w in self._calib_off:
             w.setEnabled(enabled)
 
     def start_calibration(self):
@@ -1204,6 +1230,7 @@ class FansWindow(QWidget):
             self.check_power.blockSignals(False)
             if self._link_fans_to_power():
                 self.update_curve_colors()
+                self._queue_curve(m)                    # before the limits: the firmware wants the curve first
         self.ctl.save()
         cpu, gen = key in self.cpu_rows, self.ctl._gen
         write = self.ctl.auto_power if cpu else self.ctl.set_gpu_power
@@ -1282,11 +1309,8 @@ class FansWindow(QWidget):
 
     def set_epp(self, _i):
         val = int(self.combo_epp.currentData())
-        if power.is_custom(self.mode):
-            self.mc()["epp"] = val
-            self.ctl.save()
         try:
-            self.ctl.platform.set_epp(self.ctl.mode_base(), val)
+            self.ctl.set_mode_epp(self.mode, val)
         except asusd.AsusdError as e:
             self._err("Setting power mode", e)
 

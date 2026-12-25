@@ -48,8 +48,9 @@ DEFAULTS = {"m1": ("none", "Volume Down"), "m2": ("none", "Volume Up"), "m3": ("
             "fn_f5": ("mode", "Mode"), "fnc": ("fnlock", "Toggle Fn-Lock"), "fnv": ("visual", "Visual Mode"),
             "fne": ("none", "Calculator"), "cc": ("none", EMPTY), "paddle": ("none", EMPTY)}
 DEFAULT_BINDINGS = {k: v[0] for k, v in DEFAULTS.items()}
-# upstream action ids that differ from ours (stored configs from Windows G-Helper stay readable)
-UPSTREAM_IDS = {"ghelper": "app", "performance": "mode", "screen": "screen_off"}
+# upstream action ids that differ from ours. Its "screen" (display off) isn't here: "screen" is this app's own id for
+# the refresh rate toggle (--action screen, --refresh toggle), and translating it turned the display off instead.
+UPSTREAM_IDS = {"ghelper": "app", "performance": "mode"}
 
 
 def default_action(key: str) -> str:

@@ -180,7 +180,7 @@ If the unit is not installed at all, the button is not shown. It is part of NVID
 
 ### NVIDIA clocks
 
-These sliders appear only while the NVIDIA GPU is present, which excludes Eco mode. They use NVML through the root helper and ask for your password through polkit.
+These sliders appear only while the NVIDIA GPU is present, which excludes Eco mode. They use NVML through the root helper.
 
 | Slider | Range | Notes |
 |---|---|---|

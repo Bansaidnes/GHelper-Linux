@@ -74,7 +74,10 @@ class BatterySection(Section):
             unavailable(self.btn_full, str(e))
             return
         self.btn_full.setChecked(self.full.on)
+        self.btn_full.setEnabled(True)
+        self.btn_full.setToolTip("One time charge to 100%")
         self.slider.setEnabled(True)
+        self.slider.setToolTip("")
         self.slider.blockSignals(True)
         self.slider.setValue(lim)
         self.slider.blockSignals(False)
@@ -102,6 +105,8 @@ class BatterySection(Section):
             v = self.ctl.set_charge_limit(v)
         except asusd.AsusdError as e:
             self.win.err("Setting charge limit", e)
+            self.refresh()                  # back to the real limit
+            return
         self.slider.blockSignals(True)
         self.slider.setValue(v)
         self.slider.blockSignals(False)

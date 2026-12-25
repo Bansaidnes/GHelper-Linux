@@ -51,6 +51,9 @@ def custom_modes(win: dict) -> dict[int, dict]:
             v = win.get(f"{spec.upstream}_{n}")
             if isinstance(v, (int, float)) and v > 0:
                 limits[spec.key] = int(v)
+        gpu = win.get(f"gpu_power_{n}")
+        if isinstance(gpu, (int, float)) and gpu >= 0:
+            limits["nv_tgp_raw"] = int(gpu)     # the same unit as Windows: used where the app writes it directly
         if limits:
             m["limits"] = limits
         for up, ours in INT_KEYS.items():

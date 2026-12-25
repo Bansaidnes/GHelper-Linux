@@ -148,7 +148,8 @@ class GNOME(Desktop):
         lms = self._build_config(state, name, mode_id, color_mode)
         props = {}
         layout = state[3].get("layout-mode")
-        if layout is not None:
+        # Mutter refuses the whole request when it holds a layout mode that it can't change (Wayland sessions)
+        if layout is not None and state[3].get("supports-changing-layout-mode"):
             import dbus
             props["layout-mode"] = dbus.UInt32(layout)
         bus = session_bus()

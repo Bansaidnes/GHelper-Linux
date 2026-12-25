@@ -41,8 +41,10 @@ Both ask for `sudo` to remove the system files.
 | FPS logging | The MangoHud setup for Sober, if you turned it on, and `~/.local/state/ghelper-linux/mangohud`. |
 | Root helper | `/usr/local/libexec/ghelper-linux-helper` |
 | Polkit policy | `/usr/share/polkit-1/actions/org.ghelperlinux.helper.policy` |
-| udev rules | `/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules` and `70-ghelper-linux-hid.rules` |
-| GPU unit | `/etc/systemd/system/ghelper-linux-gpu.service` (disabled first) |
+| udev rules | `/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules` and `70-ghelper-linux-hid.rules`, `70-ghelper-linux-igpu.rules`, `72-ghelper-linux-egpu.rules` |
+| systemd units | `/etc/systemd/system/ghelper-linux-gpu.service` (disabled first) and `ghelper-linux-xgm@.service` |
+| Saved GPU clocks | `/var/lib/ghelper-linux`, the clock offsets and limit that are set again at boot. |
+| KDE window rule | The overlay's window rule and the script that places the app's windows. |
 | KDE shortcuts | The `Ctrl+Shift+F12` (open), `Ctrl+Shift+F5` (mode) and M4 entries in `kglobalshortcutsrc` (only when `kwriteconfig6` exists). |
 | GNOME shortcuts | The custom keybindings the app added (their paths start with `ghelper-linux-`). Your own keybindings stay. |
 

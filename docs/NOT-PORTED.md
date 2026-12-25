@@ -254,7 +254,7 @@ writes use the hidraw node directly and need access to it (`packaging/70-ghelper
 - **Input-report event listener** (`PeripheralEventListener`, profile/DPI button feedback) — replaced by a 2 s profile poll while the mouse window is open.
 - **Mouse color streaming from the lighting engine** (`StreamMouseColor`) — mice take the keyboard's mode, color and speed when it changes (`sync_mice_with_aura`, "Sync with laptop"), but the per-frame colors of the app-driven modes (music, heatmap, ambient) aren't streamed to them: `Peripherals.stream_color` exists, the lighting service doesn't call it yet.
 - **Hotplug by udev events** (HidSharp device-list change) — hidraw has no change event without udev bindings, so it is polling-based.
-- **Windows-only battery/power-saving popups and tray icon battery** (`PeripheralsProvider` notifications) — no tray battery surface here; only the panel percentage ("mouse_battery" config, on by default).
+- **Windows-only battery/power-saving popups and tray icon battery** (`PeripheralsProvider` notifications) — no tray battery surface here; only the panel percentage ("mouse_battery" config, off by default).
 
 ### Ported but untested on real hardware
 No ASUS mouse was available; only the laptop keyboard (0b05:19b6) exists, and it is never written to. All of this

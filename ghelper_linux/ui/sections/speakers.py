@@ -170,4 +170,7 @@ class SpeakersSection(Section):
             self.win.err("Changing speakers", e)
         elif tag[0] == "mode":
             sp.store_mode(self.ctl, tag[1])
+        eq = self.win.child_windows.get("speakers")
+        if eq is not None and eq.isVisible():
+            QTimer.singleShot(1500 if tag[0] == "mode" else 0, eq.refresh)
         QTimer.singleShot(1500 if tag[0] == "mode" else 0, self.refresh)  # WirePlumber needs a moment

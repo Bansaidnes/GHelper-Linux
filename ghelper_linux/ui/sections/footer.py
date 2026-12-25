@@ -225,6 +225,8 @@ class FooterSection(Section):
             self.lab_version.setText("Waiting for password...")
             proc = QProcess(self)
             proc.finished.connect(lambda code, _s, p=proc: self._system_done(code, p))
+            proc.errorOccurred.connect(     # no pkexec: finished never comes
+                lambda err, p=proc: self._system_done(127, p) if err == QProcess.FailedToStart else None)
             cmd = self_update.system_install_cmd(self.update_root)
             proc.start(cmd[0], cmd[1:])
             return

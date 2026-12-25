@@ -186,7 +186,7 @@ class BacklightPanel(QWidget):
         """SliderBrightness_ValueChanged: remembered for the current power source."""
         self.ctl.cfg["kbd_brightness_battery" if self._on_battery() else "kbd_brightness_ac"] = int(v)
         self.ctl.save()
-        self._run("Keyboard brightness", lambda: self.lt.set_brightness(int(v)))
+        self._run("Keyboard brightness", lambda: self.ctl.set_kbd_brightness(int(v)))
 
     def visualise_brightness(self, v):
         self.slider_brightness.blockSignals(True)

@@ -63,7 +63,12 @@ def run_ops(ctl, ops: list, overlay=None) -> list[str]:
             if want is None and val != "toggle":
                 raise ValueError("--overlay takes on, off or toggle")
             if want is None or want != overlay.enabled:
-                overlay.toggle()
+                from PySide6.QtCore import QCoreApplication
+                if QCoreApplication.instance() is None:     # the app isn't running: it shows from its next start
+                    ctl.cfg["overlay"] = int(not overlay.enabled)
+                    ctl.save()
+                else:
+                    overlay.toggle()
             out.append("overlay " + ("on" if overlay.enabled else "off"))
     if rest:
         out += actions.run_ops(ctl, rest)

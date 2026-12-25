@@ -143,6 +143,11 @@ class EcoMonitorRelease(Service):
                 log.info("%s", done)
         except Exception as e:  # noqa: BLE001
             log.debug("the desktop and the NVIDIA GPU: %s", e)
+        try:
+            if gpu_switch.outputs_waiting(self.ctl):
+                log.info("%s", gpu_switch.outputs_on(self.ctl) or "monitors turned off for Eco: not back on yet")
+        except Exception as e:  # noqa: BLE001
+            log.debug("monitors after Eco: %s", e)
         finally:
             self.busy = False
 

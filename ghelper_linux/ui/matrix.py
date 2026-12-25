@@ -565,6 +565,10 @@ class MatrixWindow(QWidget):
                 self.mc.load_picture(str(self.cfg["matrix_picture"]))
 
     def closeEvent(self, e):
+        if self.text_timer.isActive():              # typed just before closing: keep it
+            self.apply_text()
+        if self.clock_timer.isActive():
+            self.apply_clock()
         self.mc.on_present = None
         for t in (self.text_timer, self.clock_timer, self.drag_timer):
             t.stop()

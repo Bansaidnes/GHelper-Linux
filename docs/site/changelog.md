@@ -9,6 +9,46 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 - **Monitors on the NVIDIA GPU's own port work in Standard and Optimized after a start in Eco (KDE).** On laptops whose HDMI port is wired to the NVIDIA GPU, such as the 2024 G14 (GA403), the port stayed dead until you switched to Ultimate or logged in again. If the laptop started in Eco, KDE never learned about the NVIDIA GPU, and nothing told it when Eco ended. The app now does. In Eco the port stays off, as on Windows (issue #5). This needs the system files update the app offers.
 
+The rest comes from reading through all of the code for bugs.
+
+**Modes and power**
+
+- **CPU Boost and Power Mode stay with their mode.** Boost turned off in one mode stayed off in every mode without a setting of its own, and a custom mode's Power Mode replaced the one of the built-in mode it is based on.
+- **On models that need a fan curve for power limits (GU605 and others), moving a power slider now sends the curve too.** The window showed it as applied, but it was only written at the next mode switch.
+- **Memory Clock Offset above +250 is shown correctly.** The slider showed 250, and touching Core Clock Offset then really applied 250.
+- **Power sliders are locked while the fans are calibrated.** A change made then was saved for Turbo.
+- **Removing a custom mode with GPU clock changes resets the clocks,** and a failed memory offset no longer leaves the core offset applied.
+- **Turning game mode off during a game brings the previous mode back.**
+- **A short or cancelled sleep no longer leaves the laptop in Balanced.**
+
+**GPU modes**
+
+- **A monitor turned off for Eco comes back** when the switch to Eco fails, when Eco is ended by another program, and when the first try to turn it on fails.
+- **Optimized leaves Ultimate alone** and no longer takes the laptop's own screen for a monitor on the NVIDIA GPU.
+- **Eco stops the listed apps on laptops with an AMD GPU too,** and laptops with two AMD GPUs, or AMD and NVIDIA, no longer mix the two up in Ultimate.
+- **The GPU temperature shows on laptops whose GPU doesn't report its power.** `--status` leaves the GPU asleep on battery.
+
+**Screen**
+
+- **GNOME: changing the refresh rate and HDR work on Wayland.** Mutter refused the request because of one setting it can't change there.
+- **Hyprland: the refresh rate works with the new Lua config** (0.55 and newer), and rotation and 10-bit color are kept.
+- **`--refresh toggle` and `--action screen` switch the refresh rate again** instead of turning the screen off, and follow your own minimum and maximum rate.
+- **Visual modes on GNOME can be picked a second time.**
+
+**Keyboard, mice, speakers**
+
+- **The keyboard backlight comes back at the right level** when the timeout and a closed lid overlap.
+- **Opening the mouse window no longer writes to the mouse.** It sent the low battery warning, button response and similar settings back to the mouse's memory every time.
+- **The speaker fix notices headphones on systems that aren't in English,** and the Equalizer window follows a tuning picked in the main window.
+- **Fn-Lock shows the keyboard's real state.** Music lighting continues after the sound server restarts. Animated pictures on the AniMe Matrix play at their own speed, and text typed just before closing the window is kept.
+- **Sliders react to the arrow keys,** and scrolling a window no longer moves the slider under the pointer.
+
+**Installing and updating**
+
+- **Updates keep your choices:** they turned Run on Startup back on and reset the shortcut keys on KDE and GNOME.
+- **Uninstalling removes everything it should,** and the speaker fix keeps running after an update with the one-line installer.
+- **`--overlay` from a terminal no longer crashes** when the app isn't running, and "Overlay only in games" sees Roblox (Sober).
+
 ## 0.6.1 (2026-12-25)
 
 - **The window opens right away when you press M4 (or a shortcut).** It took close to half a second. Each press started a second copy of the whole app just to tell the running one to open, and the window then waited for the screen and speaker checks before it showed. Now a tiny messenger does the first part, and the window shows at once and fills in those panels a moment later. Measured on a GU605CW: 275 → 23 ms for the first part, 171 → 20 ms for the second. The AppImage no longer has to be mounted for each key press either. Thanks to P1XZL for the report and for pointing to [ShiftRay](https://github.com/sprinterz5/shiftray), which does this well.

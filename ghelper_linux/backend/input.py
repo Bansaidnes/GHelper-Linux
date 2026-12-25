@@ -171,10 +171,11 @@ def parse_hex_keys(text: str) -> list[int]:
 
 def parse_combo(text: str) -> list[str]:
     """Key names from 'ctrl+alt+t' or from upstream hex VK codes ('11 12 54'). [] when it isn't a key combo."""
-    vks = parse_hex_keys(text)
+    vks = [] if re.fullmatch(r"\s*[A-Fa-f]\s*", text) else parse_hex_keys(text)     # a lone "d" is the D key
     if vks and len(vks) <= 4:
         names = [VK.get(v) for v in vks]
-        return names if all(names) else []
+        if all(names):
+            return names                # else maybe a key name that looks like hex: "f5"
     if not re.fullmatch(r"[A-Za-z0-9_+\- ]+", text.strip() or "?") or " " in text.strip() and "+" not in text:
         return []
     names = [ALIASES.get(t.strip().lower(), t.strip().lower()) for t in text.split("+") if t.strip()]

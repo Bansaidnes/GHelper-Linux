@@ -87,6 +87,8 @@ class PeripheralsService(Service):
         if first or not self.p.any_connected():
             return
         mode = int(cfg.get("aura_mode", P.STATIC))
+        if mode in P.SOFTWARE_MODES:
+            return                      # drawn by the app frame by frame: the devices keep what they show
         color = P.int_color(cfg["aura_color"]) if "aura_color" in cfg else (255, 255, 255)
         if self.p.aura_sync() and self.p.snapshot():
             self.p.sync_mice_with_aura(mode, color, int(cfg.get("aura_speed", P.NORMAL)))

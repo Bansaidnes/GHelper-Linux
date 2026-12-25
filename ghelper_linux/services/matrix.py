@@ -360,11 +360,11 @@ class MatrixControl(QObject):
         rd.setAutoTransform(True)
         frames, delay = [], 0
         while True:
-            if not frames:
-                delay = rd.nextImageDelay()
             img = rd.read()
             if img.isNull():
                 break
+            if not frames:              # after the first read: before it Qt always answers 100 ms
+                delay = rd.nextImageDelay()
             frames.append(img)
             if not rd.supportsAnimation() or len(frames) > 2000:
                 break

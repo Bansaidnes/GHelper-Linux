@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                            QPolygonF)
 from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel,
@@ -266,7 +266,37 @@ class RButton(QAbstractButton):
             p.drawText(r, Qt.AlignCenter, text)
 
 
-class Slider(QSlider):
+class UserSlider(QSlider):
+    """Saving and applying hang on sliderReleased, which Qt sends only for the mouse: a change with the arrow keys or
+    the wheel sends it too, a moment after the last step. The wheel only works on a slider that was clicked (see
+    Combo)."""
+    SETTLE_MS = 400
+
+    def __init__(self, orientation=Qt.Horizontal):
+        super().__init__(orientation)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.settle = QTimer(self)
+        self.settle.setSingleShot(True)
+        self.settle.setInterval(self.SETTLE_MS)
+        self.settle.timeout.connect(self.sliderReleased.emit)
+
+    def wheelEvent(self, e):
+        if not self.hasFocus():
+            e.ignore()                       # pass it on to the scrolling parent
+            return
+        before = self.value()
+        super().wheelEvent(e)
+        if self.value() != before:
+            self.settle.start()
+
+    def keyPressEvent(self, e):
+        before = self.value()
+        super().keyPressEvent(e)
+        if self.value() != before:
+            self.settle.start()
+
+
+class Slider(UserSlider):
     """G-Helper's custom Slider (app/UI/Slider.cs): thin grey bar, accent fill, round thumb with a dark
     ring; clicking jumps to the spot. Height is 40 Designer px (20 logical)."""
 
@@ -332,7 +362,7 @@ class Slider(QSlider):
         self.update()
 
 
-class TrackBar(QSlider):
+class TrackBar(UserSlider):
     """WinForms TrackBar with TickStyle.TopLeft, as used in G-Helper's Fans window: ticks above a light
     channel and a blue thumb pointing up at them. 90 Designer px tall (45 logical)."""
 

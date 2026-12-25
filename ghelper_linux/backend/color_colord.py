@@ -89,7 +89,8 @@ def assign(path: str, connector: str | None, profile_id: str, bus=None) -> str:
                              {"Filename": path}, signature="ssha{ss}"))
         finally:
             os.close(fd)
-    _call(bus, dev, DEVICE_IFACE, "AddProfile", "hard", prof, signature="so")
+    if prof not in [str(p) for p in _prop(bus, dev, DEVICE_IFACE, "Profiles")]:     # colord refuses a second add
+        _call(bus, dev, DEVICE_IFACE, "AddProfile", "hard", prof, signature="so")
     _call(bus, dev, DEVICE_IFACE, "MakeProfileDefault", prof, signature="o")
     return prof
 

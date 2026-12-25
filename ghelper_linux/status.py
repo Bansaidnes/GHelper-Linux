@@ -8,7 +8,7 @@ import json
 def collect(ctl=None) -> dict:
     from . import __version__
     from .backend import gfx
-    from .backend.sensors import Sensors
+    from .backend.sensors import GpuReading, Sensors, on_battery
     if ctl is None:
         from .controller import Controller
         ctl = Controller()
@@ -29,7 +29,8 @@ def collect(ctl=None) -> dict:
         return display.refresh_rate() if display.available()[0] else None
     get("refresh_hz", refresh)
     try:
-        s = Sensors().read()
+        # on battery without the GPU: a status bar that polls this every few seconds would keep it from sleeping
+        s = Sensors().read(GpuReading()) if on_battery() else Sensors().read()
         out.update(cpu_temp=s.cpu_temp, gpu_temp=s.gpu_temp, cpu_fan_rpm=s.cpu_fan_rpm, gpu_fan_rpm=s.gpu_fan_rpm,
                    mid_fan_rpm=s.mid_fan_rpm, battery_pct=s.battery_pct, battery_w=s.battery_w,
                    on_battery=s.on_battery)

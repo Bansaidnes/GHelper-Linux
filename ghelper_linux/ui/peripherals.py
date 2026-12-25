@@ -547,6 +547,9 @@ class MouseWindow(QWidget):
         m = self.mouse
         s = m.spec
         self.loading = True
+        sliders = self.findChildren(Slider)
+        for sl in sliders:
+            sl.loading = True               # or commit_on_release writes these values back to the mouse's flash
         try:
             if s.has_profiles and m.profile < self.combo_profile.count():
                 self.combo_profile.setCurrentIndex(m.profile)
@@ -596,6 +599,8 @@ class MouseWindow(QWidget):
             self.visualize_battery()
         finally:
             self.loading = False
+            for sl in sliders:
+                sl.loading = False
 
     def _zone_vals(self):
         m = self.mouse

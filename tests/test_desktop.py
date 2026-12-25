@@ -329,7 +329,7 @@ def test_gnome_rates_and_apply(monkeypatch):
     method, args, kw = calls[-1]
     assert method == "ApplyMonitorsConfig" and kw["signature"] == gnome.APPLY_SIG
     serial, how, lms, props = args
-    assert (serial, how) == (7, 2) and props["layout-mode"] == 1
+    assert (serial, how) == (7, 2) and "layout-mode" not in props      # Mutter refuses it when it can't be changed
     assert lms == [(0, 0, 1.5, 0, True, [("eDP-1", "2560x1600@60.002", {})]),
                    (1707, 0, 1.0, 0, False, [("HDMI-1", "1920x1080@60.000", {})])]
 

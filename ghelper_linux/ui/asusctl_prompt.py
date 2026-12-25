@@ -75,6 +75,8 @@ class Installer(QObject):
     def _error(self, err):
         if err == QProcess.FailedToStart:
             self.proc = None
+            if self.on_done:
+                self.on_done(False)
             self._failed("pkexec (polkit) is not installed, so asusctl can't be installed from here.")
 
     def _finished(self, code, _status):

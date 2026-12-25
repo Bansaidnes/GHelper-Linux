@@ -153,7 +153,7 @@ Laptops with a rear light (the Z13) get a **Rear Light** panel with a mode (Stat
 - Ambient mode on Wayland.
 - Windows Dynamic Lighting effects. The few models that depend on them get a reduced mode list that is untested.
 - The LED status indicators, because the kernel has no interface for them.
-- Syncing keyboard lighting with ASUS mice. See [Peripherals](features/peripherals.md) for the mouse side.
+- Sending the app-driven modes (Heatmap, Audio and so on) to ASUS mice and headsets. The keyboard's own modes, color and speed do sync: see [Peripherals](features/peripherals.md).
 - The `AsusLampArray` direct-colour path while asusd runs. Under asusd, software modes use raw direct addressing instead.
 - Probing the keyboard under asusd. The app takes the family from asusd's reported modes and zones.
 

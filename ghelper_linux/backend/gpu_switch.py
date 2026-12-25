@@ -97,8 +97,11 @@ def dgpu_displays() -> list[str]:
         return []
     out = []
     for st in sorted(sysfs.glob(f"/sys/class/drm/{g.card}-*/status")):
+        name = os.path.basename(os.path.dirname(st)).split("-", 1)[1]
+        if name.startswith(("eDP", "LVDS", "DSI")):
+            continue                    # the laptop's own screen (Ultimate), not a monitor on a port
         if (sysfs.read(st) or "").strip() == "connected":
-            out.append(os.path.basename(os.path.dirname(st)).split("-", 1)[1])
+            out.append(name)
     return out
 
 
@@ -258,7 +261,11 @@ def outputs_on(ctl) -> str:
             back.append(n)
         except Exception as e:  # noqa: BLE001
             log.info("turning %s back on: %s", n, e)
-    ctl.cfg.pop("eco_outputs_off", None)
+    left = [n for n in names if n not in back]
+    if left:                            # tried again at the next switch or start
+        ctl.cfg["eco_outputs_off"] = left
+    else:
+        ctl.cfg.pop("eco_outputs_off", None)
     ctl.save()
     return f"monitor {', '.join(back)} turned back on" if back else ""
 
@@ -309,6 +316,11 @@ def auto_skip_reason() -> str:
             return "an XG Mobile is connected"
     except Exception:  # noqa: BLE001
         pass
+    try:
+        if gfx.mode() == "ultimate":
+            return "Ultimate drives the laptop screen from the dGPU"
+    except gfx.GfxError as e:
+        return str(e)
     if dgpu_display_connected():
         return "a display is connected to the dGPU"
     try:
@@ -319,8 +331,17 @@ def auto_skip_reason() -> str:
     return ""
 
 
-def _stop(res: Result, include_vms: bool):
-    res.stopped += gfx.stop_gpu_apps(include_vms=include_vms)
+def _stop(res: Result, include_vms: bool, procs=None):
+    res.stopped += gfx.stop_gpu_apps(include_vms=include_vms, procs=procs)
+
+
+def _still_running(procs: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """The apps seen on the dGPU before Eco that still run (same pid and name)."""
+    return [(pid, name) for pid, name in procs if sysfs.proc_comm(pid) == name]
+
+
+def outputs_waiting(ctl) -> bool:
+    return bool(ctl.cfg.get("eco_outputs_off") or ctl.cfg.get("eco_cw_display_switch"))
 
 
 def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = False,
@@ -358,17 +379,27 @@ def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = 
             log.info("cardwire battery auto-switch: %s", e)
     if p.target == "eco" and p.displays and confirmed and gfx.backend() == "cardwire":
         _prepare_display_eco(ctl, p.displays, res)      # before the switch: cardwire may switch back otherwise
+    dgpu = pci.dgpu()
     # cardwire: switch first, then stop what still holds the dGPU (cardwire blocks new opens, so an app that
     # restarts its GPU process, like Chrome, lands on the iGPU instead of grabbing the dGPU again)
     try:
         res.action = gfx.set_mode(p.target) if auto else ctl.set_gpu_mode(name, on_battery)
     except Exception as e:  # noqa: BLE001
         res.error = str(e)
+        try:
+            if outputs_waiting(ctl) and gfx.mode() != "eco":
+                outputs_on(ctl)         # no Eco after all: the monitor turned off for it comes back
+        except gfx.GfxError:
+            pass
         return res
     if p.target == "eco" and (p.apps or p.vms):
         try:
-            if gfx.mode() == "eco" and gfx.gpu_processes():
-                _stop(res, include_vms=confirmed)
+            if gfx.mode() == "eco":
+                # An AMD dGPU's nodes can't be told any more once cardwire hides it: then the apps seen before
+                hidden = dgpu is not None and dgpu.is_amd and pci.dgpu() is None
+                procs = _still_running(p.apps + p.vms) if hidden else gfx.gpu_processes()
+                if procs:
+                    _stop(res, include_vms=confirmed, procs=procs)
         except gfx.GfxError:
             pass
     if (p.target == "eco" and res.action == "nothing" and gfx.backend() == "cardwire"
@@ -383,8 +414,7 @@ def run(ctl, name: str, on_battery: bool, confirmed: bool = False, auto: bool = 
                 log.info("Eco: the dGPU is still in D0 after %.0f s, no reason found", SLEEP_WAIT_S)
     if p.target == "standard" and before == "eco" and res.action == "nothing" and gfx.backend() == "cardwire":
         _give_desktop_the_dgpu()    # before outputs_on: KWin can only turn a monitor on once it has the GPU
-    if p.target != "eco" and before == "eco" and (ctl.cfg.get("eco_outputs_off")
-                                                      or ctl.cfg.get("eco_cw_display_switch")):
+    if p.target != "eco" and outputs_waiting(ctl):      # also when Eco ended outside the app
         outputs_on(ctl)
     if (p.target != "eco" and before == "eco" and res.action == "nothing" and gfx.backend() == "cardwire"
             and ctl.cfg.get("eco_restart_gpu_monitors", True)):
@@ -437,8 +467,7 @@ def startup(ctl, on_battery: bool) -> Result:
     """At start: the boot fixes, then Optimized (one worker job, so they can't race)."""
     # the dGPU back on the bus first (leftover firmware Eco, GU605 half-state), then cardwire's GPU detection
     for step in (gfx.ensure_cardwire, lambda: boot_probe(ctl, on_battery), give_desktop_the_dgpu,
-                 lambda: outputs_on(ctl) if (ctl.cfg.get("eco_outputs_off") or ctl.cfg.get("eco_cw_display_switch"))
-                 and gfx.mode() != "eco" else "",
+                 lambda: outputs_on(ctl) if outputs_waiting(ctl) and gfx.mode() != "eco" else "",
                  lambda: "" if gfx.redetect_eco() or gfx.backend() != "cardwire" else
                  "cardwire still doesn't offer Eco after a restart"):
         try:

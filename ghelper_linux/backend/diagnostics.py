@@ -28,7 +28,7 @@ def _gpu() -> list[str]:
 
 
 def _audio() -> list[str]:
-    rows = [r.strip() for r in R._run("pactl", "list", "cards").splitlines()
+    rows = [r.strip() for r in R._run("env", "LC_ALL=C", "pactl", "list", "cards").splitlines()
             if r.strip().startswith(("Name:", "Active Profile:"))]
     for u in USER_UNITS:
         rows.append(f"{u}: {R._run('systemctl', '--user', 'is-active', u).strip() or '-'}")

@@ -59,6 +59,8 @@ The first entry in each list is the default for that key. It is shown with the n
 | Open G-Helper window | Show or hide the main window. |
 | Calculator | Launch a calculator. |
 | Screenpad Brightness Down, Up | Step the Screenpad brightness by 10%. Shown on Duo models. |
+| AniMe Matrix / Slash brightness | Step the lid display's brightness. Shown on models that have one. |
+| Toggle Camera | Turn the built-in camera off or on. |
 | Controller Mode, FPS Limit | Ally only. See [Ally](features/ally.md). |
 | Custom | Run a command or send a key combination (see below). |
 
@@ -105,10 +107,7 @@ ghelper-linux --key fn_f5
 
 `--key` runs the action bound to that key in the running app. Without a running app, `--key m4` starts it. `--action NAME` runs one action directly. See [Command line](reference/cli.md).
 
-The default key combinations are described for KDE: `Ctrl+Shift+F12` opens the app and `Ctrl+Shift+F5` switches the mode. On other desktops, bind a key to `ghelper-linux --show` and `ghelper-linux --mode next` yourself.
-
-> [!NOTE]
-> The camera toggle exists in the code (the asus-wmi `camera` attribute, or the USB `authorized` switch of the internal camera). It is not in the action list, and no command-line option reaches it. Only the actions in the table above can be bound.
+On KDE and GNOME the installer sets `Ctrl+Shift+F12` to open the app and `Ctrl+Shift+F5` to switch the mode. It does this on the first install only, so a shortcut you change or remove stays that way after an update. On other desktops, bind a key to `ghelper-linux --show` and `ghelper-linux --mode next` yourself.
 
 ## Other settings
 

@@ -42,7 +42,7 @@ def set_backlight(ctl, delta: int) -> int:
     new = max(0, min(top, int(cur) + delta))
     ctl.cfg[key] = new
     ctl.save()
-    ctl.aura.set_brightness(new)
+    ctl.set_kbd_brightness(new)
     osd.show(f"Keyboard: {BACKLIGHT_NAMES[min(new, 3)]}", "input-keyboard")
     return new
 
@@ -57,11 +57,17 @@ def screenpad(ctl, delta: int):
 def fnlock(ctl):
     """ToggleFnLock."""
     from .backend import toggles
-    on = not bool(ctl.cfg.get("fn_lock"))
+    cur = toggles.fnlock_get(ctl.model.is_inverted_fn_lock)     # the keyboard's own state: other tools change it too
+    on = not bool(ctl.cfg.get("fn_lock") if cur is None else cur)
     toggles.fnlock_set(on, ctl.model.is_inverted_fn_lock)
     ctl.cfg["fn_lock"] = int(on)
     ctl.save()
     osd.show("FN-Lock On" if on else "FN-Lock Off", "input-keyboard")
+
+
+def gpu_toggle_target(ctl) -> str:
+    """Toggle Eco / Standard. Ultimate goes to Standard: Eco isn't possible while the NVIDIA GPU drives the panel."""
+    return "standard" if ctl.gpu_mode() in ("eco", "ultimate") else "eco"
 
 
 def custom(command: str):
@@ -90,11 +96,12 @@ def run(ctl, action: str):
     elif action == "screen":
         d = display.internal()
         if d:
-            which = "low" if d["current"] == max(d["rates"]) else "high"
+            low, high = display.low_high(d["rates"], ctl.cfg)       # honors min_rate / max_rate, like set_refresh
+            which = "low" if d["current"] == high else "high"
             ctl.set_refresh(which, _on_battery())
-            osd.show(f"{min(d['rates']) if which == 'low' else max(d['rates'])}Hz", "video-display")
+            osd.show(f"{low if which == 'low' else high}Hz", "video-display")
     elif action == "gpu":
-        target = "standard" if ctl.gpu_mode() == "eco" else "eco"
+        target = gpu_toggle_target(ctl)
         on_bat = _on_battery()
 
         def switch():               # off the hotkey's thread: the firmware path can take minutes

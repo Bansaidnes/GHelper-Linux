@@ -762,13 +762,17 @@ class Speakers:
         if fid is None or sink is None:
             return False
         lv2 = loudness_available(self.sys)
+        new_conf = filter_conf(sink.name, mode, eq, loudness, lv2)
+        old_conf = self.conf.read_text() if self.conf.exists() else ""
+        if _topology(old_conf) != _topology(new_conf):
+            return False                # the running filter lacks these nodes (lsp-plugins installed since it started)
         vals = live_params(mode, eq, loudness, lv2)
         body = " ".join(f'"{v}"' if isinstance(v, str) else (str(v) if isinstance(v, int) else f"{v:.4f}")
                         for v in vals)
         rc, _ = self.sys.run("pw-cli", "set-param", str(fid), "Props", f"{{ params = [ {body} ] }}")
         if rc != 0:
             return False
-        self.conf.write_text(filter_conf(sink.name, mode, eq, loudness, lv2))
+        self.conf.write_text(new_conf)
         return True
 
     def remove(self):
@@ -885,7 +889,7 @@ def run_daemon(sys_: Sys | None = None):  # pragma: no cover - long-running loop
         last = daemon_step(sys_, last)
         try:
             proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                    text=True)
+                                    text=True, env={**os.environ, "LC_ALL": "C"})     # pactl translates its events
         except OSError:
             time.sleep(5)
             continue

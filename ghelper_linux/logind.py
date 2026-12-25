@@ -19,8 +19,9 @@ BUS, PATH, IFACE = "org.freedesktop.login1", "/org/freedesktop/login1", "org.fre
 
 class Hooks:
     def __init__(self, before_sleep: Callable[[], None] | None = None,
-                 before_shutdown: Callable[[], None] | None = None):
+                 before_shutdown: Callable[[], None] | None = None, after_sleep: Callable[[], None] | None = None):
         self.before_sleep = before_sleep
+        self.after_sleep = after_sleep          # called on this module's thread when a sleep with a reset is over
         self.before_shutdown = before_shutdown
         self.reset_done = False         # the sleep reset ran: resume sets the user's mode again
         self._fd: int | None = None
@@ -62,6 +63,11 @@ class Hooks:
             self._release()
         else:
             self._take()
+            if self.reset_done and self.after_sleep:
+                try:
+                    self.after_sleep()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("after sleep: %s", e)
 
     def on_prepare_for_shutdown(self, going: bool):
         if going:

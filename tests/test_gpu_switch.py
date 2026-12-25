@@ -46,7 +46,7 @@ def st(monkeypatch):
     st = {"mode": "standard", "backend": "cardwire", "procs": [(10, "chrome")], "log": [], "pending": "nothing",
           "xg": False, "display": False}
 
-    def stop(timeout=3.0, include_vms=False):
+    def stop(timeout=3.0, include_vms=False, procs=None):
         gone = [p for p in st["procs"] if include_vms or not gfx.is_vm(p[1])]
         st["procs"] = [p for p in st["procs"] if p not in gone]
         st["log"].append(("stop", [n for _, n in gone]))

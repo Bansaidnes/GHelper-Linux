@@ -46,7 +46,7 @@ def commit_on_release(slider, fn, delay_ms: int = 350):
     timer = QTimer(slider)
     timer.setSingleShot(True)
     timer.timeout.connect(fn)
-    slider.sliderReleased.connect(lambda: fn())
+    slider.sliderReleased.connect(lambda: (timer.stop(), fn()))
 
     def changed(_v):
         if not slider.isSliderDown() and not getattr(slider, "loading", False):

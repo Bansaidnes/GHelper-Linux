@@ -151,7 +151,7 @@ class Source:
 
 
 # ------------------------------------------------------------------ "Overlay only in games"
-GAME_COMMS = ("gamescope", "wineserver", "wine64-preloader", "wine-preloader", "reaper")
+GAME_COMMS = ("gamescope", "wineserver", "wine64-preloader", "wine-preloader", "reaper", "sober")   # Roblox
 
 
 def game_running(proc: str | None = None) -> bool:

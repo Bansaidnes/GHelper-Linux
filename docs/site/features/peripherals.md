@@ -77,7 +77,7 @@ Mice with programmable buttons show a **Key Bindings** column with one list per 
 
 ### Sync with laptop
 
-With **Sync with laptop** on (config key `mouse_aura_sync`), a change of the laptop keyboard's lighting mode, colour or speed is copied to the mouse. Streaming the live colour of software lighting modes to the mouse is not hooked up yet.
+With **Sync with laptop** on (config key `mouse_aura_sync`), a change of the laptop keyboard's lighting mode, colour or speed is copied to the mouse. Modes the app draws itself (Heatmap, GPU Mode, Battery, Gradient, Audio, Custom and so on) aren't sent: the mouse keeps what it shows.
 
 ## Not available on Linux
 

@@ -107,13 +107,18 @@ def nvml():
 
 def set_offsets(core: int, mem: int):
     lib, dev = nvml()
+    todo = []                       # check both before setting either
     for which, val in ((GRAPHICS, core), (MEM, mem)):
         o = Off(version=VER, type=which, pstate=0)
         if lib.nvmlDeviceGetClockOffsets(dev, ctypes.byref(o)):
+            if which == MEM and val == 0:
+                continue            # no memory offset on this GPU, and none asked for
             die(f"cannot read clock offset range (type {which})")
         if not o.minClockOffsetMHz <= val <= o.maxClockOffsetMHz:
             die(f"offset {val} outside {o.minClockOffsetMHz}..{o.maxClockOffsetMHz}")
         o.clockOffsetMHz = val
+        todo.append(o)
+    for o in todo:
         rc = lib.nvmlDeviceSetClockOffsets(dev, ctypes.byref(o))
         if rc:
             die(f"set offset failed (NVML error {rc})")
@@ -298,7 +303,10 @@ def set_boost(on: bool):
         path, val = CPUFREQ_BOOST, "1" if on else "0"
     else:
         die("CPU boost control not available on this system")
-    write_once(rp(path), val)
+    try:
+        write_once(rp(path), val)
+    except OSError as e:                # e.g. turbo turned off in the BIOS
+        die(f"the kernel refused to turn CPU boost {'on' if on else 'off'}: {e.strerror or e}")
 
 
 # ------------------------------------------------------------------ write allowlist
@@ -1649,12 +1657,18 @@ def main(argv):
         s = load_state()
         if find_nvidia_bdf() is None:
             return  # no NVIDIA GPU on the bus (Eco mode / other hardware)
+        failed = 0
         if s.get("core") or s.get("memory"):
-            set_offsets(int(s.get("core", 0)), int(s.get("memory", 0)))
-            print("GPU offsets restored")
+            try:
+                set_offsets(int(s.get("core", 0)), int(s.get("memory", 0)))
+                print("GPU offsets restored")
+            except SystemExit as e:     # die() said why; the clock limit still counts
+                failed = e.code
         if s.get("clock_limit"):
             set_clock_limit(int(s["clock_limit"]))
             print("GPU clock limit restored")
+        if failed:
+            sys.exit(failed)
     else:
         die(__doc__, 2)
 

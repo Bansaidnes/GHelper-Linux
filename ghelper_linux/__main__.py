@@ -112,7 +112,9 @@ def appimage_install(arg: str) -> int:
         config.save(cfg)
         arg = "--system"
     stage = appimage.stage_system()       # sudo's root can't read the AppImage's mount either
-    os.execve("/bin/bash", ["bash", str(stage / "install.sh"), arg], env)
+    # bash takes this process over (--uninstall stops every running copy of the app) and deletes the copy after it
+    os.execve("/bin/bash", ["bash", "-c", 'bash "$0/install.sh" "$1"; rc=$?; rm -rf -- "$0"; exit $rc', str(stage), arg],
+              env)
 
 
 def main(argv=None) -> int:

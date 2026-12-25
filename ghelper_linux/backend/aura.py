@@ -14,6 +14,7 @@ aura_color2, aura_speed, keyboard_awake*, rear_mode, rear_color, aura_keys, aura
 from __future__ import annotations
 
 import logging
+import os
 import time
 
 from .. import hid, sysfs
@@ -293,6 +294,7 @@ class HidBackend(_Backend):
         self._lamps_probed = False
         self._init_direct = True
         self._power = None              # last apply_power(f, fam): LampArray control resets the power flags
+        self._looked = 0.0
 
     @staticmethod
     def find(pids=None) -> list[hid.Device]:
@@ -307,8 +309,23 @@ class HidBackend(_Backend):
             main = [d for d in main if d.pid in (0x1CD7, 0x1CD8)] or main
         return main[0]
 
+    def _refresh(self):
+        """Look the devices up again when one is gone or the keyboard isn't there (a detachable keyboard put on after
+        the start, a new hidraw number after a USB reset); upstream lists them on every write."""
+        if any(d.fake for d in self.devices) or time.monotonic() - self._looked < 5:
+            return
+        if any(d.pid in P.MAIN_AURA_PIDS for d in self.devices) and all(os.path.exists(d.node) for d in self.devices):
+            return
+        self._looked = time.monotonic()
+        new = self.find()
+        if new and [(d.node, d.pid) for d in new] != [(d.node, d.pid) for d in self.devices]:
+            log.info("aura devices: %s", ", ".join(d.node for d in new))
+            self.devices, self.path = new, new[0].node
+            self.lamps, self._lamps_probed, self._init_direct = None, False, True
+
     def write(self, msgs: list[bytes], pids=None):
         """AsusHid.Write: output reports to every matching device."""
+        self._refresh()
         for d in self.devices:
             if pids is not None and d.pid not in pids:
                 continue
@@ -400,22 +417,24 @@ class HidBackend(_Backend):
         if fam.is_acpi and self.sysfs and self.sysfs.rgb():
             self.sysfs.static(color, fam)
 
-    def _lamp_direct(self, colors, keys=False) -> bool:
+    def _lamp_direct(self, colors, keys=False, init=False) -> bool:
         la = self.lamp_array()
         if not la:
             return False
         try:
-            if not la.controlled:
+            if init or not la.controlled:       # init: a mode was just applied, or the laptop resumed
                 la.take_control(self.aura_device())
                 if self._power is not None:     # upstream ba4f14cc: taking control drops boot/sleep flags
                     self.apply_power(*self._power)
             la.set_lamps(colors if keys else LA.zone_colors(la.lamps, colors))
         except hid.HidError as e:
+            la.controlled = False
             raise AsusdError(str(e)) from e
         return True
 
     def direct(self, colors, fam, init=False, keys=False):
-        if self._lamp_direct(colors, keys):
+        self._refresh()
+        if self._lamp_direct(colors, keys, init):
             return True
         if fam.is_acpi and self.sysfs and self.sysfs.rgb():
             return self.sysfs.direct(colors, fam)

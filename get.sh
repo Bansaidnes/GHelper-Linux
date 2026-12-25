@@ -53,11 +53,12 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 say "Downloading $NAME"
 fetch "$BASE/$NAME" "$tmp/$NAME"
-fetch "$BASE/$NAME.sha256" "$tmp/$NAME.sha256" 2>/dev/null
+fetch "$BASE/$NAME.sha256" "$tmp/$NAME.sha256" 2>/dev/null || die "could not download the checksum. Try again in a minute."
 (cd "$tmp" && sha256sum -c --quiet "$NAME.sha256") || die "the download does not match the release's checksum."
 chmod +x "$tmp/$NAME"
 pkill -f "python3 (-[EsI] )*-m ghelper_linux( |$)" 2>/dev/null && sleep 1 || true   # an older copy that runs
 mv -f "$tmp/$NAME" "$IMG"
+systemctl --user try-restart ghelper-linux-speakers.service 2>/dev/null || true   # stopped with the older copy
 say "Installed $("$IMG" --version) to $IMG"
 
 say "Setting up (sudo asks for your password once, for the root helper and udev rules)"

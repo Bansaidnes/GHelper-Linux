@@ -3,6 +3,7 @@ section in ui/sections/; a section the laptop has no hardware or backend for hid
 from __future__ import annotations
 
 import logging
+import sys
 import time
 
 from PySide6.QtCore import QEvent, Qt, QTimer
@@ -135,16 +136,31 @@ class SettingsWindow(QWidget):
             g = self.frameGeometry()
             w.move(g.left() - w.frameGeometry().width() - 5, g.top())
 
+    def open_children(self) -> list:
+        """The secondary windows on screen, with the ones the mouse, headset and key color buttons open."""
+        ws = list(self.child_windows.values())
+        for mod in ("peripherals", "headset"):
+            m = sys.modules.get(f"{__package__}.{mod}")
+            ws += list(m._open.values()) if m else []
+        ws += [getattr(s, "keys_window", None) for s in self.sections]
+        out = []
+        for w in ws:
+            try:
+                if w is not None and w not in out and w.isVisible():
+                    out.append(w)
+            except RuntimeError:            # already deleted
+                pass
+        return out
+
     def close_children(self):
         """HideAll: the secondary windows close with the main window."""
-        for w in list(self.child_windows.values()):
-            if w.isVisible():
-                w.close()
+        for w in self.open_children():
+            w.close()
 
     def has_any_focus(self, tray_click: bool = False) -> bool:
         """HasAnyFocus: this window or one of its windows is active (or was a moment ago, for a tray click
         that already took the focus away)."""
-        if self.isActiveWindow() or any(w.isVisible() and w.isActiveWindow() for w in self.child_windows.values()):
+        if self.isActiveWindow() or any(w.isActiveWindow() for w in self.open_children()):
             return True
         return tray_click and time.monotonic() - self.last_lost_focus < 0.3
 

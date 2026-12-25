@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -26,6 +27,11 @@ OVERLAY_RULE = {"Description": "G-Helper Linux: hardware overlay above fullscree
                 "title": "^G-Helper Overlay @", "titlematch": "3",              # 3 = regular expression
                 "wmclass": "^(ghelper-linux|python3)$", "wmclassmatch": "3",
                 "layer": "popup", "layerrule": "2"}                             # 2 = force
+
+
+def qdbus() -> str:
+    """Qt's D-Bus tool: Fedora calls it qdbus-qt6."""
+    return next((t for t in ("qdbus6", "qdbus-qt6") if shutil.which(t)), "qdbus6")
 
 
 def strip_ansi(s: str) -> str:
@@ -280,7 +286,7 @@ class KDE(Desktop):
 
     def _reconfigure(self):
         try:
-            subprocess.run(["qdbus6", "org.kde.KWin", "/KWin", "reconfigure"], capture_output=True, env=qt_env(),
+            subprocess.run([qdbus(), "org.kde.KWin", "/KWin", "reconfigure"], capture_output=True, env=qt_env(),
                            timeout=KDE_TIMEOUT_S)
         except (OSError, subprocess.SubprocessError):
             pass
@@ -311,7 +317,7 @@ class KDE(Desktop):
     # ---- OSD
     def osd(self, text: str, icon_name: str | None = None):
         try:
-            subprocess.Popen(["qdbus6", "org.kde.plasmashell", "/org/kde/osdService", "org.kde.osdService.showText",
+            subprocess.Popen([qdbus(), "org.kde.plasmashell", "/org/kde/osdService", "org.kde.osdService.showText",
                               icon_name or "speedometer", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=qt_env())
         except OSError:
             super().osd(text, icon_name)
@@ -411,7 +417,7 @@ class KDE(Desktop):
                                 "SuspendAndShutdown", "--key", "InhibitLidActionWhenExternalMonitorPresent",
                                 "true" if on else "false"], check=True, env=qt_env(),
                                timeout=KDE_TIMEOUT_S)
-            subprocess.run(["qdbus6", "org.kde.Solid.PowerManagement", "/org/kde/Solid/PowerManagement",
+            subprocess.run([qdbus(), "org.kde.Solid.PowerManagement", "/org/kde/Solid/PowerManagement",
                             "org.kde.Solid.PowerManagement.reparseConfiguration"], capture_output=True, env=qt_env(),
                            timeout=KDE_TIMEOUT_S)
         except (OSError, subprocess.SubprocessError) as e:

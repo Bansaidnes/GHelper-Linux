@@ -150,8 +150,9 @@ class GameMode(Service):
                 # unplugged mid-game: Turbo is still asusd's mode for the charger (set_mode made it so), and the
                 # next replug would bring it back. Only now, on battery: asusd applies an AC profile at once on AC.
                 self.ctl.keep_ac_profile(self.ctl.cfg.get("mode_ac") or self.prev)
-            if not games and self.prev and self.prev != want and self.ctl.mode() == want:
-                log.info("games closed: back to %s", self.prev)
+            done = not games or not self.ctl.cfg.get("game_mode")       # closed, or game mode was turned off mid-game
+            if done and self.prev and self.prev != want and self.ctl.mode() == want:
+                log.info("game mode over: back to %s", self.prev)
                 self.ctl.set_mode(self.prev, notify=osd.show)
             self.prev = None
             self.ctl.cfg.pop("game_mode_prev", None)

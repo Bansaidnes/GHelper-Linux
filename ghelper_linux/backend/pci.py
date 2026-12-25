@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .. import sysfs
 
@@ -87,6 +87,26 @@ def gpus() -> list[GPU]:
         integrated = vendor != NVIDIA and (boot or (vendor in (INTEL, AMD) and _bus(bdf) == "00"))
         card, render = _dri(d)
         out.append(GPU(bdf, vendor, boot, integrated, sysfs.read(f"{d}/power/runtime_status"), card, render))
+    return _fix_ultimate(out)
+
+
+MUX = ("/sys/class/firmware-attributes/asus-armoury/attributes/gpu_mux_mode/current_value",
+       "/sys/devices/platform/asus-nb-wmi/gpu_mux_mode")
+
+
+def _fix_ultimate(out: list[GPU]) -> list[GPU]:
+    """In Ultimate the discrete GPU is the boot GPU. Next to an AMD iGPU (not on bus 00, so only boot_vga tells it
+    apart) that reads the wrong way round."""
+    amd = [g for g in out if g.vendor == AMD and _bus(g.bdf) != "00"]
+    if len(amd) == 1 and not amd[0].boot_vga and any(g.vendor == NVIDIA and g.boot_vga for g in out) \
+            and not any(g.integrated for g in out):
+        return [replace(g, integrated=True) if g is amd[0] else g for g in out]
+    if len(amd) == 2 and len(out) == 2 and amd[0].boot_vga != amd[1].boot_vga:
+        mux = next((v for v in (sysfs.read_int(p) for p in MUX) if v is not None), None)
+        boot, other = sorted(amd, key=lambda g: not g.boot_vga)
+        vram = [sysfs.read_int(f"{g.path}/mem_info_vram_total") or 0 for g in (boot, other)]
+        if mux == 0 and vram[0] > vram[1] > 0:      # both must agree: the boot GPU has the bigger memory too
+            return [replace(g, integrated=not g.boot_vga) for g in out]
     return out
 
 

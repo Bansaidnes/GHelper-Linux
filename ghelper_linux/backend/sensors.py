@@ -223,11 +223,12 @@ def _nvidia(g: pci.GPU) -> GpuReading:
         from .nvml import Nvml
         nv = Nvml(bus_id=g.bus_id)
         try:
-            r.temp, r.power_w = nv.temperature(), nv.power_w()
-            try:
-                r.usage = nv.utilization()
-            except Exception:
-                pass
+            # one by one: some laptop GPUs don't report their power, which mustn't hide the temperature
+            for name, read in (("temp", nv.temperature), ("power_w", nv.power_w), ("usage", nv.utilization)):
+                try:
+                    setattr(r, name, read())
+                except Exception:  # noqa: BLE001
+                    pass
         finally:
             nv.close()
     except Exception:

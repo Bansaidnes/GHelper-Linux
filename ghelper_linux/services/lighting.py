@@ -75,7 +75,6 @@ class LightingService(Service):
         self.levels = P.AudioLevels(decay=int(ctl.cfg.get("audio_decay", 70)) / 100)
         self.audio = None
         self.gpu_mode = None
-        self.lid_saved = None
         self.ambient_last = None
         self.als_last = self.als_pending = -1
         self.mic_muted = None
@@ -106,6 +105,9 @@ class LightingService(Service):
 
     def stop(self):
         self.stop_mode()
+        release = getattr(self.lt.backend, "release_lamps", None)
+        if release is not None:
+            release()                   # the keyboard runs its own lighting again (upstream's Quit)
         self.als_timer.stop()
         if self.lt.software is self:
             self.lt.software = None
@@ -246,11 +248,9 @@ class LightingService(Service):
     def on_lid(self, closed: bool):
         try:
             if closed:
-                self.lid_saved = self.lt.brightness_level()
-                self.lt.set_brightness(0)
-            elif self.lid_saved is not None:
-                self.lt.set_brightness(self.lid_saved)
-                self.lid_saved = None
+                self.ctl.kbd_off("lid")
+            else:
+                self.ctl.kbd_on("lid")
         except Exception as e:  # noqa: BLE001
             log.warning("aura lid: %s", e)
 
@@ -261,7 +261,7 @@ class LightingService(Service):
             self.als_timer.start(2000)
 
     def als_tick(self):
-        if not self.ctl.cfg.get("backlight_ambient") or self.lid_saved is not None:
+        if not self.ctl.cfg.get("backlight_ambient"):
             self.als_last = self.als_pending = -1
             return
         lux = leds.lux(self.als_dev)
@@ -279,7 +279,7 @@ class LightingService(Service):
         bat = sensors.on_battery()          # not a full sensor read (it opens NVML) for one flag
         user = int(self.ctl.cfg.get("kbd_brightness_battery" if bat else "kbd_brightness_ac", 1))
         try:
-            self.lt.set_brightness(min(level, user))
+            self.ctl.set_kbd_brightness(min(level, user))
         except Exception as e:  # noqa: BLE001
             log.warning("ambient light: %s", e)
 

@@ -49,7 +49,8 @@ def parse_hyprctl(text: str, hint: str | None = None) -> dict | None:
             modes.append((int(mm.group(1)), int(mm.group(2)), float(mm.group(3))))
     rates = sorted({round(r) for mw, mh, r in modes if (mw, mh) == (w, h)}) or [round(float(m["refreshRate"]))]
     return {"name": name, "width": w, "height": h, "current": round(float(m["refreshRate"])), "rates": rates,
-            "modes": modes, "x": m.get("x", 0), "y": m.get("y", 0), "scale": m.get("scale", 1)}
+            "modes": modes, "x": m.get("x", 0), "y": m.get("y", 0), "scale": m.get("scale", 1),
+            "transform": int(m.get("transform") or 0), "ten_bit": "2101010" in str(m.get("currentFormat", ""))}
 
 
 class Wlroots(Desktop):
@@ -63,14 +64,33 @@ class Wlroots(Desktop):
             return parse_hyprctl(run(["hyprctl", "-j", "monitors"]), self.panel())
         return parse_wlr_randr(run(["wlr-randr", "--json"]), self.panel())
 
+    @staticmethod
+    def _hypr_monitor(info: dict, mode: str):
+        """A monitor rule replaces the one in the config, so it carries the position, scale, rotation and 10-bit
+        color along. Hyprland with a Lua config takes it through `eval`, with a classic config through `keyword`;
+        each refuses the other's."""
+        pos, scale = f"{info.get('x', 0)}x{info.get('y', 0)}", info.get("scale", 1)
+        turn, ten = info.get("transform", 0), info.get("ten_bit")
+        lua = (f'hl.monitor({{ output = "{info["name"]}", mode = "{mode}", position = "{pos}", scale = {scale}, '
+               f'transform = {turn}{", bitdepth = 10" if ten else ""} }})')
+        rule = f"{info['name']},{mode},{pos},{scale}" + (f",transform,{turn}" if turn else "") + \
+               (",bitdepth,10" if ten else "")
+        why = ""
+        for argv in (["hyprctl", "eval", lua], ["hyprctl", "keyword", "monitor", rule]):
+            try:
+                out = run(argv).strip()
+            except DisplayError as e:
+                out = str(e)
+            if not out or out.startswith("ok"):
+                return
+            why = out
+        raise DisplayError(why)
+
     def _apply_rate(self, info: dict, hz: int):
         w, h = info["width"], info["height"]
         exact = [r for mw, mh, r in info.get("modes", []) if (mw, mh) == (w, h) and round(r) == hz]
         rate = min(exact, key=lambda r: abs(r - hz)) if exact else hz
         if self._hyprland():
-            out = run(["hyprctl", "keyword", "monitor",
-                       f"{info['name']},{w}x{h}@{rate:.2f},{info.get('x', 0)}x{info.get('y', 0)},{info.get('scale', 1)}"])
-            if out.strip() and not out.strip().startswith("ok"):
-                raise DisplayError(out.strip())
+            self._hypr_monitor(info, f"{w}x{h}@{rate:.2f}")
         else:
             run(["wlr-randr", "--output", info["name"], "--mode", f"{w}x{h}@{rate:.3f}Hz"])

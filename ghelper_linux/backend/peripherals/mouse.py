@@ -731,8 +731,7 @@ class AsusMouse:
         if w == "pink":
             speed = int(ls.speed) if self.supports_speed(m) else 0
             if m == Mode.RAINBOW:
-                speed = 0x64
-            speed = {Speed.SLOW: 0x8C, Speed.MEDIUM: 0x64, Speed.FAST: 0x3F}[ls.speed]
+                speed = {Speed.SLOW: 0x8C, Speed.MEDIUM: 0x64, Speed.FAST: 0x3F}[ls.speed]
             return self._pkt(0x51, 0x28, int(zone), 0x00, self.index_for_mode(m), ls.brightness & 0xFF, 0x00,
                              *ls.color, 0x00, 0x00, 0x00,
                              int(ls.direction) if self.supports_direction(m) else 0,

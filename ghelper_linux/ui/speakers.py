@@ -175,6 +175,10 @@ class SpeakersWindow(QWidget):
         self.refresh()
         self.worker.start(self.spk.firmware, "fw")    # kernel log read, off the GUI thread
 
+    def showEvent(self, e):
+        self.refresh()                      # the tuning may have changed in the main window since
+        super().showEvent(e)
+
     # ---------------------------------------------------------------- state
     def _settings(self) -> dict:
         return sp.settings(self.ctl.cfg)

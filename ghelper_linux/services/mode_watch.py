@@ -49,12 +49,10 @@ class ModeWatch(Service):
 
     def on_tick(self, _snap=None):
         now = read_profile()
-        if now is None or now == self.last:
-            return
+        if now is None or now == self.last or self.busy:
+            return                      # busy: a second quick press is followed at a later tick, not dropped
         self.last = now
         self._power_source()
-        if self.busy:
-            return
         self.busy = True
         threading.Thread(target=self.follow, daemon=True).start()
 

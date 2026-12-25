@@ -36,7 +36,9 @@ class Controller:
         self.anime = asusd.Anime()
         self.backlight = asusd.Backlight()
         self.idle = IdleWatcher(on_idle=self.kbd_idle, on_resume=self.kbd_wake)
-        self.kbd_saved = None  # brightness before the idle timeout turned it off
+        self.kbd_saved = None       # the backlight level to go back to once nothing keeps it off
+        self._kbd_off: set[str] = set()         # what keeps it off now: "idle" (timeout), "lid"
+        self._kbd_lock = threading.RLock()
         # mode apply sequencing (ModeControl): worker generation, custom fan/power flags for the label
         self._lock = threading.Lock()
         self._gen = 0
@@ -116,6 +118,10 @@ class Controller:
             old = self.mode()
         except Exception:  # noqa: BLE001
             old = None
+        with self._lock:                # a shortcut's mode still waiting for its delay must not replace this one
+            timer, self._cycle_pending, self._cycle_timer = self._cycle_timer, None, None
+        if timer is not None:
+            timer.cancel()
         self.cfg["performance_mode"] = mode
         self.remember_mode(mode)
         self.apply_mode(mode, old=old, set_profile=True)
@@ -220,6 +226,11 @@ class Controller:
     def remove_mode(self, mode: str):
         if not power.is_custom(mode):
             return
+        gone = config.mode_cfg(self.cfg, mode)
+        if gone.get("gpu_core") or gone.get("gpu_memory"):
+            self.cfg["gpu_reset_offsets"] = 1       # apply_gpu_clocks: still on the GPU, though no mode uses it now
+        if gone.get("gpu_clock_limit"):
+            self.cfg["gpu_reset_clock_limit"] = 1
         power.remove(self.cfg, mode)
         for k in ("performance_mode", "mode_ac", "mode_battery"):
             if self.cfg.get(k) == mode:
@@ -323,11 +334,18 @@ class Controller:
     def apply_os_settings(self, mode: str):
         """Energy preference (asusd's per-profile EPP; G-Helper's Windows power mode) and CPU boost."""
         mc = config.mode_cfg(self.cfg, mode)
-        if "epp" in mc and self.backend == "asusd":
+        base = power.base(self.cfg, mode)
+        own = self.cfg.get("epp_own", {})
+        epp = mc.get("epp") if "epp" in mc else own.get(base)
+        if epp is not None and self.backend == "asusd":
             try:
-                base = power.base(self.cfg, mode)
-                if self.platform.epp(base) != int(mc["epp"]):
-                    self.platform.set_epp(base, int(mc["epp"]))
+                if "epp" in mc:
+                    self._keep_epp(base)
+                if self.platform.epp(base) != int(epp):
+                    self.platform.set_epp(base, int(epp))
+                if "epp" not in mc:
+                    own.pop(base, None)
+                    self.save()
             except asusd.AsusdError as e:
                 log.warning("epp: %s", e)
         if "cpu_boost" in mc:
@@ -335,6 +353,29 @@ class Controller:
                 self.set_cpu_boost(bool(mc["cpu_boost"]))
             except Exception as e:  # noqa: BLE001
                 log.warning("cpu boost: %s", e)
+        elif any(m.get("cpu_boost") == 0 for m in self.cfg.get("modes", {}).values() if isinstance(m, dict)):
+            try:                        # another mode turns boost off: that mustn't stay for this one
+                self.set_cpu_boost(True)
+            except Exception as e:  # noqa: BLE001
+                log.warning("cpu boost: %s", e)
+
+    def _keep_epp(self, base: str):
+        """asusd stores one Power Mode per built-in mode: remember that mode's own before a custom mode changes it."""
+        own = self.cfg.setdefault("epp_own", {})
+        if base not in own:
+            own[base] = int(self.platform.epp(base))
+            self.save()
+
+    def set_mode_epp(self, mode: str, val: int):
+        """Power Mode picked in Fans and Power. Raises AsusdError."""
+        base = power.base(self.cfg, mode)
+        if power.is_custom(mode):
+            self._keep_epp(base)
+            config.mode_cfg(self.cfg, mode)["epp"] = int(val)
+        else:
+            self.cfg.get("epp_own", {}).pop(base, None)
+        self.save()
+        self.platform.set_epp(base, int(val))
 
     def apply_gpu_clocks(self, mode: str):
         """SetGPUClocks: NVIDIA offsets and core clock limit (skipped in Eco: the dGPU is off the bus)."""
@@ -343,14 +384,18 @@ class Controller:
         mc = config.mode_cfg(self.cfg, mode)
         modes = [m for m in self.cfg.get("modes", {}).values() if isinstance(m, dict)]
         # a mode without offsets resets them, but only once some mode uses them (no helper calls otherwise)
-        if any(m.get("gpu_core") or m.get("gpu_memory") for m in modes):
+        if self.cfg.get("gpu_reset_offsets") or any(m.get("gpu_core") or m.get("gpu_memory") for m in modes):
             try:
                 nvgpu.apply_offsets(int(mc.get("gpu_core", 0)), int(mc.get("gpu_memory", 0)))
+                if self.cfg.pop("gpu_reset_offsets", None):
+                    self.save()
             except Exception as e:  # helper missing, GPU off in Eco, ...
                 log.warning("gpu offsets: %s", e)
-        if any(m.get("gpu_clock_limit") for m in modes):
+        if self.cfg.get("gpu_reset_clock_limit") or any(m.get("gpu_clock_limit") for m in modes):
             try:
                 nvgpu.set_clock_limit(int(mc.get("gpu_clock_limit", 0)))
+                if self.cfg.pop("gpu_reset_clock_limit", None):
+                    self.save()
             except Exception as e:  # noqa: BLE001
                 log.warning("gpu clock limit: %s", e)
 
@@ -837,21 +882,49 @@ class Controller:
     def update_idle(self, on_battery: bool):
         self.idle.set_timeout(int(self.cfg.get("kbd_timeout_battery" if on_battery else "kbd_timeout_ac", 0)))
 
-    def kbd_idle(self):
-        if self.aura.path and self.kbd_saved is None:
+    # The timeout and the closed lid both turn the backlight off, and may overlap: the level is saved once, by the first
+    # one, and comes back when neither holds it off. Levels set meanwhile (charger, light sensor) wait until then.
+    def kbd_off(self, why: str):
+        if not self.aura.path:
+            return
+        with self._kbd_lock:
+            if why in self._kbd_off:
+                return
+            if not self._kbd_off:
+                try:
+                    self.kbd_saved = self.aura.brightness()
+                    self.aura.set_brightness(0)
+                except asusd.AsusdError as e:
+                    log.warning("kbd off (%s): %s", why, e)
+                    return
+            self._kbd_off.add(why)
+
+    def kbd_on(self, why: str):
+        with self._kbd_lock:
+            if why not in self._kbd_off:
+                return
+            self._kbd_off.discard(why)
+            if self._kbd_off or self.kbd_saved is None:
+                return
+            level, self.kbd_saved = self.kbd_saved, None
             try:
-                self.kbd_saved = self.aura.brightness()
-                self.aura.set_brightness(0)
+                self.aura.set_brightness(level)
             except asusd.AsusdError as e:
-                log.warning("kbd idle: %s", e)
+                log.warning("kbd on (%s): %s", why, e)
+
+    def set_kbd_brightness(self, level: int):
+        """The backlight level, now or (timed out, lid closed) as soon as the backlight comes back."""
+        with self._kbd_lock:
+            if self._kbd_off:
+                self.kbd_saved = int(level)
+            else:
+                self.aura.set_brightness(int(level))
+
+    def kbd_idle(self):
+        self.kbd_off("idle")
 
     def kbd_wake(self):
-        if self.aura.path and self.kbd_saved is not None:
-            try:
-                self.aura.set_brightness(self.kbd_saved)
-            except asusd.AsusdError as e:
-                log.warning("kbd wake: %s", e)
-            self.kbd_saved = None
+        self.kbd_on("idle")
 
     # ------------------------------------------------------------ screen
     def set_refresh(self, which: str, on_battery: bool):
@@ -888,7 +961,8 @@ class Controller:
         if on_battery is not None:
             want = self.cfg.get("mode_battery" if on_battery else "mode_ac")
         want = want or self.cfg.get("performance_mode")
-        if self.cfg.get("game_mode_prev") and self._game_running():
+        in_game = bool(self.cfg.get("game_mode_prev")) and self._game_running()
+        if in_game:
             want = None             # game mode switched for a game that still runs: it restores when the game ends
         if want and not power.exists(self.cfg, want):
             want = None
@@ -900,6 +974,8 @@ class Controller:
             self.cfg["performance_mode"] = want
             self.apply_mode(want, old=cur, set_profile=True)
             return want
+        if cur and not in_game:     # else a switch back to the last session's mode looks like the app's own (mode_watch)
+            self.cfg["performance_mode"] = cur
         self.apply_mode_settings(cur or "balanced")
         return cur or "balanced"
 
@@ -915,8 +991,10 @@ class Controller:
         except asusd.AsusdError:
             cur = None
         mode_applied = False
-        if want and want != cur and (power.is_custom(want) or not getattr(self.platform, "native_auto_switch", True)):
-            # AutoPerformance: the mode last used on this power source (asusd only switches built-in modes)
+        if want and want != cur and (power.is_custom(want) or power.is_custom(cur or "")
+                                     or not getattr(self.platform, "native_auto_switch", True)):
+            # AutoPerformance: the mode last used on this power source (asusd only switches built-in modes, and a
+            # custom mode on the same base looks the same to it)
             try:
                 self.cfg["performance_mode"] = want
                 self.apply_mode(want, old=cur, set_profile=True)
@@ -932,7 +1010,7 @@ class Controller:
         key = "kbd_brightness_battery" if on_battery else "kbd_brightness_ac"
         if self.aura.path and key in self.cfg:
             try:
-                self.aura.set_brightness(int(self.cfg[key]))
+                self.set_kbd_brightness(int(self.cfg[key]))
             except asusd.AsusdError as e:
                 log.warning("kbd brightness: %s", e)
         self.update_idle(on_battery)

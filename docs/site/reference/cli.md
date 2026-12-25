@@ -17,7 +17,7 @@ The running app listens on a local socket, `/tmp/ghelper-linux-<user ID>` (`$TMP
 
 When the app handles the command, its settings stay current. When it does not, the command runs the operation itself, with a fresh load of the [config file](reference/config.md).
 
-Operations that change the machine can be combined in one call. They always run in this order, whatever the order on the command line: `--import-windows`, `--charge`, `--charge-full`, `--aura`, `--overlay` and `--speakers` first, then `--mode`, `--gpu`, `--refresh` and `--kbd`.
+Operations that change the machine can be combined in one call. They always run in this order, whatever the order on the command line: `--import-windows`, `--charge`, `--aura`, `--overlay`, `--speakers` and `--charge-full` first, then `--mode`, `--gpu`, `--refresh` and `--kbd`.
 
 ```bash
 ghelper-linux --mode turbo --refresh high --overlay on
@@ -44,7 +44,7 @@ If the desktop has no system tray, the main window opens even with `--tray`.
 | `--refresh VALUE` | `toggle`, `auto`, `low`, `high` | Sets the screen refresh rate. |
 | `--kbd DIRECTION` | `up`, `down` | Changes the keyboard backlight brightness by one step. |
 | `--aura DIRECTION` | `next`, `prev` | Cycles the keyboard lighting mode. |
-| `--overlay VALUE` | `on`, `off`, `toggle` | Controls the [hardware overlay](features/overlay-and-tray.md). |
+| `--overlay VALUE` | `on`, `off`, `toggle` | Controls the [hardware overlay](features/overlay-and-tray.md). If the app isn't running, the overlay shows the next time it starts. |
 | `--speakers VALUE` | `flat`, `tuned`, `bass`, `off` | 2024+ Zephyrus G14/G16: installs the [speaker fix](features/speakers.md) with that tuning; `off` goes back to the Linux default. |
 | `--import-windows FILE` | path to a `config.json` | Adds the custom modes from Windows G-Helper. |
 
@@ -77,7 +77,7 @@ ghelper-linux --import-windows ~/Downloads/config.json
 | `--status` | Prints the performance mode, GPU mode, charge limit, refresh rate, temperatures, fan speeds and battery, one per line. |
 | `--status --json` | The same as one JSON object, for status bars such as Waybar or Polybar, and for scripts. |
 
-`--status` reads the laptop directly, so it works whether or not the app is running, and it changes nothing. Values the laptop doesn't have are left out of the text and are `null` in the JSON.
+`--status` reads the laptop directly, so it works whether or not the app is running, and it changes nothing. Values the laptop doesn't have are left out of the text and are `null` in the JSON. On battery the NVIDIA or AMD GPU's temperature is left out too: reading it would keep the GPU from sleeping.
 
 ```bash
 ghelper-linux --status
@@ -184,4 +184,4 @@ ghelper-linux --key m4
 ghelper-linux --overlay toggle
 ```
 
-On KDE, the app registers `Ctrl+Shift+F12` for `--show` and `Ctrl+Shift+F5` for `--mode next`. Elsewhere, bind them yourself.
+On KDE and GNOME, the installer registers `Ctrl+Shift+F12` for `--show` and `Ctrl+Shift+F5` for `--mode next`. Elsewhere, bind them yourself.

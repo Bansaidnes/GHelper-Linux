@@ -135,7 +135,8 @@ class ExtraWindow(QWidget):
             rep.clicked.connect(self.copy_xgm_report)
             lay.addWidget(rep)
         if toggles.fnlock_supported():
-            check("Fn-Lock (F-keys first)", ctl.cfg.get("fn_lock"), self.set_fnlock)
+            state = toggles.fnlock_get(ctl.model.is_inverted_fn_lock)
+            check("Fn-Lock (F-keys first)", ctl.cfg.get("fn_lock") if state is None else state, self.set_fnlock)
         if screenpad.MINI_LED.available():
             self.miniled_combo()
         self.optimal_combo()
@@ -316,6 +317,25 @@ class ExtraWindow(QWidget):
         row.addWidget(c)
         self.lay.addLayout(row)
 
+    def _fill_game_modes(self):
+        c = self.combo_game
+        c.blockSignals(True)
+        c.clear()
+        for m in self.ctl.modes():
+            c.addItem(self.ctl.mode_name(m), m)
+        i = c.findData(self.ctl.cfg.get("game_mode_perf", "turbo"))
+        c.setCurrentIndex(i if i >= 0 else max(0, c.findData("turbo")))     # a deleted mode: Turbo, as in games.py
+        c.blockSignals(False)
+
+    def showEvent(self, e):
+        """The window is kept: modes added and MiniLED switched since it was last open."""
+        self._fill_game_modes()
+        if self.combo_miniled is not None:
+            self._set_combo(self.combo_miniled, screenpad.MINI_LED.get())
+        super().showEvent(e)
+
+    combo_miniled = None
+
     def game_mode_row(self):
         """Linux addition: a performance mode while a game runs on AC (services/games.py)."""
         row = QHBoxLayout()
@@ -330,10 +350,8 @@ class ExtraWindow(QWidget):
         row.addStretch(1)
         c = combo(px(40))
         c.setFixedWidth(px(309))
-        for m in self.ctl.modes():
-            c.addItem(self.ctl.mode_name(m), m)
-        i = c.findData(self.ctl.cfg.get("game_mode_perf", "turbo"))
-        c.setCurrentIndex(max(i, 0))
+        self.combo_game = c
+        self._fill_game_modes()
         c.setEnabled(box.isChecked())
 
         def toggled(v):
@@ -361,12 +379,11 @@ class ExtraWindow(QWidget):
         for v in opts:
             c.addItem(names.get(v, str(v)), v)
         c.setCurrentIndex(max(0, c.findData(screenpad.MINI_LED.get())))
-        prev = {"v": screenpad.MINI_LED.get()}
+        self.combo_miniled = c
 
         def changed(_i):
-            v, back = int(c.currentData()), prev["v"]
-            prev["v"] = v
-            self._hw(screenpad.MINI_LED, v, revert=lambda: (self._set_combo(c, back), prev.update(v=back)))
+            back = screenpad.MINI_LED.get()
+            self._hw(screenpad.MINI_LED, int(c.currentData()), revert=lambda: self._set_combo(c, back))
         c.currentIndexChanged.connect(changed)
         row.addWidget(c)
         self.lay.addLayout(row)

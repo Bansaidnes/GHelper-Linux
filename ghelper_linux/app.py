@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
@@ -35,12 +35,33 @@ def is_dark() -> bool:
     return QGuiApplication.palette().window().color().lightness() < 128
 
 
+class IdleBridge(QObject):
+    """Brings the idle watcher's callbacks to the GUI thread: a backlight change can restart the lighting timers, and
+    a QTimer only runs on the thread it belongs to."""
+    idle = Signal()
+    wake = Signal()
+
+    def __init__(self, ctl):
+        super().__init__()
+        self.ctl = ctl
+        self.idle.connect(self._idle)
+        self.wake.connect(self._wake)
+        ctl.idle.on_idle, ctl.idle.on_resume = self.idle.emit, self.wake.emit
+
+    def _idle(self):
+        self.ctl.kbd_idle()
+
+    def _wake(self):
+        self.ctl.kbd_wake()
+
+
 class App:
     def __init__(self, qapp: QApplication):
         self.qapp = qapp
         from . import config
         self.first_start = not config.PATH.exists()          # before anything saves: never run on this account
         self._gpu_job = None                                 # the GPU switch running on a worker, if any
+        self._optimized_again = False                        # the power source changed while it ran
         self._resumed_at = -1e9
         self.ctl = Controller()
         self.autostart = Autostart()
@@ -89,6 +110,7 @@ class App:
         if not self.keys.start():
             log.info("hotkeys off: %s", hotkeys.available()[1])
 
+        self.idle_bridge = IdleBridge(self.ctl)
         self.ctl.update_idle(sensors.on_battery())
         ev = events()                      # power source, resume and lid, for every feature
         ev.power_changed.connect(self.on_power_change)
@@ -108,6 +130,7 @@ class App:
             log.warning("startup apply: %s", e)
         from .logind import model_hooks                 # before sleep/shutdown resets (a few models only)
         self.hooks = model_hooks(self.ctl)
+        self.hooks.after_sleep = ev.woke.emit
         if self.hooks.start():
             log.info("sleep/shutdown hooks on")
         on_bat = sensors.on_battery()           # boot fixes for the GPU, then Optimized
@@ -134,7 +157,7 @@ class App:
 
     def on_resume(self):
         import time
-        now = time.monotonic()
+        now = time.clock_gettime(time.CLOCK_BOOTTIME)       # counts sleep: a short wake, then hours asleep, isn't twice
         if now - self._resumed_at < self.RESUME_DEBOUNCE_S:
             return
         self._resumed_at = now
@@ -297,8 +320,11 @@ class App:
         if self._gpu_job is None:
             if self._was_eco and real != "eco":     # GPU limits aren't written in Eco: do it now
                 import threading
-                threading.Thread(target=lambda: self.run_quiet(lambda: self.ctl.set_gpu_power(mode)),
-                                 daemon=True).start()
+
+                def gpu_limits():
+                    self.run_quiet(lambda: self.ctl.set_gpu_power(mode))
+                    self.run_quiet(lambda: self.ctl.apply_gpu_clocks(mode))
+                threading.Thread(target=gpu_limits, daemon=True).start()
             self._was_eco = real == "eco"
         cfg = self.ctl.cfg
         gpu = tray.effective_gpu_mode(real, base, bool(cfg.get("icon_mode")))
@@ -331,6 +357,8 @@ class App:
         """A GPU switch on a worker thread (pkexec and the firmware can take minutes); one at a time."""
         from .ui.peripherals_widgets import Background
         if self._gpu_job is not None:
+            if not quiet:
+                osd.show("A GPU switch is still running", "video-display")
             return
         self._gpu_job = Background()
         self._gpu_job.done.connect(lambda res: self._gpu_done(res, quiet))
@@ -354,11 +382,17 @@ class App:
         self.update_tray()
         if self.main.isVisible():
             self.main.refresh_soon()
+        if self._optimized_again:
+            self._optimized_again = False
+            self.optimized_check()
 
     def optimized_check(self):
         """Optimized: Eco on battery, Standard on the charger. On a charger change, at start and after resume
         (upstream re-checks there too: booting on battery must not leave the dGPU on)."""
         if not self.ctl.cfg.get("gpu_auto"):
+            return
+        if self._gpu_job is not None:               # checked again when that switch is done
+            self._optimized_again = True
             return
         on_bat = sensors.on_battery()
         self.switch_gpu(lambda: gpu_switch.run(self.ctl, "optimized", on_bat, auto=True), quiet=True)
@@ -385,12 +419,20 @@ class App:
     def do(self, action: str):
         if action == "app":
             self.toggle_main()
+        elif action == "gpu":
+            self.run(lambda: self.gpu_op(actions.gpu_toggle_target(self.ctl)))
         elif action != "none":
             self.run(lambda: actions.run(self.ctl, action))
             self.update_tray()
 
+    def gpu_op(self, name: str):
+        """A GPU switch asked for by a hotkey or the command line: on the worker, one at a time, like the tray's."""
+        on_bat = sensors.on_battery()
+        self.switch_gpu(lambda: gpu_switch.run(self.ctl, name, on_bat))
+
     def _on_message(self):
         conn = self.server.nextPendingConnection()
+        conn.disconnected.connect(conn.deleteLater)
         conn.waitForReadyRead(300)
         msg = bytes(conn.readAll()).decode(errors="ignore").strip()
         conn.disconnectFromServer()
@@ -412,7 +454,10 @@ class App:
                 ops = json.loads(msg[4:])
             except ValueError:
                 return
-            self.run(lambda: cli_ops.run_ops(self.ctl, ops, self.overlay))
+            gpu = [v for k, v in ops if k == "gpu"]
+            self.run(lambda: cli_ops.run_ops(self.ctl, [o for o in ops if o[0] != "gpu"], self.overlay))
+            for name in gpu[-1:]:           # takes seconds to minutes: not on the GUI thread
+                self.run(lambda: self.gpu_op(name))
             self.rebuild_menu()
             self.update_tray()
         elif msg in hotkeys.ACTIONS or msg in ("kbd_idle", "kbd_wake"):
