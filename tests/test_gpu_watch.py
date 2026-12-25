@@ -73,9 +73,11 @@ def test_fallen_off_the_bus_told_once(line, alerts):
 def test_eco_restarts_lact_once_per_stay_in_eco(monkeypatch):
     from ghelper_linux.backend import gpu_switch
     st = {"mode": "eco", "holders": ["lact"], "calls": []}
+    units, asked = [], []
     monkeypatch.setattr(gfx, "backend", lambda: "cardwire")
     monkeypatch.setattr(gfx, "mode", lambda: st["mode"])
-    monkeypatch.setattr(gpu_switch, "dgpu_holders", lambda: list(st["holders"]))
+    monkeypatch.setattr(gpu_switch, "dgpu_holders", lambda: asked.append(1) or list(st["holders"]))
+    monkeypatch.setattr(gpu_switch, "active_monitor_units", lambda: list(units))
     monkeypatch.setattr(gpu_switch, "release_monitors", lambda h: st["calls"].append(list(h)) or h)
 
     class T:                                    # run the check inline instead of on a thread
@@ -90,6 +92,9 @@ def test_eco_restarts_lact_once_per_stay_in_eco(monkeypatch):
     def tick():
         svc.last = -1e9
         svc.on_tick(None)
+    tick()
+    assert st["calls"] == [] and asked == []    # no LACT here: cardwire isn't even asked who holds the GPU
+    units.append("lactd.service")
     tick()
     assert st["calls"] == [["lact"]]
     tick()                                      # still held in the same stay in Eco: not again
