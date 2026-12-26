@@ -36,6 +36,20 @@ class KeyTests(unittest.TestCase):
         d = inp.hotkey_devices(PROC)
         self.assertEqual([(x.kind, x.event) for x in d], [("wmi", "event14"), ("kbd", "event10")])
 
+    def test_kbd_keys_include_fn_f4(self):
+        # On the GU605CX the keyboard node (not the WMI node) carries M4 and Fn+F4.
+        self.assertEqual(inp.KBD_KEYS, {inp.KEY_PROG1: "m4", inp.KEY_PROG3: "fn_f4"})
+
+    def test_kbd_node_read_even_when_desktop_owns_m4(self):
+        # Package installs never register the KDE shortcut, so suppressing the keyboard node
+        # on KDE/GNOME would leave M4 dead. It must be read regardless.
+        orig = inp.hotkey_devices
+        with mock.patch.object(inp, "hotkey_devices", lambda text=None: orig(PROC)), \
+             mock.patch.object(inp.InputDevice, "readable", lambda self: True), \
+             mock.patch.object(hotkeys, "_desktop_owns_m4", lambda: True):
+            kbd = [t for d, t in hotkeys.sources() if d.kind == "kbd"]
+        self.assertEqual(kbd, [{inp.KEY_PROG1: "m4", inp.KEY_PROG3: "fn_f4"}])
+
     def test_decode(self):
         import struct
         ev = struct.pack("llHHi", 0, 0, 1, 470, 1)

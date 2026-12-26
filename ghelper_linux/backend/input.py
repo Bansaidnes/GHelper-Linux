@@ -35,8 +35,10 @@ WMI_KEYS = {KEY_PROG3: "m4",        # 0x38 / 56  ROG key
             KEY_PROG1: "fnv",       # 0x8A / 138 Fn+V
             KEY_CALC: "fne",        # 0xB5 / 181 Fn+NumpadEnter
             KEY_MICMUTE: "m3"}      # 0x7C / 124 M3 (mic mute)
-# ... and the hid-asus keyboard (vendor 0b05): the ROG key arrives as KEY_PROG1 (see shortcuts.py)
-KBD_KEYS = {KEY_PROG1: "m4"}
+# ... and the hid-asus keyboard (vendor 0b05): the ROG key arrives as KEY_PROG1 (see shortcuts.py).
+# On the GU605CX all three keys arrive here (not on the WMI node): M4 = KEY_PROG1, Fn+F4 (AUR) = KEY_PROG3,
+# Fn+F5 = KEY_PROG4. Fn+F5 is left to asusd (the app notices the mode change), so only M4 and Fn+F4 are read.
+KBD_KEYS = {KEY_PROG1: "m4", KEY_PROG3: "fn_f4"}
 # keys the desktop already acts on by itself: only forwarded when the user rebinds them
 DESKTOP_HANDLED = {"m3", "fne"}
 
