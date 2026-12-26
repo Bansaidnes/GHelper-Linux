@@ -442,6 +442,10 @@ class Desktop:
         """mapping = {action_id: (description, default_key 'Ctrl+Shift+F12', command_argv)}."""
         return self.register_portal_shortcuts(mapping)
 
+    def shortcut_on(self, key: str) -> bool:
+        """Does a global shortcut, ours or another program's, act on `key` ('Launch (1)')?"""
+        return False
+
     def unregister_shortcuts(self) -> bool:
         """Remove the shortcuts register_shortcuts added (install.sh --uninstall). False: nothing to do here."""
         return False

@@ -393,6 +393,30 @@ def test_gnome_shortcuts_preserve_existing(monkeypatch):
     assert not [c for c in f.calls if c[1] == "set" and c[2] == gnome.KB_SCHEMA]
 
 
+def test_gnome_shortcut_on(monkeypatch):
+    path = gnome.KB_BASE + "ghelper-linux-m4/"
+    fake(monkeypatch, {("gsettings", "get", gnome.KB_SCHEMA): f"['{path}']\n",
+                       ("gsettings", "get", f"{gnome.KB_ITEM}:{path}"): "'XF86Launch1'\n"})
+    assert GNOME().shortcut_on("Launch (1)") is True
+    assert GNOME().shortcut_on("Launch (3)") is False
+    fake(monkeypatch, {("gsettings", "get"): "@as []\n"})
+    assert GNOME().shortcut_on("Launch (1)") is False
+
+
+def test_kde_shortcut_on(monkeypatch):
+    from ghelper_linux.desktop import kde
+    asked = []
+
+    def call(bus, name, path, iface, method, *args, **kw):
+        asked.append((method, args))
+        return ["ghelper-linux.desktop", "m4"] if args == (16777379,) else []
+    monkeypatch.setattr(kde, "session_bus", lambda: None)
+    monkeypatch.setattr(kde, "dbus_call", call)
+    assert kde.KDE().shortcut_on("Launch (1)") is True
+    assert kde.KDE().shortcut_on("Launch (3)") is False
+    assert [m for m, _ in asked] == ["action", "action"]
+
+
 def test_gnome_unregister_keeps_other_shortcuts(monkeypatch):
     other = gnome.KB_BASE + "custom0/"
     ours = gnome.KB_BASE + "ghelper-linux-mode/"

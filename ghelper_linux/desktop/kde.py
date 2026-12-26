@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from ..backend.display import DisplayError
-from .base import Desktop, pick_panel, qt_env, run, session_bus
+from .base import Desktop, dbus_call, pick_panel, qt_env, run, session_bus
 
 KDE_TIMEOUT_S = 5                   # a hung KWin/PowerDevil must not freeze the caller (often the GUI thread)
 
@@ -347,6 +347,11 @@ class KDE(Desktop):
         except Exception as e:  # kglobalaccel not running
             log.info("kglobalaccel registration failed: %s", e)
             return False
+
+    def shortcut_on(self, key: str) -> bool:
+        owner = dbus_call(session_bus(), "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel", "action",
+                          self.qt_key(key), signature="i", timeout=1)      # [component, action, ...] or []
+        return bool(owner)
 
     # ---- window placement (KWin script)
     def placement_supported(self) -> bool:

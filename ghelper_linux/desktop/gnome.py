@@ -272,6 +272,11 @@ class GNOME(Desktop):
             log.info("GNOME shortcuts not registered: %s", e)
             return self.register_portal_shortcuts(mapping)
 
+    def shortcut_on(self, key: str) -> bool:
+        want = gvariant_str(gtk_accelerator(key))
+        return any(run(["gsettings", "get", f"{KB_ITEM}:{path}", "binding"]).strip() == want
+                   for path in parse_str_list(run(["gsettings", "get", KB_SCHEMA, "custom-keybindings"])))
+
     def unregister_shortcuts(self) -> bool:
         try:
             current = parse_str_list(run(["gsettings", "get", KB_SCHEMA, "custom-keybindings"]))

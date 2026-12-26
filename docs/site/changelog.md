@@ -5,6 +5,10 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+- **M4 and Fn+F4 work on laptops that send them through the keyboard, without a desktop shortcut.** On the GU605CX and similar models both keys come from the built-in keyboard. On KDE and GNOME the app ignored them there and relied on a shortcut that only `install.sh` and the AppImage set, so after a package install they did nothing. The app now reads them itself when no shortcut is set on the key and your user can read the keyboard device. Found and fixed by [E1Bos](https://github.com/E1Bos) (pull request #6).
+
 ## 0.6.2 (2026-12-26)
 
 - **Monitors on the NVIDIA GPU's own port work in Standard and Optimized after a start in Eco (KDE).** On laptops whose HDMI port is wired to the NVIDIA GPU, such as the 2024 G14 (GA403), the port stayed dead until you switched to Ultimate or logged in again. If the laptop started in Eco, KDE never learned about the NVIDIA GPU, and nothing told it when Eco ended. The app now does. In Eco the port stays off, as on Windows (issue #5). This needs the system files update the app offers.

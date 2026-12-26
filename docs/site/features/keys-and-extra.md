@@ -87,9 +87,12 @@ The app reads the key events itself. It never grabs the device, so the desktop s
 | Source | Keys | Access |
 | --- | --- | --- |
 | The `Asus WMI hotkeys` input device (`asus-nb-wmi`) | ROG key on some models, Fn+F4, Fn+F5, Fn+V, Fn+NumpadEnter, M3 | Read access comes from a udev rule installed by `install.sh`. |
-| A desktop global shortcut | M4 (ROG key) on KDE and GNOME | Registered by the app on KDE (kglobalaccel) and GNOME (gsettings custom keybindings, with a portal fallback). |
+| The ASUS keyboard's own input device | M4 (ROG key) and Fn+F4 on models such as the GU605 | Only where your system already lets your user read it, for example through the `input` group. |
+| A desktop global shortcut | M4 (ROG key) on KDE and GNOME | Registered by `install.sh` and the AppImage on KDE (kglobalaccel) and GNOME (gsettings custom keybindings, with a portal fallback). |
 
-On many models, including the GU605, the ROG key does not come from the WMI device. It arrives from the keyboard as `KEY_PROG1`. On KDE and GNOME the app registers it as a desktop shortcut instead of reading the keyboard device. The installer does not give your user read access to the keyboard's own event node, because that node carries every keystroke.
+On many models, including the GU605, the ROG key does not come from the WMI device. It arrives from the keyboard as `KEY_PROG1`, and on some of them Fn+F4 arrives there as `KEY_PROG3`. On KDE and GNOME the installer sets a desktop shortcut for M4. If a shortcut is set on one of these keys, the app leaves the key to it. If not, the app acts on the key itself, provided your user can read the keyboard device. The installer does not give your user that access, because the device carries every keystroke.
+
+Distribution packages do not set the shortcut. If M4 does nothing after a package install, bind it to `ghelper-linux --key m4` in your desktop's shortcut settings.
 
 If the app cannot read any hotkey device and the desktop has no shortcut support, the **Bindings** section is hidden. [Troubleshooting](troubleshooting/common-issues.md) covers this.
 

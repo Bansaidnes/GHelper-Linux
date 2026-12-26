@@ -39,6 +39,8 @@ WMI_KEYS = {KEY_PROG3: "m4",        # 0x38 / 56  ROG key
 # On the GU605CX all three keys arrive here (not on the WMI node): M4 = KEY_PROG1, Fn+F4 (AUR) = KEY_PROG3,
 # Fn+F5 = KEY_PROG4. Fn+F5 is left to asusd (the app notices the mode change), so only M4 and Fn+F4 are read.
 KBD_KEYS = {KEY_PROG1: "m4", KEY_PROG3: "fn_f4"}
+# the same keys as the desktop's shortcut settings name them (Qt portable text)
+KBD_SHORTCUTS = {KEY_PROG1: "Launch (1)", KEY_PROG3: "Launch (3)"}
 # keys the desktop already acts on by itself: only forwarded when the user rebinds them
 DESKTOP_HANDLED = {"m3", "fne"}
 

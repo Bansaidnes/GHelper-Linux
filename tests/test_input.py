@@ -40,6 +40,36 @@ class KeyTests(unittest.TestCase):
         # On the GU605CX the keyboard node (not the WMI node) carries M4 and Fn+F4.
         self.assertEqual(inp.KBD_KEYS, {inp.KEY_PROG1: "m4", inp.KEY_PROG3: "fn_f4"})
 
+    def _press(self, code, desk):
+        """One key press on the keyboard node, on a desktop: the keys the app acts on."""
+        seen = []
+        r = hotkeys.HotkeyReader()
+        r.pressed.connect(seen.append)
+        with mock.patch("ghelper_linux.desktop.get", lambda: desk):
+            r._on_keyboard(code)
+        return seen
+
+    def test_kbd_press_dropped_only_while_a_shortcut_has_the_key(self):
+        # with the shortcut set, the desktop starts `--key m4` itself: acting on both would close the window again
+        desk = mock.Mock()
+        desk.shortcut_on = lambda key: key == "Launch (1)"
+        self.assertEqual(self._press(inp.KEY_PROG1, desk), [])
+        self.assertEqual(self._press(inp.KEY_PROG3, desk), ["fn_f4"])
+        desk.shortcut_on = lambda key: False             # package install, or the shortcut was removed
+        self.assertEqual(self._press(inp.KEY_PROG1, desk), ["m4"])
+
+    def test_kbd_press_when_the_shortcut_lookup_fails(self):
+        desk = mock.Mock()
+        desk.shortcut_on.side_effect = RuntimeError("no kglobalaccel")
+        desk.shortcuts_supported.return_value = True
+        desk.name = "kde"
+        self.assertEqual(self._press(inp.KEY_PROG1, desk), [])
+        desk.name = "sway"
+        self.assertEqual(self._press(inp.KEY_PROG1, desk), ["m4"])
+
+    def test_every_kbd_key_has_a_shortcut_name(self):
+        self.assertEqual(set(inp.KBD_SHORTCUTS), set(inp.KBD_KEYS))
+
     def test_kbd_node_read_even_when_desktop_owns_m4(self):
         # Package installs never register the KDE shortcut, so suppressing the keyboard node
         # on KDE/GNOME would leave M4 dead. It must be read regardless.

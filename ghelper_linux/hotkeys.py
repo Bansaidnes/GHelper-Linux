@@ -2,21 +2,26 @@
 
 Key sources, all read-only (no device is ever grabbed):
   * the "Asus WMI hotkeys" node (asus-nb-wmi): ROG key on some models, Fn+F4, Fn+F5, Fn+V, Fn+NumpadEnter, M3;
-  * the ASUS keyboard's own event node (hid-asus): the ROG/M4 key arrives as KEY_PROG1 here on e.g. the GU605;
-  * on desktops with global shortcuts (KDE, GNOME) shortcuts.py registers M4 as a normal shortcut. When that
-    exists the keyboard node's KEY_PROG1 is NOT read as well, or one press would run twice.
-A udev rule (installed by install.sh) gives the logged-in user read access to these nodes.
+  * the ASUS keyboard's own event node (hid-asus): M4 (KEY_PROG1) and Fn+F4 (KEY_PROG3) arrive here on e.g. the
+    GU605. Our udev rule doesn't cover this node, because it carries every keystroke: it is only read where the
+    system already lets the user (the input group, or another package's rule);
+  * on desktops with global shortcuts (KDE, GNOME) install.sh registers M4 as a normal shortcut (shortcuts.py).
+    While a shortcut is set on a key, the keyboard node's press of it is dropped, or one press would run twice.
+A udev rule (installed by install.sh) gives the logged-in user read access to the WMI node.
 
 Bindings live in cfg['bindings'][key] as an action id; a missing key means the upstream default for that key.
 'custom:<command or key combo>' stores the "Custom" action together with its text, so every consumer that only
 looks at the binding value (app.on_hotkey) keeps working."""
 from __future__ import annotations
 
+import logging
 import os
 
 from PySide6.QtCore import QObject, Signal
 
 from .backend import input as inp
+
+log = logging.getLogger(__name__)
 
 DEVICE = "/dev/input/by-path/platform-asus-nb-wmi-event"      # kept for the udev rule / old callers
 _FMT, EV_KEY = inp._FMT, inp.EV_KEY
@@ -152,13 +157,22 @@ def sources() -> list[tuple[inp.InputDevice, dict[int, str]]]:
         if d.kind == "wmi":
             out.append((d, dict(inp.WMI_KEYS)))
         else:
-            # Read the keyboard node even on KDE/GNOME: the desktop shortcut is only registered by
-            # install.sh, so on a package install nothing else would ever see the key. If both are
-            # registered, on_hotkey's 0.35 s debounce drops the second press.
-            table = dict(inp.KBD_KEYS)
-            if table:                      # nothing to listen for: don't open the keyboard node at all
-                out.append((d, table))
+            # Also on KDE/GNOME: the desktop shortcut is only registered by install.sh, so on a package install
+            # nothing else would ever see the key. HotkeyReader drops a press that a shortcut handles.
+            out.append((d, dict(inp.KBD_KEYS)))
     return out
+
+
+def desktop_handles(code: int) -> bool:
+    """Is a desktop shortcut set on this key of the keyboard node? Asked at every press, since the shortcut can be
+    added or removed while the app runs. (on_hotkey's debounce can't replace this: when opening the window takes
+    longer than the debounce, the shortcut's press counts as a second one and closes the window again.)"""
+    try:
+        from . import desktop
+        return desktop.get().shortcut_on(inp.KBD_SHORTCUTS[code])
+    except Exception as e:                               # noqa: BLE001 - can't tell: leave the key to the desktop
+        log.info("desktop shortcut lookup: %s", e)
+        return _desktop_owns_m4()
 
 
 def _desktop_owns_m4() -> bool:
@@ -184,17 +198,26 @@ def available() -> tuple[bool, str]:
 
 class HotkeyReader(QObject):
     pressed = Signal(str)
+    _keyboard = Signal(int)            # a key of the keyboard node, from its reader thread to this object's thread
 
     def __init__(self):
         super().__init__()
         self.readers: list[inp.EventReader] = []
+        self._keyboard.connect(self._on_keyboard)
+
+    def _on_keyboard(self, code: int):
+        if not desktop_handles(code):
+            self.pressed.emit(inp.KBD_KEYS[code])
 
     def start(self):
         srcs = sources()
         for dev, table in srcs:
-            def on_event(typ, code, value, table=table):
+            def on_event(typ, code, value, table=table, kbd=dev.kind == "kbd"):
                 if typ == inp.EV_KEY and value == 1 and code in table:
-                    self.pressed.emit(table[code])
+                    if kbd:
+                        self._keyboard.emit(code)
+                    else:
+                        self.pressed.emit(table[code])
             r = inp.EventReader(dev.path, on_event)
             r.start()
             self.readers.append(r)
