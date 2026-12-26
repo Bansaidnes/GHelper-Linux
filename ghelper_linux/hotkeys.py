@@ -152,9 +152,10 @@ def sources() -> list[tuple[inp.InputDevice, dict[int, str]]]:
         if d.kind == "wmi":
             out.append((d, dict(inp.WMI_KEYS)))
         else:
+            # Read the keyboard node even on KDE/GNOME: the desktop shortcut is only registered by
+            # install.sh, so on a package install nothing else would ever see the key. If both are
+            # registered, on_hotkey's 0.35 s debounce drops the second press.
             table = dict(inp.KBD_KEYS)
-            if _desktop_owns_m4():
-                table.pop(inp.KEY_PROG1, None)
             if table:                      # nothing to listen for: don't open the keyboard node at all
                 out.append((d, table))
     return out
