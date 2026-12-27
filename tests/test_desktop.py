@@ -8,10 +8,11 @@ import pytest
 from ghelper_linux import desktop, idle, osd, shortcuts
 from ghelper_linux.backend import display
 from ghelper_linux.backend.display import DisplayError
-from ghelper_linux.desktop import base, gnome, portal, wlroots, x11
+from ghelper_linux.desktop import base, gnome, niri, portal, wlroots, x11
 from ghelper_linux.desktop.base import Desktop, Notifier, PollingIdleWatcher
 from ghelper_linux.desktop.gnome import GNOME
 from ghelper_linux.desktop.kde import KDE
+from ghelper_linux.desktop.niri import Niri
 from ghelper_linux.desktop.wlroots import Wlroots
 from ghelper_linux.desktop.x11 import X11
 
@@ -59,6 +60,8 @@ def test_detect():
     assert d({"XDG_CURRENT_DESKTOP": "KDE", "XDG_SESSION_TYPE": "wayland"}, nothing) == "kde"
     assert d({"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}, nothing) == "gnome"
     assert d({"XDG_CURRENT_DESKTOP": "GNOME-Classic:GNOME"}, nothing) == "gnome"
+    assert d({"XDG_CURRENT_DESKTOP": "niri", "WAYLAND_DISPLAY": "wayland-1"}, nothing) == "niri"
+    assert d({"NIRI_SOCKET": "/run/user/1000/niri.wayland-1.sock"}, nothing) == "niri"
     assert d({"XDG_CURRENT_DESKTOP": "sway", "WAYLAND_DISPLAY": "wayland-1"}, nothing) == "wlroots"
     assert d({"HYPRLAND_INSTANCE_SIGNATURE": "abc"}, nothing) == "wlroots"
     assert d({"XDG_SESSION_TYPE": "wayland"}, lambda t: "/usr/bin/wlr-randr" if t == "wlr-randr" else None) == "wlroots"
@@ -246,6 +249,51 @@ def test_kde_qt_key_matches_old_constants():
     assert KDE.qt_key("Ctrl+Shift+F12") == 117440571
     assert KDE.qt_key("Launch (1)") == 16777379
     assert dict((a, k) for a, _d, k in shortcuts.shortcuts())["mode"] == 117440564
+
+
+# ---------------------------------------------------------------- Niri
+NIRI_OUTPUTS = json.dumps({
+    "eDP-1": {
+        "name": "eDP-1",
+        "modes": [
+            {"width": 2880, "height": 1800, "refresh_rate": 120000, "is_preferred": True},
+            {"width": 2880, "height": 1800, "refresh_rate": 60001, "is_preferred": True},
+            {"width": 1920, "height": 1200, "refresh_rate": 120000, "is_preferred": False},
+        ],
+        "current_mode": 0,
+    },
+    "HDMI-A-1": {
+        "name": "HDMI-A-1",
+        "modes": [{"width": 1920, "height": 1080, "refresh_rate": 60000, "is_preferred": True}],
+        "current_mode": 0,
+    },
+})
+
+
+def test_niri_refresh_and_output_toggle(monkeypatch):
+    f = fake(monkeypatch, {("niri", "msg", "--json", "outputs"): NIRI_OUTPUTS, ("niri", "msg", "output"): ""})
+    d = Niri()
+    info = d.internal()
+    assert (info["name"], info["width"], info["height"], info["current"], info["rates"]) == \
+        ("eDP-1", 2880, 1800, 120, [60, 120])
+    d.set_refresh_rate(60)
+    assert f.calls[-1] == ["niri", "msg", "output", "eDP-1", "mode", "2880x1800@60.001"]
+    d.set_refresh_rate(120)
+    assert f.calls[-1] == ["niri", "msg", "output", "eDP-1", "mode", "2880x1800@120.000"]
+    d.set_output_enabled("HDMI-A-1", False)
+    assert f.calls[-1] == ["niri", "msg", "output", "HDMI-A-1", "off"]
+    d.set_output_enabled("HDMI-A-1", True)
+    assert f.calls[-1] == ["niri", "msg", "output", "HDMI-A-1", "on"]
+
+
+def test_niri_edge_cases(monkeypatch):
+    assert niri.parse_niri_outputs(json.dumps({"HDMI-A-1": {"modes": [], "current_mode": None}})) is None
+    assert niri.parse_niri_outputs(json.dumps({"eDP-1": {"modes": [], "current_mode": None}})) is None
+    with pytest.raises(DisplayError):
+        niri.parse_niri_outputs("not json")
+    fake(monkeypatch, {})
+    with pytest.raises(DisplayError):
+        Niri().refresh_rates()
 
 
 # ---------------------------------------------------------------- wlroots
