@@ -197,6 +197,7 @@ class GpuReading:
     temp: int | None = None
     power_w: float | None = None
     usage: int | None = None
+    igpu: bool = False
 
 
 def _amdgpu(g: pci.GPU) -> GpuReading:
@@ -249,7 +250,9 @@ def gpu_reading() -> GpuReading:
         return GpuReading()
     i = pci.igpu()
     if i is not None and i.is_amd:
-        return _amdgpu(i)
+        r = _amdgpu(i)
+        r.igpu = True
+        return r
     return GpuReading()
 
 
@@ -273,6 +276,7 @@ class Snapshot:
     usb_c: bool = False          # charging over USB-C (ucsi)
     fan_max_rpm: int | None = None
     xg_mobile: bool = False      # the XG Mobile is the active GPU: gpu_temp is the dock's, gpu_fan_rpm the idle laptop fan
+    gpu_is_igpu: bool = False    # True when gpu_temp came from the integrated GPU (e.g. Eco mode or iGPU-only)
 
     @staticmethod
     def pct(rpm: int | None, max_rpm: int | None = None) -> int | None:
@@ -313,4 +317,4 @@ class Sensors:
         online = ac_online()
         return Snapshot(cpu_temp_c(), gpu.temp, f.get("cpu_fan"), f.get("gpu_fan"), gpu.power_w, bw, pct, status,
                         bool(self.bat) and not online, f.get("mid_fan"), f, gpu.usage, bool(self.bat), online,
-                        usb_c_power(), self.fan_max_rpm, self.xg_mobile())
+                        usb_c_power(), self.fan_max_rpm, self.xg_mobile(), gpu.igpu)

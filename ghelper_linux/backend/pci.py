@@ -82,9 +82,12 @@ def gpus() -> list[GPU]:
             continue
         bdf = os.path.basename(d)
         boot = sysfs.read(f"{d}/boot_vga") == "1"
-        # Integrated: the boot GPU (unless it is NVIDIA, which can be boot GPU in dGPU-mux mode)
-        # or an Intel/AMD GPU on the root bus (bus 00).
-        integrated = vendor != NVIDIA and (boot or (vendor in (INTEL, AMD) and _bus(bdf) == "00"))
+        # Integrated: the boot GPU (unless it is NVIDIA, which can be boot GPU in dGPU-mux mode),
+        # an Intel/AMD GPU on the root bus (bus 00), or an AMD APU exposing sysfs `uma`.
+        integrated = vendor != NVIDIA and (
+            boot or (vendor in (INTEL, AMD) and _bus(bdf) == "00")
+            or (vendor == AMD and sysfs.exists(f"{d}/uma"))
+        )
         card, render = _dri(d)
         out.append(GPU(bdf, vendor, boot, integrated, sysfs.read(f"{d}/power/runtime_status"), card, render))
     return _fix_ultimate(out)

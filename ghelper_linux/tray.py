@@ -31,7 +31,8 @@ def tooltip(mode_name: str, gpu_mode: str | None, snap=None, fan_text=None) -> s
         if snap.gpu_temp and xg:
             lines.append(f"XG Mobile: {snap.gpu_temp}°C")
         elif snap.gpu_temp:
-            lines.append(f"GPU: {snap.gpu_temp}°C  Fan: {fan(snap.gpu_fan_rpm)}")
+            label = "iGPU" if getattr(snap, "gpu_is_igpu", False) else "GPU"
+            lines.append(f"{label}: {snap.gpu_temp}°C  Fan: {fan(snap.gpu_fan_rpm)}")
         if snap.has_battery and snap.battery_pct is not None:
             w = snap.battery_w
             rate = ""
