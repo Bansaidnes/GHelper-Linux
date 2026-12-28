@@ -728,3 +728,29 @@ def test_sub_minimum_cpu_power_limits_use_ryzenadj(ctl, monkeypatch):
     config.mode_cfg(c.cfg, "silent")["limits"] = {"ppt_pl1_spl": 10}
     c.set_power("silent")
     assert "ryzenadj" in c.fans_result
+
+
+def test_fans_window_hides_gpu_tab_in_eco(ctl, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from ghelper_linux.ui import fans
+    app = QApplication.instance() or QApplication([])
+    c = ctl(product="ROG Zephyrus G14 GA403WR_GA403WR")
+    monkeypatch.setattr(c.armoury, "keys", lambda: ["nv_tgp", "ppt_pl1_spl"])
+    monkeypatch.setattr(fans.nvgpu, "gpu_present", lambda: False)
+    eco = [False]
+    monkeypatch.setattr(c, "gpu_off", lambda: eco[0])
+
+    win = fans.FansWindow(c)
+    try:
+        assert not win.btn_gpu.isHidden()
+        win.show_tab(1)
+        assert win.pages.currentIndex() == 1
+        eco[0] = True
+        win._update_gpu_tab()
+        assert win.btn_gpu.isHidden() and win.pages.currentIndex() == 0
+        eco[0] = False
+        win._update_gpu_tab()
+        assert not win.btn_gpu.isHidden()
+    finally:
+        win.close()
+        app.processEvents()
