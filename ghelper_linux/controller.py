@@ -51,6 +51,8 @@ class Controller:
         self.on_applied = None      # UI hook, called from the worker thread when a mode finished applying
         self.custom_fans, self.custom_power = False, 0
         self.fans_result = ""
+        self.power_result = ""      # why a limit below the firmware's minimum wasn't applied
+        self._ryzen_low = False     # ryzenadj holds a limit below the firmware's minimum
         self.ryzen_state = {"cpu_uv": 0, "igpu_uv": 0, "cpu_temp": ryzen.ranges(self.cfg)["cpu_temp"][1]}
         sensors.set_fan_max_rpm(sensors.fan_max(self.model.name, 0, self.cfg) * 100)
 
@@ -541,6 +543,7 @@ class Controller:
     def auto_power(self, mode: str):
         """ModeControl.AutoPower."""
         self.custom_power = 0
+        self.power_result = ""
         mc = config.mode_cfg(self.cfg, mode)
         apply_power = bool(mc.get("auto_apply_power"))
         if apply_power and not mc.get("auto_apply") and self.model.is_fan_required:
@@ -553,7 +556,8 @@ class Controller:
         self.auto_ryzen(mode)
 
     def set_power(self, mode: str):
-        """ModeControl.SetPower: SPL/PL1 + sPPT/PL2 (+ fPPT, + CPU on all-AMD models), or ryzenadj."""
+        """ModeControl.SetPower: SPL/PL1 + sPPT/PL2 (+ fPPT, + CPU on all-AMD models), or ryzenadj. Limits below the
+        firmware's minimum go through ryzenadj, on top of the attributes."""
         lim = self.mode_limits(mode)
         keys = self.armoury_keys()
         all_amd = power.is_all_amd(keys, self.model)
@@ -571,7 +575,7 @@ class Controller:
                 except Exception as e:  # noqa: BLE001
                     log.warning("ryzenadj power: %s", e)
             return
-        ryzen_override, ryzen_kw = False, {}
+        below, at_min, ryzen_kw = False, False, {}
         for key in power.CPU_KEYS:
             v = values.get(key)
             attr = power.resolve(key, keys)
@@ -584,28 +588,34 @@ class Controller:
             val = int(v)
             if key in self._RYZEN_PPT and ryzen.available():
                 lo, hi, _ = power.model_range(key, self.model.limits)
-                cval = max(lo, min(hi, val))
-                ryzen_kw[self._RYZEN_PPT[key]] = cval
                 try:
-                    fw_min = self.armoury.get(attr).min
-                    if fw_min > 0 and cval < fw_min:
-                        ryzen_override = True
+                    fw = self.armoury.get(attr)
+                    if fw.max > 0:
+                        hi = min(hi, fw.max)            # lower on battery than on the charger
+                    below = below or val < fw.min
+                    at_min = at_min or val == fw.min
                 except Exception:  # noqa: BLE001
                     pass
+                ryzen_kw[self._RYZEN_PPT[key]] = max(lo, min(hi, val))
             try:
                 self.set_limit(key, val)
                 if key == "ppt_pl1_spl" or (all_amd and key == "ppt_apu_sppt"):
                     self.custom_power = val
             except Exception as e:  # noqa: BLE001
                 log.warning("limit %s: %s", key, e)
-        if ryzen_override and ryzen_kw:
+        # Below its minimum the attribute stays at that minimum. Going back up to exactly there changes nothing in the
+        # firmware, so set_limit skips the write and the CPU would keep ryzenadj's lower limit: send that case through
+        # ryzenadj as well. _ryzen_low alone isn't enough, the lower limit may be from before the app started.
+        if ryzen_kw and (below or at_min or self._ryzen_low):
             try:
                 ryzen.apply(**ryzen_kw)
+                self._ryzen_low = below
                 if "stapm" in ryzen_kw:
                     self.custom_power = ryzen_kw["stapm"]
             except Exception as e:  # noqa: BLE001
-                log.warning("ryzenadj sub-min power: %s", e)
-                self.fans_result = f"Sub-min power limit failed (ryzenadj): {e}"
+                log.warning("ryzenadj power: %s", e)
+                if below or self._ryzen_low:        # else the firmware's own limits are right already
+                    self.power_result = f"Power limit below the firmware's minimum failed (ryzenadj): {e}"
 
     def set_gpu_power(self, mode: str):
         """ModeControl.SetGPUPower: TGP, Dynamic Boost, Thermal Target (applied whenever saved). Not in Eco: each

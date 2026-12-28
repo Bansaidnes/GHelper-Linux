@@ -91,7 +91,7 @@ The helper runs only `/usr/bin/ryzenadj` or `/usr/local/bin/ryzenadj`, with the 
 
 `--stapm-limit`, `--fast-limit`, `--slow-limit`, `--apu-slow-limit`, `--tctl-temp`, `--set-coall`, `--set-cogfx`, `--set-coper`
 
-Other flags, such as the info flag `-i`, are refused. See [AMD tuning](features/amd-tuning.md).
+The `--*-limit` values are in mW and must be from 1000 to 250000. Other flags, such as the info flag `-i`, are refused. See [AMD tuning](features/amd-tuning.md).
 
 ## Not done through the helper
 

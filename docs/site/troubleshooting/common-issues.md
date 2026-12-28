@@ -71,6 +71,7 @@ The app sets the refresh rate through your desktop. Support depends on it:
 | KDE Plasma | `kscreen-doctor` |
 | GNOME | Mutter display configuration |
 | wlroots (Sway, Hyprland and others) | `wlr-randr` or `hyprctl` |
+| Niri | `niri msg` |
 | X11 | `xrandr` |
 | Other | not supported |
 
@@ -80,7 +81,7 @@ On an unsupported desktop the app reports `refresh rate control is not supported
 GHELPER_DESKTOP=wlroots ghelper-linux
 ```
 
-The values are `kde`, `gnome`, `wlroots`, `x11` and `generic`. On X11, the panel must offer the rate as an `xrandr` mode. See [Screen](features/screen.md) and [Not ported](reference/not-ported.md) for what each desktop lacks.
+The values are `kde`, `gnome`, `niri`, `wlroots`, `x11` and `generic`. On X11, the panel must offer the rate as an `xrandr` mode. See [Screen](features/screen.md) and [Not ported](reference/not-ported.md) for what each desktop lacks.
 
 ## The tray icon is missing
 
@@ -99,9 +100,9 @@ Bind these commands to keys in your desktop settings. See [Command line](referen
 
 Some desktop features exist only on some desktops:
 
-- Global shortcuts: the app registers them on KDE and GNOME. On wlroots and plain X11, bind keys in your compositor or window manager to `ghelper-linux` commands.
+- Global shortcuts: the app registers them on KDE and GNOME. On Niri, wlroots and plain X11, bind keys in your compositor or window manager to `ghelper-linux` commands.
 - Window placement (bottom right, sub-windows to the left) works on KDE through a KWin script. Other desktops lack it.
-- Visual modes, HDR and clamshell mode have gaps on GNOME, wlroots, X11 and unknown desktops.
+- Visual modes, HDR and clamshell mode have gaps on GNOME, Niri, wlroots, X11 and unknown desktops.
 
 The full list is in [Not ported](reference/not-ported.md).
 

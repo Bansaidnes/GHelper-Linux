@@ -319,6 +319,8 @@ def screen_off():
     elif d == "gnome":
         _run(["busctl", "--user", "set-property", "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
               "org.gnome.Mutter.DisplayConfig", "PowerSaveMode", "i", "1"])
+    elif d == "niri":
+        _run(["niri", "msg", "action", "power-off-monitors"])       # any key or the mouse turns them on again
     elif shutil.which("wlr-randr") and d == "wlroots":
         from ..desktop.base import detect_panel
         _run(["wlr-randr", "--output", detect_panel() or "eDP-1", "--off"])

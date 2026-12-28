@@ -717,17 +717,43 @@ def test_sub_minimum_cpu_power_limits_use_ryzenadj(ctl, monkeypatch):
     assert applied == [{"stapm": 5, "slow": 14, "fast": 15}]
     assert c.custom_power == 5
 
-    # Above firmware floor: ryzenadj is not invoked
+    # Back up to exactly the firmware's minimum: the attributes hold it already, so only ryzenadj can raise the CPU
+    applied.clear()
+    config.mode_cfg(c.cfg, "silent")["limits"] = {"ppt_pl1_spl": 15, "ppt_pl2_sppt": 25, "ppt_pl3_fppt": 35}
+    c.set_power("silent")
+    assert applied == [{"stapm": 15, "slow": 25, "fast": 35}] and c.custom_power == 15
+
+    # the same when the lower limit is from before this app started
+    applied.clear()
+    c._ryzen_low = False
+    c.set_power("silent")
+    assert applied == [{"stapm": 15, "slow": 25, "fast": 35}]
+
+    # one limit below, another above what the firmware allows on battery: that one stays within the firmware's range
+    applied.clear()
+    fw["ppt_pl3_fppt"] = Limit("ppt_pl3_fppt", 35, 35, 45, 45)
+    config.mode_cfg(c.cfg, "silent")["limits"] = {"ppt_pl1_spl": 10, "ppt_pl2_sppt": 30, "ppt_pl3_fppt": 80}
+    c.set_power("silent")
+    assert applied == [{"stapm": 10, "slow": 30, "fast": 45}]
+    fw["ppt_pl3_fppt"] = Limit("ppt_pl3_fppt", 35, 35, 80, 80)
+
+    # Above firmware floor: once more to lift the lower limit, then ryzenadj is not invoked
+    config.mode_cfg(c.cfg, "balanced")["limits"] = {"ppt_pl1_spl": 35, "ppt_pl2_sppt": 45, "ppt_pl3_fppt": 45}
+    c.set_power("balanced")
     applied.clear()
     config.mode_cfg(c.cfg, "balanced")["limits"] = {"ppt_pl1_spl": 35, "ppt_pl2_sppt": 45, "ppt_pl3_fppt": 45}
     c.set_power("balanced")
     assert applied == []
 
-    # Failure (e.g. Kernel Lockdown) surfaces in fans_result
+    # Failure (e.g. Kernel Lockdown) is shown until the next apply, and only when something is really wrong
     monkeypatch.setattr(ryzen, "apply", lambda **kw: (_ for _ in ()).throw(RuntimeError("lockdown")))
-    config.mode_cfg(c.cfg, "silent")["limits"] = {"ppt_pl1_spl": 10}
-    c.set_power("silent")
-    assert "ryzenadj" in c.fans_result
+    mc = config.mode_cfg(c.cfg, "silent")
+    mc.update(auto_apply_power=True, limits={"ppt_pl1_spl": 10})
+    c.auto_power("silent")
+    assert "ryzenadj" in c.power_result
+    mc["limits"] = {"ppt_pl1_spl": 15}          # the firmware's own minimum, already set: nothing failed
+    c.auto_power("silent")
+    assert c.power_result == ""
 
 
 def test_fans_window_hides_gpu_tab_in_eco(ctl, monkeypatch):
@@ -751,6 +777,25 @@ def test_fans_window_hides_gpu_tab_in_eco(ctl, monkeypatch):
         eco[0] = False
         win._update_gpu_tab()
         assert not win.btn_gpu.isHidden()
+
+        # the 1 s timer goes by the mode the tray read last and never asks cardwired itself
+        def asked():
+            raise AssertionError("cardwired asked from the timer")
+        monkeypatch.setattr(c, "gpu_off", asked)
+        monkeypatch.setattr(fans.gfx, "mode", asked)
+        win._shown_mode = win.mode
+        for last, hidden in (("eco", True), ("eco", True), ("standard", False), (None, False)):
+            monkeypatch.setattr(fans.gfx, "_last_mode", [last])
+            win.check_mode()
+            assert win.btn_gpu.isHidden() is hidden
+
+        # a power limit error goes away once a later apply works, with or without a fan curve
+        c.power_result = "ryzenadj: lockdown"
+        win.after_apply()
+        assert "lockdown" in win.lab_result.text()
+        c.power_result = ""
+        win.after_apply()
+        assert win.lab_result.text() == ""
     finally:
         win.close()
         app.processEvents()

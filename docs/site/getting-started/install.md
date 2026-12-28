@@ -164,6 +164,7 @@ Files in your home directory:
 | `~/.local/share/icons/hicolor/256x256/apps/ghelper-linux.png` | The app icon, rendered from the bundled icon. |
 | `~/.config/autostart/ghelper-linux.desktop` | Starts the app in the tray at login (`ghelper-linux --tray`). |
 | `~/.config/systemd/user/ghelper-linux-charge.service` | User unit, enabled by the script. It runs `ghelper-linux --charge` at login to re-apply your saved charge limit. |
+| `~/.local/lib/ghelper-linux/ghelper-gamma` | Color temperature helper for Niri. Built and shipped the same way as `ghelper-idle`. |
 | `~/.local/lib/ghelper-linux/ghelper-idle` | Keyboard backlight idle helper. Built only if `make`, `gcc` and the Wayland client headers are present. The AppImage brings it prebuilt. |
 
 On KDE (when `kwriteconfig6` exists) the script also registers global shortcuts. See [First launch](getting-started/first-launch.md#default-shortcuts).

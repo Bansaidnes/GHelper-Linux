@@ -136,7 +136,7 @@ If a switch doesn't behave, use **Copy XG Mobile report** in Extra (or run `ghel
 
 ## GPU settings
 
-The **GPU** tab of the Fans and Power window is shown when an NVIDIA GPU is on the PCI bus, or when the firmware exposes the ASUS GPU power attributes. All values are stored per [performance mode](features/performance-modes.md) and applied when the mode is applied.
+The **GPU** tab of the Fans and Power window is shown when an NVIDIA GPU is on the PCI bus, or when the firmware exposes the ASUS GPU power attributes. It is hidden in Eco. All values are stored per [performance mode](features/performance-modes.md) and applied when the mode is applied.
 
 ### Power settings
 

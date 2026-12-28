@@ -115,6 +115,10 @@ Releasing a CPU slider saves the values for the current mode, turns **Apply Powe
 
 If you have never moved a slider, the sliders show the firmware's current value.
 
+### AMD: limits below the firmware's minimum
+
+With `ryzenadj` installed, the CPU sliders on an AMD laptop go down to 5 W, below what the firmware accepts. Limits under its minimum are applied through `ryzenadj`. If that fails, for example because the kernel is locked down, the window says so and the firmware's minimum applies.
+
 ### AMD CPUs without ASUS limit attributes
 
 On an AMD CPU where the firmware has no PPT attributes, the three limits are applied through `ryzenadj`. See [AMD tuning](features/amd-tuning.md). This path is untested on hardware.

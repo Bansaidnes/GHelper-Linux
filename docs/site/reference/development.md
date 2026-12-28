@@ -112,7 +112,7 @@ You can also pass the path of a directory instead of a fixture name. To add a la
 | --- | --- |
 | `GHELPER_SYSFS_ROOT` | Re-roots sysfs and procfs paths under a fake tree. |
 | `GHELPER_OFFLINE` | Turns off D-Bus and network access. |
-| `GHELPER_DESKTOP` | Forces the desktop backend: `kde`, `gnome`, `wlroots`, `x11`, `generic`. |
+| `GHELPER_DESKTOP` | Forces the desktop backend: `kde`, `gnome`, `niri`, `wlroots`, `x11`, `generic`. |
 | `GHELPER_MODEL` | Overrides the DMI product name. |
 | `GHELPER_DMI` | A JSON file with `product_name`, `bios_version`, `sys_vendor` and `chassis_type`. |
 | `GHELPER_UPDATES_JSON` | A saved answer of the BIOS API, so the Updates window works offline. |

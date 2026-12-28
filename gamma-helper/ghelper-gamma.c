@@ -1,6 +1,7 @@
 /* ghelper-gamma <output> <r> <g> <b>: applies per-channel 1D RGB gamma gains (0.0..1.0) to a
  * Wayland output via zwlr_gamma_control_manager_v1 and holds the control alive until SIGTERM/SIGINT
- * (destroying the control restores the compositor's default gamma ramp). */
+ * (destroying the control restores the compositor's default gamma ramp). When stdin is a pipe, it also
+ * exits once the other end closes: the app holds that end, so the helper never outlives it. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <math.h>
@@ -11,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include "wlr-gamma-control-unstable-v1-client-protocol.h"
@@ -185,19 +187,24 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    struct pollfd pfd = {.fd = wl_display_get_fd(dpy), .events = POLLIN};
+    struct stat st;
+    int piped = fstat(STDIN_FILENO, &st) == 0 && S_ISFIFO(st.st_mode);
+    struct pollfd pfd[2] = {
+        {.fd = wl_display_get_fd(dpy), .events = POLLIN},
+        {.fd = piped ? STDIN_FILENO : -1, .events = 0},     /* POLLHUP is always reported; -1 is ignored */
+    };
     while (!stop_req) {
         while (wl_display_prepare_read(dpy) != 0)
             wl_display_dispatch_pending(dpy);
         wl_display_flush(dpy);
-        int pr = poll(&pfd, 1, -1);
+        int pr = poll(pfd, 2, -1);
         if (pr < 0) {
             wl_display_cancel_read(dpy);
             if (errno == EINTR && stop_req) break;
             if (errno == EINTR) continue;
             break;
         }
-        if (pfd.revents & (POLLERR | POLLHUP)) {
+        if ((pfd[0].revents | pfd[1].revents) & (POLLERR | POLLHUP)) {
             wl_display_cancel_read(dpy);
             break;
         }

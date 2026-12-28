@@ -58,7 +58,7 @@ This page is an overview for people who want to read or change the code. It stay
 | `backend/` | Hardware access, one module per area (see below). |
 | `services/` | Features that keep running in the tray app. |
 | `ui/`, `ui/sections/` | Qt windows. `ui/sections/` holds the panels of the main window. |
-| `desktop/` | The desktop abstraction: KDE, GNOME, wlroots, X11 and a generic fallback. |
+| `desktop/` | The desktop abstraction: KDE, GNOME, Niri, wlroots, X11 and a generic fallback. |
 | `overlay/` | The hardware overlay and the toast. |
 | `kwin/` | A KWin script for window placement on KDE. |
 
@@ -68,6 +68,7 @@ Outside the package:
 | --- | --- |
 | `helper/` | The root helper and its polkit policy. See [The root helper](reference/helper.md). |
 | `idle-helper/` | A small C program for the keyboard backlight timeout on Wayland. |
+| `gamma-helper/` | A small C program for color temperature on Niri. |
 | `packaging/` | udev rules, systemd units, the desktop file and a PKGBUILD. |
 | `install.sh` | Installs the app for your user, and the system files with `sudo`. |
 | `tests/` | The test suite and the fixtures. See [Development](reference/development.md). |
@@ -92,7 +93,7 @@ Other areas pick their own order:
 | Keyboard lighting | asusd Aura, then kernel `kbd_rgb_mode`, then hidraw |
 | Slash | asusd for animations and flags, hidraw for custom frames |
 | AniMe Matrix | asusd `Write` when its signature matches, else hidraw |
-| Display | the desktop layer (KDE, GNOME, wlroots, X11) |
+| Display | the desktop layer (KDE, GNOME, Niri, wlroots, X11) |
 
 See [Backends](hardware/backends.md) for the user view.
 
@@ -141,7 +142,7 @@ The root helper is a separate Python program. The app never imports it and never
 
 ## Desktop layer
 
-`desktop/` has one class per desktop. A base `Desktop` gives safe defaults (an OSD through freedesktop notifications and "unsupported" for the rest). `kde.py`, `gnome.py`, `wlroots.py` and `x11.py` override what each desktop can do: refresh rate, HDR, colour profiles, visual modes, clamshell mode, shortcuts, idle detection and window placement. Detection reads `XDG_CURRENT_DESKTOP` and the session type. `GHELPER_DESKTOP` overrides it. A failure raises `DisplayError`, which the callers show to the user.
+`desktop/` has one class per desktop. A base `Desktop` gives safe defaults (an OSD through freedesktop notifications and "unsupported" for the rest). `kde.py`, `gnome.py`, `niri.py`, `wlroots.py` and `x11.py` override what each desktop can do: refresh rate, HDR, colour profiles, visual modes, clamshell mode, shortcuts, idle detection and window placement. Detection reads `XDG_CURRENT_DESKTOP` and the session type. `GHELPER_DESKTOP` overrides it. A failure raises `DisplayError`, which the callers show to the user.
 
 ## Threads and the Qt thread
 

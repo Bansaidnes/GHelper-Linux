@@ -32,7 +32,7 @@ The app uses `pkexec` (polkit), systemd (for the GPU and charge units) and udev.
 
 ## Desktops
 
-The app picks a desktop backend from `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE` and `WAYLAND_DISPLAY`, and from which tools are installed. You can force one with the `GHELPER_DESKTOP` environment variable (`kde`, `gnome`, `wlroots`, `x11` or `generic`).
+The app picks a desktop backend from `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE` and `WAYLAND_DISPLAY`, and from which tools are installed. You can force one with the `GHELPER_DESKTOP` environment variable (`kde`, `gnome`, `niri`, `wlroots`, `x11` or `generic`).
 
 | | KDE Plasma | GNOME | wlroots (Sway, Hyprland, ...) | X11 |
 |---|---|---|---|---|
@@ -77,6 +77,13 @@ Sway, Hyprland, river, labwc, Wayfire and similar compositors are detected by na
 - **No HDR, colour profile or Night Light control.** Gamut, colour temperature and Eyecare are not available.
 - **Shortcuts:** the app does not register keys for you. Bind keys in your compositor config to the commands in the [command line reference](reference/cli.md), for example `ghelper-linux --show` and `ghelper-linux --mode next`.
 - **Window placement:** not available. Your compositor places windows.
+
+### Niri
+
+- **Screen:** `niri msg` sets the refresh rate and turns the screen off.
+- **Color:** color temperature and Eyecare work through `ghelper-gamma`, a small helper that `install.sh` builds when `make`, `gcc` and the Wayland client headers are present. The AppImage brings it prebuilt. Only one program can control the screen's gamma at a time, so close tools like `wlsunset` or `gammastep` first. There are no color profiles and no HDR.
+- **Shortcuts:** bind keys in your Niri config to the commands in the [command line reference](reference/cli.md).
+- **Window placement:** not available. Niri places windows.
 
 ### X11
 

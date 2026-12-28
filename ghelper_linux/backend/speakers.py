@@ -40,6 +40,8 @@ log = logging.getLogger("ghelper")
 MODELS = ("GA403", "GU605", "GA605")          # Zephyrus G14 2024+, G16 2024+ (Intel), G16 2024+ (AMD)
 MEASURED = ("GU605", "GA403")                 # where the presets were measured or extracted from Windows Dolby tuning
 
+PCM_PIN = ("GA403",)                          # codecs whose PCM control goes above 0 dB and clips there
+
 FILTER_NAME = "effect_input.ghelper_speakers"
 FILTER_OUT = "effect_output.ghelper_speakers"
 FILTER_UNIT = "ghelper-linux-speakers-filter.service"
@@ -858,7 +860,7 @@ def fix_profile(sys_: Sys, device: str) -> str | None:
 UNMUTE_DELAY_S = 0.6        # after an unplug: time for WirePlumber to apply the speakers' saved volume
 
 
-def pin_levels(sys_: Sys, sink: Sink, mic: str = ""):
+def pin_levels(sys_: Sys, sink: Sink, mic: str = "", model_name: str = ""):
     """Hardware controls to 0 dB for the active port. Only under software volume: otherwise they *are* the volume
     and pinning them would hold the speakers at full blast. Software volume also stops PipeWire from setting the
     capture mux, so the mic input follows the input port PipeWire chose (internal mic or the headset's)."""
@@ -866,7 +868,8 @@ def pin_levels(sys_: Sys, sink: Sink, mic: str = ""):
         return
     mix = lambda *a: sys_.run("amixer", "-c", sink.card, "-q", "sset", *a)  # noqa: E731
     mix("Master", "100%", "unmute")
-    mix("PCM", "0dB")
+    if any(m.lower() in model_name.lower() for m in PCM_PIN):
+        mix("PCM", "0dB")
     if sink.on_headphones:
         mix("Headphone", "100%", "unmute")
         # Unplugging moves the sound to the speakers in hardware at once, while WirePlumber swaps in the speakers'
@@ -887,7 +890,7 @@ def set_bypass(sys_: Sys, fid: int, bypass: bool):
              "Spa:String:JSON")
 
 
-def daemon_step(sys_: Sys, last: tuple | None, force_pin: bool = False) -> tuple | None:
+def daemon_step(sys_: Sys, last: tuple | None, force_pin: bool = False, model_name: str = "") -> tuple | None:
     """One pass: act only when the port, software-volume state or filter node changed since `last`
     (or re-pin hardware levels when `force_pin` is set, e.g. on card/seat return from a greeter)."""
     all_sinks = sinks(sys_)
@@ -902,7 +905,7 @@ def daemon_step(sys_: Sys, last: tuple | None, force_pin: bool = False) -> tuple
     key = (sink.active_port, sink.soft_mixer, fid, mic)
     if key == last:
         if force_pin and sink.soft_mixer:
-            pin_levels(sys_, sink, mic)
+            pin_levels(sys_, sink, mic, model_name)
         return last
     if last is not None and "headphone" in str(last[0]) and not sink.on_headphones:
         # unplugged: the port event can come before the speakers' own volume is set; unmuting them at once
@@ -910,7 +913,7 @@ def daemon_step(sys_: Sys, last: tuple | None, force_pin: bool = False) -> tuple
         time.sleep(UNMUTE_DELAY_S)
         all_sinks = sinks(sys_)
         sink = find_sink(all_sinks) or sink
-    pin_levels(sys_, sink, mic)
+    pin_levels(sys_, sink, mic, model_name)
     if fid is not None:
         set_bypass(sys_, fid, sink.on_headphones)
     log.info("speakers: port %s, mic %s, software volume %s, tuning %s", sink.active_port or "?", mic or "?",
@@ -920,14 +923,16 @@ def daemon_step(sys_: Sys, last: tuple | None, force_pin: bool = False) -> tuple
 
 
 def run_daemon(sys_: Sys | None = None):  # pragma: no cover - long-running loop around daemon_step
+    from .. import model
     sys_ = sys_ or Sys()
+    name = model.current().name
     last = None
     for _ in range(60):                         # wait for PipeWire
         if find_sink(sinks(sys_)):
             break
         time.sleep(1)
     while True:
-        last = daemon_step(sys_, last)
+        last = daemon_step(sys_, last, model_name=name)
         try:
             proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                     text=True, env={**os.environ, "LC_ALL": "C"})     # pactl translates its events
@@ -936,9 +941,9 @@ def run_daemon(sys_: Sys | None = None):  # pragma: no cover - long-running loop
             continue
         for line in proc.stdout:
             if "Event 'change' on card #" in line:
-                last = daemon_step(sys_, last, force_pin=True)
+                last = daemon_step(sys_, last, force_pin=True, model_name=name)
             elif "on sink #" in line:     # not "on sink-input #": every app that plays something
-                last = daemon_step(sys_, last)
+                last = daemon_step(sys_, last, model_name=name)
         proc.wait()
         time.sleep(2)                           # pipewire-pulse restarted: resubscribe
         last = None

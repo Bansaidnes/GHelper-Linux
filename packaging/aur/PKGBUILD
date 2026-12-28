@@ -24,6 +24,7 @@ install=ghelper-linux.install
 build() {
   cd "GHelper-Linux-$pkgver"
   make -C idle-helper
+  [[ ! -d gamma-helper ]] || make -C gamma-helper      # newer than 0.6.2
   QT_QPA_PLATFORM=offscreen python - ghelper_linux/ui/icons/standard.ico ghelper-linux.png <<'PY'
 import sys
 from PySide6.QtGui import QGuiApplication, QIcon
@@ -45,6 +46,7 @@ package() {
 exec python3 -m ghelper_linux "$@"
 SH
   install -Dm755 idle-helper/ghelper-idle "$pkgdir/usr/lib/ghelper-linux/ghelper-idle"
+  [[ ! -d gamma-helper ]] || install -Dm755 gamma-helper/ghelper-gamma "$pkgdir/usr/lib/ghelper-linux/ghelper-gamma"
 
   # root helper + polkit policy at the distro path
   install -Dm755 helper/ghelper-linux-helper "$pkgdir/usr/lib/ghelper-linux/ghelper-linux-helper"

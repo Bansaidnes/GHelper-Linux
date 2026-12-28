@@ -12,6 +12,7 @@ The Screen panel and the Visual Mode panel in the main window control the built-
 | KDE Plasma | `kscreen-doctor` | On panels that report HDR support | ICC profile through `kscreen-doctor` (Plasma 6.4 or later), Night Light for Eyecare |
 | GNOME | Mutter | On panels with an HDR colour mode (GNOME 48 or later) | `colord` profiles, GNOME Night Light for Eyecare |
 | Sway, Hyprland and other wlroots | `wlr-randr` or `hyprctl` | No | No |
+| Niri | `niri msg` | No | Color temperature and Eyecare through a small helper (`ghelper-gamma`), no color profiles |
 | X11 | `xrandr` | No | `colord`, if a colour session agent runs |
 
 Overdrive, MiniLED and FHD/UHD are firmware switches. They work on every desktop. See [Backends](hardware/backends.md) for how the firmware attributes are reached.
@@ -115,7 +116,7 @@ KWin ignores an ICC profile while **Wide Color Gamut** is on for the display: it
 
 ### Eyecare and Night Light
 
-Where the desktop has a Night Light, Eyecare uses it as an always-on filter at 4500 K. This works on KDE and GNOME. The app remembers your earlier Night Light settings and puts them back when you leave Eyecare. Where there is no Night Light, Eyecare uses a warm colour profile instead.
+Where the desktop has a Night Light, Eyecare uses it as an always-on filter at 4500 K. This works on KDE and GNOME. The app remembers your earlier Night Light settings and puts them back when you leave Eyecare. Where there is no Night Light, Eyecare uses a warm colour profile instead. On Niri both color temperature and Eyecare go through `ghelper-gamma`, and stop when the app quits.
 
 ### Where profiles are stored
 
@@ -141,6 +142,6 @@ These parts of the Windows screen features have no Linux interface:
 - The flicker-free dimming slider on OLED models.
 - ELMB on G835 models.
 - The HDR control button of the firmware.
-- HDR on wlroots compositors and on X11.
+- HDR on Niri, wlroots compositors and X11.
 
 See [Not ported](reference/not-ported.md) for the reasons.

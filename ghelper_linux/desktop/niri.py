@@ -77,21 +77,28 @@ class Niri(Desktop):
     def color_temp_supported(self) -> bool:
         return self.night_light_supported()
 
-    def _stop_gamma(self):
-        proc = self._gamma_proc
-        self._gamma_proc = None
-        if proc is None:
-            return
+    @staticmethod
+    def _end(proc: subprocess.Popen) -> str:
+        """Stop a helper, whatever state it is in, and return what it wrote to stderr."""
         if proc.poll() is None:
             proc.terminate()
             try:
-                proc.wait(timeout=2)
+                proc.wait(timeout=1)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait(timeout=1)
-        for pipe in (proc.stdout, proc.stderr):
+        err = ""
+        if proc.stderr and not proc.stderr.closed:
+            err = proc.stderr.read().strip()            # only now: while the helper runs, this waits for it
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
             if pipe:
                 pipe.close()
+        return err
+
+    def _stop_gamma(self):
+        proc, self._gamma_proc = self._gamma_proc, None
+        if proc is not None:
+            self._end(proc)
 
     def _panel_primaries(self, panel_name: str) -> color.Primaries:
         try:
@@ -118,8 +125,11 @@ class Niri(Desktop):
                 raise DisplayError("No built-in display found")
             r, g, b = color.temperature_gains(self._panel_primaries(panel_name), float(kelvin))
             try:
+                # its stdin is never written to: it closes when this app dies, however that happens, and the helper
+                # then exits instead of keeping the panel's gamma control from the next start
                 proc = subprocess.Popen([str(exe), panel_name, f"{r:.6f}", f"{g:.6f}", f"{b:.6f}"],
-                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        text=True)
             except OSError as e:
                 raise DisplayError(f"ghelper-gamma: {e}") from e
             # Wait briefly for "ok" so failures (e.g. another gamma controller active) surface cleanly.
@@ -131,19 +141,8 @@ class Niri(Desktop):
             finally:
                 sel.close()
             if line != "ok":
-                err = (proc.stderr.read() if proc.stderr else "").strip()
-                if proc.poll() is None:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                for pipe in (proc.stdout, proc.stderr):
-                    if pipe:
-                        pipe.close()
-                raise DisplayError(err or "ghelper-gamma failed to apply color temperature")
-            for pipe in (proc.stdout, proc.stderr):
-                if pipe:
-                    pipe.close()
+                raise DisplayError(self._end(proc) or "ghelper-gamma failed to apply color temperature")
+            proc.stdout.close()
+            proc.stderr.close()
             self._gamma_proc = proc
             return None

@@ -339,14 +339,25 @@ def supported() -> list[str]:
     return out + (["ultimate"] if _attr("gpu_mux_mode") else [])
 
 
+_last_mode: list[str | None] = [None]
+
+
 def mode() -> str:
     cur = _cardwire()               # one call: cardwired logs every one of them
     if cur is None:
+        _last_mode[0] = None
         raise GfxError(NONE_MSG)
     mux = _attr("gpu_mux_mode")
     if mux and sysfs.read_int(mux) == 0:
-        return "ultimate"
-    return CW_TO_MODE.get(cur, "standard")
+        _last_mode[0] = "ultimate"
+    else:
+        _last_mode[0] = CW_TO_MODE.get(cur, "standard")
+    return _last_mode[0]
+
+
+def last_mode() -> str | None:
+    """What mode() said last, without asking cardwired: for timers. None: never asked, or no GPU modes."""
+    return _last_mode[0]
 
 
 def pending_mode() -> str | None:

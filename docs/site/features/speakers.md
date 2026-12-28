@@ -39,7 +39,7 @@ Nothing needs root. Everything is a user file or a user unit.
 The tunings run as a PipeWire filter chain in its own process (`ghelper-linux-speakers-filter.service`, config in `~/.config/ghelper-linux/speakers-filter.conf`). It is a WirePlumber *smart filter*: the speakers stay your default output and the volume keys keep working. On the headphone jack the daemon bypasses the filter, so headphones get the plain signal.
 
 > [!NOTE]
-> Tuned and Bass were tuned by ear and measured on a GU605CW. On the G14 (GA403) and the AMD G16 (GA605) the fix is the same, but the tunings are untested on hardware: adjust them with the equaliser.
+> Tuned and Bass were tuned by ear and measured on a GU605CW. The G14 (GA403) has its own Tuned and Bass, taken from the Dolby tuning Windows uses and tested on a GA403WR. On the AMD G16 (GA605) the fix is the same, but the tunings are untested on hardware: adjust them with the equalizer.
 
 ## Equalizer window
 

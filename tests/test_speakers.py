@@ -420,8 +420,14 @@ def test_ga403_dolby_tuning_and_pcm_pin(fake, tmp_path):
 
     sink = sp.find_sink(fake.sinks)
     sink.soft_mixer = True
-    sp.pin_levels(fake, sink)
-    assert ("amixer", "-c", sink.card, "-q", "sset", "PCM", "0dB") in fake.calls
+    pcm = ("amixer", "-c", sink.card, "-q", "sset", "PCM", "0dB")
+    sp.pin_levels(fake, sink, model_name="ROG Zephyrus G14 GA403WR_GA403WR")
+    assert pcm in fake.calls
+    # the G16s keep their PCM level: their tuning was made with it as it is
+    for model in ("ROG Zephyrus G16 GU605CW_GU605CW", "ROG Zephyrus G16 GA605WV_GA605WV"):
+        fake.calls.clear()
+        sp.pin_levels(fake, sink, model_name=model)
+        assert fake.calls and pcm not in fake.calls
 
 
 def test_daemon_force_pin_and_service_is_enabled(fake, tmp_path, monkeypatch):
@@ -434,7 +440,7 @@ def test_daemon_force_pin_and_service_is_enabled(fake, tmp_path, monkeypatch):
     assert sp.daemon_step(fake, last, force_pin=False) == last
     assert not any(c[0] == "amixer" for c in fake.calls)
     assert sp.daemon_step(fake, last, force_pin=True) == last
-    assert any(c[0] == "amixer" and "0dB" in c for c in fake.calls)
+    assert any(c[0] == "amixer" and "Master" in c for c in fake.calls)
 
     # SpeakersService only restarts ghelper-linux-speakers.service when enabled
     unit = tmp_path / "systemd" / "user" / sp.DAEMON_UNIT

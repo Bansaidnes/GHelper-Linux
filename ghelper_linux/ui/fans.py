@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QHBoxLayout, 
                                QVBoxLayout, QWidget)
 
 from .. import config
-from ..backend import asusd, nvgpu, power, ryzen, sensors
+from ..backend import asusd, gfx, nvgpu, power, ryzen, sensors
 from ..controller import CPU_LIMITS  # noqa: F401 - kept for callers importing it from here
 from . import theme
 from .theme import RButton, TrackBar, apply_check, combo, fans_title, px, tip
@@ -823,8 +823,9 @@ class FansWindow(QWidget):
             self.ctl.rename_mode(self.mode, self.combo_mode.currentText())
         self.fill_modes()
 
-    def _update_gpu_tab(self):
-        has_gpu = (not self.ctl.gpu_off()) and (
+    def _update_gpu_tab(self, off: bool | None = None):
+        self._gpu_tab_off = self.ctl.gpu_off() if off is None else off
+        has_gpu = (not self._gpu_tab_off) and (
             nvgpu.gpu_present() or any(power.resolve(k, self.armoury) for k in power.GPU_KEYS)
         )
         self.btn_gpu.setVisible(has_gpu)
@@ -855,12 +856,14 @@ class FansWindow(QWidget):
 
     def check_mode(self):
         if self.calib is None and not self.combo_mode.isEditable() and QApplication.mouseButtons() == Qt.NoButton:
-            self._update_gpu_tab()
+            off = gfx.last_mode() == "eco"      # the tray keeps it current; asking cardwired every second fills its log
+            if off != self._gpu_tab_off:
+                self._update_gpu_tab(off)
             if self.mode != self._shown_mode:
                 self.init_all()
 
     def after_apply(self):
-        res = self.ctl.fans_result
+        res = "\n".join(r for r in (self.ctl.fans_result, self.ctl.power_result) if r)
         if res and self.calib is None:
             self.result(res)
         elif not res and self._shown_error and self.lab_result.text() == self._shown_error:

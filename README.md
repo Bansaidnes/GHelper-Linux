@@ -105,7 +105,7 @@ Backends are tried in order: **asusd** (asusctl) over D-Bus, then the **kernel's
 | AMD power limits, CPU temp limit, Curve Optimizer | `ryzenadj` through the root helper, re-applied on resume |
 | NVIDIA clock offsets and clock lock | NVML through the root helper |
 | Eco / Standard / Optimized / Ultimate | cardwire (required); Ultimate: `gpu_mux_mode` |
-| Refresh rate (Auto / low / high), Overdrive, MiniLED, FHD/UHD, HDR | KDE (kscreen-doctor), GNOME (Mutter DisplayConfig), wlroots (wlr-randr), X11 (xrandr); asus-armoury |
+| Refresh rate (Auto / low / high), Overdrive, MiniLED, FHD/UHD, HDR | KDE (kscreen-doctor), GNOME (Mutter DisplayConfig), Niri (niri msg), wlroots (wlr-randr), X11 (xrandr); asus-armoury |
 | Gamut (Native / sRGB / DCI-P3), colour temperature, Eyecare | ICC profiles generated from the panel's EDID, applied via KDE or colord; Night Light |
 | Aura keyboard modes per family, per-key Custom, zones, power states | asusd Aura, else `kbd_rgb_mode` (TUF/Vivobook), else hidraw 0x5D |
 | Software lighting: Heatmap, GPU mode, Battery, Audio, Ambient (X11) | lighting service; audio through PipeWire/PulseAudio `parec` |

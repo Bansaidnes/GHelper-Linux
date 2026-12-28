@@ -70,6 +70,8 @@ Auto Apply values are written again after a mode switch, at start-up, when you p
 
 On an AMD laptop that does not expose the ASUS power limit attributes in firmware, the PL1, PL2 and fPPT sliders still appear, and their values go through `ryzenadj` (`--stapm-limit`, `--slow-limit`, `--fast-limit`). The limits are applied only when all three are inside the model's range. See [Power limits](features/fans-and-power.md#power-limits).
 
+On an AMD laptop that does expose them, `ryzenadj` is used only for limits at or below the firmware's minimum, down to 5 W.
+
 ## Intel undervolting is not available
 
 G-Helper Linux has no undervolting for Intel CPUs. Upstream G-Helper only undervolts AMD, and the voltage control on current Intel CPUs is locked, so there is nothing for the app to write. On Intel laptops the Advanced tab is not shown.

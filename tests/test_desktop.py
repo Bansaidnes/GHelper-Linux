@@ -310,9 +310,8 @@ def test_niri_color_temp_and_eyecare(monkeypatch, tmp_path):
         def __init__(self, argv, **_kw):
             self.argv = list(argv)
             self.terminated = False
+            self.stdin = self.stdout = self.stderr = self
             self.closed = 0
-            self.stdout = self
-            self.stderr = self
             spawned.append(self)
 
         def poll(self):
@@ -326,6 +325,9 @@ def test_niri_color_temp_and_eyecare(monkeypatch, tmp_path):
 
         def readline(self):
             return "ok\n"
+
+        def read(self):
+            return ""
 
         def close(self):
             self.closed += 1
@@ -365,6 +367,49 @@ def test_niri_color_temp_and_eyecare(monkeypatch, tmp_path):
     assert vc_nl.plan(cv.EYECARE, cv.DEFAULT_TEMP, cv.GAMUT_NATIVE) == {"profile": None, "night_light": cv.EYECARE_K}
     vc.apply(cv.DISABLED, cv.DEFAULT_TEMP, cv.GAMUT_NATIVE)
     assert spawned[1].terminated and d._gamma_proc is None
+
+
+def test_niri_turns_the_screen_off(monkeypatch):
+    from ghelper_linux.backend import toggles
+    ran = []
+    monkeypatch.setattr(toggles, "_desktop", lambda: "niri")
+    monkeypatch.setattr(toggles, "_run", lambda argv, *a, **kw: ran.append(argv) or "")
+    toggles.screen_off()
+    assert ran == [["niri", "msg", "action", "power-off-monitors"]]
+
+
+def gamma_script(monkeypatch, tmp_path, body):
+    exe = tmp_path / "ghelper-gamma"
+    exe.write_text("#!/bin/sh\n" + body)
+    exe.chmod(0o755)
+    monkeypatch.setattr(niri, "GAMMA_CANDIDATES", [exe])
+    d = Niri()
+    monkeypatch.setattr(d, "panel", lambda: "eDP-1")
+    return d
+
+
+def test_niri_gamma_helper_that_says_nothing_or_fails(monkeypatch, tmp_path):
+    import time
+    d = gamma_script(monkeypatch, tmp_path, "exec sleep 60\n")
+    t = time.monotonic()
+    with pytest.raises(DisplayError, match="failed to apply"):
+        d.set_night_light(5000)
+    assert time.monotonic() - t < 6 and d._gamma_proc is None and not d._gamma_lock.locked()
+    d = gamma_script(monkeypatch, tmp_path, "echo 'gamma control failed or revoked' >&2\nexit 1\n")
+    with pytest.raises(DisplayError, match="revoked"):
+        d.set_night_light(5000)
+
+
+def test_niri_gamma_helper_sees_the_app_die(monkeypatch, tmp_path):
+    """Its stdin is a pipe only the app holds: killed, crashed or quit, the helper gets end of file and exits."""
+    d = gamma_script(monkeypatch, tmp_path, "echo ok\ncat >/dev/null\n")
+    d.set_night_light(5000)
+    proc = d._gamma_proc
+    assert proc.poll() is None
+    proc.stdin.close()                          # what the kernel does when the app is gone
+    assert proc.wait(timeout=5) == 0
+    d.set_night_light(None)
+    assert d._gamma_proc is None
 
 
 # ---------------------------------------------------------------- wlroots
