@@ -3,7 +3,9 @@ the sub-windows, and the ASUS hotkey actions."""
 from __future__ import annotations
 
 import logging
+import os
 import sys
+import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication
@@ -22,6 +24,30 @@ log = logging.getLogger("ghelper")
 SOCKET = ipc.NAME
 
 
+_portal_dark: list = [0.0, None]        # [monotonic_ts, bool|None]: avoid a D-Bus round-trip on every 2 s tray tick
+
+
+def _portal_color_scheme() -> bool | None:
+    if os.environ.get("GHELPER_SYSFS_ROOT") or os.environ.get("GHELPER_OFFLINE"):
+        return None
+    now = time.monotonic()
+    if now - _portal_dark[0] < 30.0:
+        return _portal_dark[1]
+    res = None
+    try:
+        import dbus
+        bus = dbus.SessionBus()
+        obj = bus.get_object("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", introspect=False)
+        val = int(obj.get_dbus_method("Read", "org.freedesktop.portal.Settings")(
+            "org.freedesktop.appearance", "color-scheme", timeout=0.5))
+        if val in (1, 2):
+            res = val == 1
+    except Exception:  # noqa: BLE001
+        pass
+    _portal_dark[0], _portal_dark[1] = now, res
+    return res
+
+
 def is_dark() -> bool:
     """Dark system theme (CheckSystemDarkModeStatus): picks the light B/W tray icons."""
     from PySide6.QtCore import Qt
@@ -32,6 +58,9 @@ def is_dark() -> bool:
             return scheme == Qt.ColorScheme.Dark
     except AttributeError:
         pass
+    portal = _portal_color_scheme()
+    if portal is not None:
+        return portal
     return QGuiApplication.palette().window().color().lightness() < 128
 
 
@@ -68,8 +97,8 @@ class App:
         from .ui.settings import SettingsWindow
         # fans/extra/slash/updates/matrix/handheld/mouse/overlay windows are managed by the main window
         self.main = SettingsWindow(self.ctl, quit_app=self.quit, autostart=self.autostart,
-                                   window_icon=theme.icon("standard.ico"))
-        self.main.setWindowIcon(theme.icon("standard.ico"))
+                                   window_icon=theme.icon("app.png"))
+        self.main.setWindowIcon(theme.icon("app.png"))
         self.main.toggle_overlay = self.toggle_overlay
         from .ui.setup_prompt import AppImageSetup
         self.setup = AppImageSetup(self.ctl, self.main)      # AppImage: user files now, root files when shown
@@ -328,7 +357,8 @@ class App:
             self._was_eco = real == "eco"
         cfg = self.ctl.cfg
         gpu = tray.effective_gpu_mode(real, base, bool(cfg.get("icon_mode")))
-        state = (gpu, bool(cfg.get("bw_icon")), is_dark())
+        bw = bool(cfg.get("bw_icon"))
+        state = (gpu, bw, is_dark() if bw else False)
         if state != self._icon_state:
             self._icon_state = state
             self.tray.setIcon(theme.icon(tray.icon_file(*state)))
@@ -474,7 +504,7 @@ def run_gui(show: bool) -> int:
     qapp.setApplicationName("G-Helper Linux")
     qapp.setQuitOnLastWindowClosed(False)
     qapp.setStyleSheet(theme.QSS)
-    qapp.setWindowIcon(theme.icon("standard.ico"))
+    qapp.setWindowIcon(theme.icon("app.png"))
     if not QSystemTrayIcon.isSystemTrayAvailable():
         show = True
     app = App(qapp)

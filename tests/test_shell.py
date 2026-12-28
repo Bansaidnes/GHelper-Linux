@@ -852,3 +852,23 @@ t = threading.Thread(target=lambda: 1 / 0, name="job"); t.start(); t.join()
     assert "quiet line" not in r.stderr                       # the journal keeps to warnings
     text = (tmp_path / "ghelper-linux" / "app.log").read_text()
     assert "INFO quiet line" in text and "in thread job" in text and "ZeroDivisionError" in text
+
+
+def test_app_icon_untinted_and_is_dark_portal_fallback(monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    from ghelper_linux import app as appmod
+    from ghelper_linux.ui import theme
+
+    qapp = QApplication.instance() or QApplication([])
+    img = theme.icon("app.png").pixmap(256, 256).toImage()
+    assert (img.width(), img.height()) == (256, 256)
+    colors = {img.pixelColor(x, y).getRgb()[:3]
+              for x in range(0, 256, 16) for y in range(0, 256, 16) if img.pixelColor(x, y).alpha() > 200}
+    assert len(colors) > 2
+
+    monkeypatch.setattr(qapp.styleHints(), "colorScheme", lambda: Qt.ColorScheme.Unknown)
+    monkeypatch.setattr(appmod, "_portal_color_scheme", lambda: True)
+    assert appmod.is_dark() is True
+    monkeypatch.setattr(appmod, "_portal_color_scheme", lambda: False)
+    assert appmod.is_dark() is False
