@@ -691,3 +691,40 @@ def test_slider_queue_keeps_order_and_only_the_newest_value():
         time.sleep(0.002)
     assert ran == ["first", 3]
     assert done[0] == 3 and isinstance(done[1], ZeroDivisionError)
+
+
+def test_sub_minimum_cpu_power_limits_use_ryzenadj(ctl, monkeypatch):
+    from ghelper_linux.backend.asusd import Limit
+    c = ctl(product="ROG Zephyrus G14 GA403WR_GA403WR")
+    fw = {"ppt_pl1_spl": Limit("ppt_pl1_spl", 15, 15, 80, 80),
+          "ppt_pl2_sppt": Limit("ppt_pl2_sppt", 25, 25, 80, 80),
+          "ppt_pl3_fppt": Limit("ppt_pl3_fppt", 35, 35, 80, 80)}
+    monkeypatch.setattr(c.armoury, "keys", lambda: list(fw))
+    monkeypatch.setattr(c.armoury, "get", lambda k: fw[k])
+
+    # Intel / no ryzenadj: firmware floor is preserved
+    monkeypatch.setattr(ryzen, "available", lambda: False)
+    assert c.limit_range("ppt_pl1_spl") == (15, 80, 80)
+
+    # AMD with ryzenadj: slider floor drops to model minimum (5W), sub-min limits apply via ryzenadj
+    monkeypatch.setattr(ryzen, "available", lambda: True)
+    applied = []
+    monkeypatch.setattr(ryzen, "apply", lambda **kw: applied.append(kw) or "")
+    assert c.limit_range("ppt_pl1_spl") == (5, 80, 80)
+
+    config.mode_cfg(c.cfg, "silent")["limits"] = {"ppt_pl1_spl": 0, "ppt_pl2_sppt": 14, "ppt_pl3_fppt": 15}
+    c.set_power("silent")
+    assert applied == [{"stapm": 5, "slow": 14, "fast": 15}]
+    assert c.custom_power == 5
+
+    # Above firmware floor: ryzenadj is not invoked
+    applied.clear()
+    config.mode_cfg(c.cfg, "balanced")["limits"] = {"ppt_pl1_spl": 35, "ppt_pl2_sppt": 45, "ppt_pl3_fppt": 45}
+    c.set_power("balanced")
+    assert applied == []
+
+    # Failure (e.g. Kernel Lockdown) surfaces in fans_result
+    monkeypatch.setattr(ryzen, "apply", lambda **kw: (_ for _ in ()).throw(RuntimeError("lockdown")))
+    config.mode_cfg(c.cfg, "silent")["limits"] = {"ppt_pl1_spl": 10}
+    c.set_power("silent")
+    assert "ryzenadj" in c.fans_result

@@ -438,6 +438,8 @@ def validate_ryzenadj(args):
             raise WriteRefused(f"flag not allowed: {flag}")
         if not INT_RE.fullmatch(val):
             raise WriteRefused(f"{flag} needs an integer value")
+        if flag.endswith("-limit") and not 1000 <= int(val) <= 250000:
+            raise WriteRefused(f"{flag} out of range (1000..250000 mW)")
         out.append(f"{flag}={val}")
     return out
 
