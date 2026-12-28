@@ -72,7 +72,7 @@ done
 
 echo "== app"
 cp -r "$SRC/ghelper_linux" "$SRC/helper" "$SRC/install.sh" "$SRC/LICENSE" "$APP/"
-mkdir -p "$APP/packaging" "$APP/idle-helper"
+mkdir -p "$APP/packaging" "$APP/idle-helper" "$APP/gamma-helper"
 cp "$SRC"/packaging/*.rules "$SRC"/packaging/*.service "$SRC"/packaging/*.desktop "$APP/packaging/"
 cp -r "$SRC/packaging/kde" "$APP/packaging/"           # ghelper-linux --xgm-kde
 find "$APP" -name __pycache__ -prune -exec rm -rf {} +
@@ -80,6 +80,10 @@ cp -r "$SRC/idle-helper" "$WORK/idle"
 make -s -C "$WORK/idle" clean
 make -s -C "$WORK/idle"
 install -m755 "$WORK/idle/ghelper-idle" "$APP/idle-helper/ghelper-idle"
+cp -r "$SRC/gamma-helper" "$WORK/gamma"
+make -s -C "$WORK/gamma" clean
+make -s -C "$WORK/gamma"
+install -m755 "$WORK/gamma/ghelper-gamma" "$APP/gamma-helper/ghelper-gamma"
 echo "../../../../share/ghelper-linux" > "$SITE/ghelper-linux.pth"
 "$PY" -m compileall -q "$APP/ghelper_linux" "$APPDIR/usr/python/lib/python$PY_VER"
 

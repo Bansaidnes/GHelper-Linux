@@ -118,6 +118,12 @@ if [[ -x "$ROOT/idle-helper/ghelper-idle" ]]; then
 else
   echo "note: idle helper not built (needs make, gcc and wayland headers): the keyboard backlight timeout stays off"
 fi
+if [[ -z $APPIMAGE ]] && have make && have gcc; then make -s -C "$ROOT/gamma-helper" 2>/dev/null || true; fi
+if [[ -x "$ROOT/gamma-helper/ghelper-gamma" ]]; then
+  install -Dm755 "$ROOT/gamma-helper/ghelper-gamma" "$HOME/.local/lib/ghelper-linux/ghelper-gamma"
+else
+  echo "note: gamma helper not built (needs make, gcc and wayland headers): Niri color temperature stays off"
+fi
 FIRST=1; [[ -e $BIN ]] && FIRST=0      # an update keeps what you changed: autostart, the charge unit, shortcut keys
 mkdir -p "$(dirname "$BIN")" "$APPS" "$(dirname "$ICON")"
 if [[ -n $APPIMAGE ]]; then

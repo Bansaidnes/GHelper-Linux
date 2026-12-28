@@ -296,6 +296,77 @@ def test_niri_edge_cases(monkeypatch):
         Niri().refresh_rates()
 
 
+def test_niri_color_temp_and_eyecare(monkeypatch, tmp_path):
+    from ghelper_linux.backend import color_visual as cv
+    exe = tmp_path / "ghelper-gamma"
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
+    monkeypatch.setattr(niri, "GAMMA_CANDIDATES", [exe])
+
+    spawned = []
+
+    class FakeProc:
+        def __init__(self, argv, **_kw):
+            self.argv = list(argv)
+            self.terminated = False
+            self.closed = 0
+            self.stdout = self
+            self.stderr = self
+            spawned.append(self)
+
+        def poll(self):
+            return 0 if self.terminated else None
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return 0
+
+        def readline(self):
+            return "ok\n"
+
+        def close(self):
+            self.closed += 1
+
+    class FakeSel:
+        def register(self, *_a): pass
+        def select(self, timeout=None): return [True]
+        def close(self): pass
+
+    monkeypatch.setattr(niri.subprocess, "Popen", FakeProc)
+    monkeypatch.setattr(niri.selectors, "DefaultSelector", FakeSel)
+
+    d = Niri()
+    monkeypatch.setattr(d, "panel", lambda: "eDP-1")
+    assert d.night_light_supported() and d.color_temp_supported() and not d.icc_supported()
+
+    vc = cv.VisualControl(lambda: d, store=cv.DictStore())
+    assert vc.available()
+    assert list(vc.gamut_modes()) == [cv.GAMUT_NATIVE]
+    assert vc.plan(cv.DEFAULT, 30, cv.GAMUT_NATIVE) == {"profile": None, "night_light": 5200}
+    assert vc.plan(cv.DEFAULT, 70, cv.GAMUT_NATIVE) == {"profile": None, "night_light": 7800}
+    assert vc.plan(cv.EYECARE, cv.DEFAULT_TEMP, cv.GAMUT_NATIVE) == {"profile": None, "night_light": cv.EYECARE_K}
+    assert vc.plan(cv.DISABLED, 30, cv.GAMUT_NATIVE) == {"profile": None, "night_light": None}
+
+    vc.apply(cv.DEFAULT, 30, cv.GAMUT_NATIVE)
+    assert len(spawned) == 1 and spawned[0].argv[:2] == [str(exe), "eDP-1"] and spawned[0].closed == 2
+    vc.apply(cv.EYECARE, cv.DEFAULT_TEMP, cv.GAMUT_NATIVE)
+    assert spawned[0].terminated and len(spawned) == 2
+
+    # Non-ICC desktops with Night Light only (GNOME without colord, KDE < 6.4) must not hijack Night Light for cool temps
+    class NightLightOnly(Desktop):
+        def panel(self): return "eDP-1"
+        def night_light_supported(self): return True
+
+    vc_nl = cv.VisualControl(lambda: NightLightOnly(), store=cv.DictStore())
+    assert vc_nl.plan(cv.DEFAULT, 70, cv.GAMUT_NATIVE) == {"profile": ("native", 7800), "night_light": None}
+    assert vc_nl.plan(cv.EYECARE, cv.DEFAULT_TEMP, cv.GAMUT_NATIVE) == {"profile": None, "night_light": cv.EYECARE_K}
+    vc.apply(cv.DISABLED, cv.DEFAULT_TEMP, cv.GAMUT_NATIVE)
+    assert spawned[1].terminated and d._gamma_proc is None
+
+
 # ---------------------------------------------------------------- wlroots
 def test_wlr_randr(monkeypatch):
     f = fake(monkeypatch, {("wlr-randr", "--json"): data("wlr-randr.json"), ("wlr-randr", "--output"): ""})

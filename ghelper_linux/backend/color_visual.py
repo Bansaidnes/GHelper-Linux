@@ -162,6 +162,9 @@ class VisualControl:
                 night = EYECARE_K
             else:
                 kelvin = EYECARE_K
+        elif kelvin is not None and not d.icc_supported() and d.color_temp_supported():
+            night = kelvin
+            kelvin = None
         if g == "native" and kelvin is None:
             return {"profile": None, "night_light": night}
         return {"profile": (g, kelvin), "night_light": night}
