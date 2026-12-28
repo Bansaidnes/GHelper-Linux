@@ -145,12 +145,7 @@ SH
 fi
 chmod +x "$BIN"
 sed "s|@BIN@|$BIN|g" "$ROOT/packaging/ghelper-linux.desktop" > "$APPS/ghelper-linux.desktop"
-QT_QPA_PLATFORM=offscreen "$PY" - "$ROOT/ghelper_linux/ui/icons/standard.ico" "$ICON" <<'PY' || echo "note: could not render the app icon"
-import sys
-from PySide6.QtGui import QGuiApplication, QIcon
-app = QGuiApplication([])
-QIcon(sys.argv[1]).pixmap(256, 256).save(sys.argv[2])
-PY
+install -Dm644 "$ROOT/ghelper_linux/ui/icons/app.png" "$ICON"
 if (( FIRST )); then
 mkdir -p "$CONF/autostart"
 cat > "$CONF/autostart/ghelper-linux.desktop" <<DESK
