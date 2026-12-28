@@ -162,6 +162,25 @@ def test_snapshot_amd_igpu_fallback(model):
     assert s.usb_c and not s.on_battery
 
 
+def test_amd_uma_igpu_flagged_as_igpu(tmp_path, monkeypatch):
+    """AMD APU without boot_vga (class 0x038000, bus != 00) is an iGPU via sysfs `uma`, labelled iGPU in UI/tray."""
+    from ghelper_linux import tray
+    dev = tmp_path / "sys/bus/pci/devices/0000:65:00.0"
+    (dev / "uma").mkdir(parents=True)
+    (dev / "hwmon/hwmon1").mkdir(parents=True)
+    (dev / "class").write_text("0x038000\n")
+    (dev / "vendor").write_text("0x1002\n")
+    (dev / "hwmon/hwmon1/temp1_input").write_text("43000\n")
+    monkeypatch.setattr("ghelper_linux.sysfs.ROOT", str(tmp_path))
+
+    assert pci.dgpu() is None and pci.igpu() is not None and pci.igpu().bdf == "0000:65:00.0"
+    r = sensors.gpu_reading()
+    assert r.temp == 43 and r.igpu is True
+    snap = sensors.Sensors().read(r)
+    assert snap.gpu_is_igpu is True
+    assert "iGPU: 43°C" in tray.tooltip("Silent", "eco", snap)
+
+
 def test_suspended_nvidia_not_woken(model):
     model("amd_ga403")  # NVIDIA dGPU runtime-suspended
     with mock.patch.object(sensors, "_nvidia", side_effect=AssertionError("woke dGPU")):

@@ -383,8 +383,8 @@ class FansWindow(QWidget):
         self.pages.addWidget(self._build_advanced())
         root.addWidget(left_w)
         root.addWidget(self._build_fans(), 1)
-        # the GPU tab only for an NVIDIA dGPU or ASUS GPU power attributes (Fans.InitGPU hides it otherwise)
-        self.btn_gpu.setVisible(nvgpu.gpu_present() or any(power.resolve(k, self.armoury) for k in power.GPU_KEYS))
+        # the GPU tab only when the dGPU is active (hidden in Eco mode, matching Windows G-Helper)
+        self._update_gpu_tab()
         self.btn_adv.setVisible(self.amd)              # buttonAdvanced.Visible = CpuInfo.IsAMD
         self.show_tab(0)
         self._gpu_info_loaded = False
@@ -823,9 +823,18 @@ class FansWindow(QWidget):
             self.ctl.rename_mode(self.mode, self.combo_mode.currentText())
         self.fill_modes()
 
+    def _update_gpu_tab(self):
+        has_gpu = (not self.ctl.gpu_off()) and (
+            nvgpu.gpu_present() or any(power.resolve(k, self.armoury) for k in power.GPU_KEYS)
+        )
+        self.btn_gpu.setVisible(has_gpu)
+        if not has_gpu and self.pages.currentIndex() == 1:
+            self.show_tab(0)
+
     def init_all(self):
         """Fans.InitAll for the current mode."""
         self._shown_mode = self.mode
+        self._update_gpu_tab()
         self.fill_modes()
         self.init_fans()
         self.init_power()
@@ -846,6 +855,7 @@ class FansWindow(QWidget):
 
     def check_mode(self):
         if self.calib is None and not self.combo_mode.isEditable() and QApplication.mouseButtons() == Qt.NoButton:
+            self._update_gpu_tab()
             if self.mode != self._shown_mode:
                 self.init_all()
 

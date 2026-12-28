@@ -509,6 +509,8 @@ class Controller:
         except Exception:  # noqa: BLE001
             return []
 
+    _RYZEN_PPT = {"ppt_pl1_spl": "stapm", "ppt_pl2_sppt": "slow", "ppt_pl3_fppt": "fast", "ppt_apu_sppt": "apu_slow"}
+
     def limit_range(self, key: str) -> tuple[int, int, int]:
         """(min, max, default) for a canonical limit key: firmware attribute, else model.Limits."""
         if key == "nv_tgp" and self.raw_tgp() == "raw":
@@ -518,7 +520,10 @@ class Controller:
             try:
                 lim = self.armoury.get(attr)
                 if lim.max > 0:
-                    return lim.min, lim.max, lim.default
+                    lo = lim.min
+                    if key in self._RYZEN_PPT and ryzen.available():
+                        lo = min(lo, power.model_range(key, self.model.limits)[0])
+                    return lo, lim.max, lim.default
             except Exception:  # noqa: BLE001
                 pass
         return power.model_range(key, self.model.limits)
@@ -566,20 +571,41 @@ class Controller:
                 except Exception as e:  # noqa: BLE001
                     log.warning("ryzenadj power: %s", e)
             return
+        ryzen_override, ryzen_kw = False, {}
         for key in power.CPU_KEYS:
             v = values.get(key)
-            if v is None or not power.resolve(key, keys):
+            attr = power.resolve(key, keys)
+            if v is None or not attr:
                 continue
             if key == "ppt_pl2_sppt" and lim.get(key) is None and not all_amd:
                 continue            # not set by the user for this mode
             if key == "ppt_pl3_fppt" and lim.get(key) is None:
                 continue
+            val = int(v)
+            if key in self._RYZEN_PPT and ryzen.available():
+                lo, hi, _ = power.model_range(key, self.model.limits)
+                cval = max(lo, min(hi, val))
+                ryzen_kw[self._RYZEN_PPT[key]] = cval
+                try:
+                    fw_min = self.armoury.get(attr).min
+                    if fw_min > 0 and cval < fw_min:
+                        ryzen_override = True
+                except Exception:  # noqa: BLE001
+                    pass
             try:
-                self.set_limit(key, int(v))
+                self.set_limit(key, val)
                 if key == "ppt_pl1_spl" or (all_amd and key == "ppt_apu_sppt"):
-                    self.custom_power = int(v)
+                    self.custom_power = val
             except Exception as e:  # noqa: BLE001
                 log.warning("limit %s: %s", key, e)
+        if ryzen_override and ryzen_kw:
+            try:
+                ryzen.apply(**ryzen_kw)
+                if "stapm" in ryzen_kw:
+                    self.custom_power = ryzen_kw["stapm"]
+            except Exception as e:  # noqa: BLE001
+                log.warning("ryzenadj sub-min power: %s", e)
+                self.fans_result = f"Sub-min power limit failed (ryzenadj): {e}"
 
     def set_gpu_power(self, mode: str):
         """ModeControl.SetGPUPower: TGP, Dynamic Boost, Thermal Target (applied whenever saved). Not in Eco: each

@@ -391,6 +391,9 @@ class Desktop:
     def night_light_supported(self) -> bool:
         return False
 
+    def color_temp_supported(self) -> bool:
+        return False
+
     def set_night_light(self, kelvin: int | None, restore: dict | None = None) -> dict | None:
         """Constant Night Light at `kelvin` (returns the previous settings), or None to put `restore` back."""
         raise DisplayError(f"Night Light is not supported on {self.name}")

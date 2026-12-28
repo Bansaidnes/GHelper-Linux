@@ -441,7 +441,8 @@ class GpuSection(Section):
             # the dock's GPU; its fan speed has no Linux interface, and the laptop's GPU fan is idle meanwhile
             self.lab_gpu.setText(f"XG Mobile{gpu}")
         else:
-            self.lab_gpu.setText(f"GPU{gpu}  Fan: {self.win.fan_text(s.gpu_fan_rpm)}")
+            label = "iGPU" if getattr(s, "gpu_is_igpu", False) else "GPU"
+            self.lab_gpu.setText(f"{label}{gpu}  Fan: {self.win.fan_text(s.gpu_fan_rpm)}")
 
     def set_gpu(self, m):
         """Confirmation here, on the GUI thread; the switch on a worker (the firmware path asks for the password

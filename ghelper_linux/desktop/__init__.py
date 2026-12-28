@@ -1,6 +1,6 @@
 """Desktop abstraction layer. `desktop.get()` returns the cached Desktop for this session.
 
-Override detection with GHELPER_DESKTOP=kde|gnome|wlroots|x11|generic."""
+Override detection with GHELPER_DESKTOP=kde|gnome|niri|wlroots|x11|generic."""
 from __future__ import annotations
 
 import os
@@ -10,7 +10,7 @@ import threading
 
 from .base import Desktop
 
-NAMES = ("kde", "gnome", "wlroots", "x11", "generic")
+NAMES = ("kde", "gnome", "niri", "wlroots", "x11", "generic")
 WLROOTS_DESKTOPS = {"sway", "swayfx", "hyprland", "river", "labwc", "wayfire", "dwl", "wlroots", "scroll", "mango"}
 
 _lock = threading.Lock()
@@ -29,6 +29,8 @@ def detect(env=None, have=shutil.which) -> str:
         return "kde"
     if any(t.startswith("gnome") for t in cur):
         return "gnome"
+    if "niri" in cur or env.get("NIRI_SOCKET"):
+        return "niri"
     if cur & WLROOTS_DESKTOPS or env.get("SWAYSOCK") or env.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return "wlroots"
     if wayland:
@@ -45,6 +47,9 @@ def create(name: str) -> Desktop:
     if name == "gnome":
         from .gnome import GNOME
         return GNOME()
+    if name == "niri":
+        from .niri import Niri
+        return Niri()
     if name == "wlroots":
         from .wlroots import Wlroots
         return Wlroots()

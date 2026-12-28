@@ -9,3 +9,4 @@ from . import xgm  # noqa: F401 - XG Mobile dock handshake and light
 from . import gpu_watch  # noqa: F401 - dGPU kept awake on battery, dGPU fell off the bus
 from . import games  # noqa: F401 - performance mode while a game runs
 from . import mode_watch  # noqa: F401 - Fn+F5 and other mode changes made outside the app
+from . import speakers  # noqa: F401 - re-pin speaker hardware levels on login and resume
