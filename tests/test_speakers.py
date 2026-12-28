@@ -30,7 +30,8 @@ def test_models():
     for name in ("ROG Zephyrus G16 GU604VY_GU604VY", "ROG Zephyrus G14 GA402XV_GA402XV", "ROG Strix G834JY"):
         assert not sp.model_supported(name)
     assert sp.measured_model("ROG Zephyrus G16 GU605CW_GU605CW")
-    assert not sp.measured_model("ROG Zephyrus G14 GA403UV_GA403UV")
+    assert sp.measured_model("ROG Zephyrus G14 GA403UV_GA403UV")
+    assert not sp.measured_model("ROG Zephyrus G16 GA605WV_GA605WV")
 
 
 def test_presets_match_what_was_tuned_by_ear():
@@ -401,3 +402,60 @@ def test_apply_fails_when_the_card_doesnt_switch_to_stereo(fake, tmp_path, monke
     monkeypatch.setattr(sp.time, "sleep", lambda s: None)
     with pytest.raises(sp.SpeakersError, match="stereo"):
         sp.Speakers("ROG Zephyrus G16 GU605CW", fake, tmp_path, "x").apply("bass", [0.0] * 9, False)
+
+
+def test_ga403_dolby_tuning_and_pcm_pin(fake, tmp_path):
+    """GA403 (2024/2025 G14) uses its Dolby-derived 3-peak preset + loudness boost and pins PCM to 0 dB."""
+    for model in ("ROG Zephyrus G14 GA403WR_GA403WR", "ROG Zephyrus G14 GA403UI"):
+        assert sp.measured_model(model)
+        assert sp.presets_for(model)["tuned"] == [(190.0, 0.9, 2.5), (1650.0, 0.85, 3.0), (6000.0, 0.85, 2.5)]
+    comp, lim_gain = sp.loudness_params("ROG Zephyrus G14 GA403WR_GA403WR")
+    assert comp["mk"] == pytest.approx(3.981) and lim_gain == pytest.approx(1.995)
+
+    spk = sp.Speakers("ROG Zephyrus G14 GA403WR_GA403WR", fake, tmp_path, "x")
+    spk.apply("tuned", [0.0] * 9, True)
+    conf = spk.conf.read_text()
+    assert '"Freq" = 1650.0 "Q" = 0.850 "Gain" = 3.00' in conf
+    assert '"mk" = 3.981' in conf and '"g_in" = 1.995' in conf
+
+    sink = sp.find_sink(fake.sinks)
+    sink.soft_mixer = True
+    sp.pin_levels(fake, sink)
+    assert ("amixer", "-c", sink.card, "-q", "sset", "PCM", "0dB") in fake.calls
+
+
+def test_daemon_force_pin_and_service_is_enabled(fake, tmp_path, monkeypatch):
+    from ghelper_linux.services.speakers import SpeakersService
+
+    # daemon_step(force_pin=True) re-pins even when state key is unchanged
+    fake.sinks[0]["properties"]["api.alsa.soft-mixer"] = "true"
+    last = sp.daemon_step(fake, None)
+    fake.calls.clear()
+    assert sp.daemon_step(fake, last, force_pin=False) == last
+    assert not any(c[0] == "amixer" for c in fake.calls)
+    assert sp.daemon_step(fake, last, force_pin=True) == last
+    assert any(c[0] == "amixer" and "0dB" in c for c in fake.calls)
+
+    # SpeakersService only restarts ghelper-linux-speakers.service when enabled
+    unit = tmp_path / "systemd" / "user" / sp.DAEMON_UNIT
+    unit.parent.mkdir(parents=True)
+    unit.write_text("[Unit]\n")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+
+    calls = []
+    enabled = [False]
+
+    class FakeSys:
+        def run(self, *args):
+            calls.append(args)
+            if "is-enabled" in args:
+                return (0 if enabled[0] else 1), ""
+            return 0, ""
+
+    monkeypatch.setattr(sp, "Sys", FakeSys)
+    SpeakersService._restart_daemon()
+    assert not any("restart" in c for c in calls)
+    calls.clear()
+    enabled[0] = True
+    SpeakersService._restart_daemon()
+    assert any("restart" in c for c in calls)

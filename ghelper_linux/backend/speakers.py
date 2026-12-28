@@ -38,7 +38,7 @@ from pathlib import Path
 log = logging.getLogger("ghelper")
 
 MODELS = ("GA403", "GU605", "GA605")          # Zephyrus G14 2024+, G16 2024+ (Intel), G16 2024+ (AMD)
-MEASURED = ("GU605",)                         # where the presets were tuned by ear
+MEASURED = ("GU605", "GA403")                 # where the presets were measured or extracted from Windows Dolby tuning
 
 FILTER_NAME = "effect_input.ghelper_speakers"
 FILTER_OUT = "effect_output.ghelper_speakers"
@@ -55,6 +55,15 @@ PRESETS: dict[str, list[tuple[float, float, float]]] = {
     "tuned": [(180.0, 1.0, 3.0), (4500.0, 1.1, 4.0)],
     "bass": [(105.0, 1.0, 1.5), (170.0, 1.0, 3.5), (4500.0, 1.1, 4.0)],
 }
+# GA403WR (G14) presets derived from Windows Dolby Atmos DAX3 (DEV_0285_SUBSYS_10431024 audio-optimizer + movie):
+# fills in the 844-2250 Hz vocal/presence band alongside 141-328 Hz upper-bass and 3-11 kHz detail.
+MODEL_PRESETS: dict[str, dict[str, list[tuple[float, float, float]]]] = {
+    "GA403": {
+        "flat": [],
+        "tuned": [(190.0, 0.9, 2.5), (1650.0, 0.85, 3.0), (6000.0, 0.85, 2.5)],
+        "bass": [(140.0, 0.9, 4.0), (1650.0, 0.85, 2.5), (6000.0, 0.85, 2.5)],
+    },
+}
 PEAKS = 3                   # correction peaks in the graph, whatever the preset: unused ones run at 0 dB, so a
                             # preset change is a live parameter change, never a restart
 HIGHPASS_OFF_HZ = 5.0       # Flat: the high-pass parked far below anything a speaker or file holds
@@ -65,7 +74,30 @@ EQ_RANGE = 12               # +- dB
 COMP = {"g_in": 0.794, "al": 0.05, "cr": 3.0, "kn": 0.5, "at": 5.0, "rt": 120.0, "mk": 3.16}
 LIM = {"th": 0.891, "lk": 5.0, "at": 5.0, "rt": 40.0, "mode": 0, "boost": 0}
 LIM_GAIN_LOUD = 1.413       # +3 dB into the limiter with the leveller on, so loud masters stay as loud as before
+# GA403WR Dolby movie loudness: volume-leveler (DRC, target -20 dB) + volmax-boost (+6.0 dB = 1.995x into -1 dB limiter)
+MODEL_LOUDNESS: dict[str, tuple[dict[str, float], float]] = {
+    "GA403": (
+        {"g_in": 1.0, "al": 0.05, "cr": 3.5, "kn": 0.5, "at": 4.0, "rt": 110.0, "mk": 3.981},
+        1.995,
+    ),
+}
 LSP_URI = "http://lsp-plug.in/plugins/lv2/"
+
+
+def presets_for(model_name: str = "") -> dict[str, list[tuple[float, float, float]]]:
+    n = model_name.lower()
+    for prefix, presets in MODEL_PRESETS.items():
+        if prefix.lower() in n:
+            return presets
+    return PRESETS
+
+
+def loudness_params(model_name: str = "") -> tuple[dict[str, float], float]:
+    n = model_name.lower()
+    for prefix, params in MODEL_LOUDNESS.items():
+        if prefix.lower() in n:
+            return params
+    return COMP, LIM_GAIN_LOUD
 
 
 class SpeakersError(Exception):
@@ -424,41 +456,44 @@ def _biquad_db(kind: str, f0: float, q: float, gain: float, f: float, sr: float 
     return 20 * math.log10(max(abs(h), 1e-9))
 
 
-def preset_response(mode: str, f: float) -> float:
+def preset_response(mode: str, f: float, model_name: str = "") -> float:
     """The speaker tuning's gain in dB at f (high-pass and peaks, not the leveller), for drawing it."""
-    if mode not in PRESETS or mode == "flat":
+    presets = presets_for(model_name)
+    if mode not in presets or mode == "flat":
         return 0.0
     db = _biquad_db("highpass", HIGHPASS_HZ, 0.707, 0.0, f)
-    return db + sum(_biquad_db("peaking", f0, q, g, f) for f0, q, g in PRESETS[mode])
+    return db + sum(_biquad_db("peaking", f0, q, g, f) for f0, q, g in presets[mode])
 
 
-def preset_bands(mode: str) -> list[float]:
+def preset_bands(mode: str, model_name: str = "") -> list[float]:
     """The tuning at each equaliser band, so the EQ window can show it under the user's own changes."""
-    return [round(preset_response(mode, b), 1) for b in EQ_BANDS]
+    return [round(preset_response(mode, b, model_name), 1) for b in EQ_BANDS]
 
 
-def pre_gain(mode: str, eq: list[float]) -> float:
+def pre_gain(mode: str, eq: list[float], model_name: str = "") -> float:
     """Linear headroom gain for chains without the limiter: cut by the largest boost so nothing clips."""
-    boost = max([0.0] + [g for _f, _q, g in PRESETS[mode]]) + max([0.0] + list(eq))
+    presets = presets_for(model_name)
+    boost = max([0.0] + [g for _f, _q, g in presets[mode]]) + max([0.0] + list(eq))
     return round(10 ** (-boost / 20), 4)
 
 
-def _correction(mode: str) -> tuple[float, list[tuple[float, float, float]]]:
+def _correction(mode: str, model_name: str = "") -> tuple[float, list[tuple[float, float, float]]]:
     """High-pass frequency and exactly PEAKS peaking filters for a preset (padded with 0 dB peaks)."""
-    peaks = list(PRESETS[mode]) + [(1000.0, 1.0, 0.0)] * (PEAKS - len(PRESETS[mode]))
+    presets = presets_for(model_name)
+    peaks = list(presets[mode]) + [(1000.0, 1.0, 0.0)] * (PEAKS - len(presets[mode]))
     return (HIGHPASS_OFF_HZ if mode == "flat" else HIGHPASS_HZ), peaks
 
 
-def graph(mode: str, eq: list[float], loudness: bool, lv2: bool) -> str:
+def graph(mode: str, eq: list[float], loudness: bool, lv2: bool, model_name: str = "") -> str:
     """The filter.graph block: per channel [pre] -> [high-pass] -> preset peaks -> 9 EQ peaks -> [comp -> lim]."""
     nodes, links = [], []
     chains = {}
     for ch in "LR":
         names = []
         if not lv2:
-            nodes.append(f'{{ type = builtin label = mixer name = pre{ch} control = {{ "Gain 1" = {pre_gain(mode, eq)} }} }}')
+            nodes.append(f'{{ type = builtin label = mixer name = pre{ch} control = {{ "Gain 1" = {pre_gain(mode, eq, model_name)} }} }}')
             names.append((f"pre{ch}", "In 1", "Out"))
-        hp, peaks = _correction(mode)
+        hp, peaks = _correction(mode, model_name)
         nodes.append(_bq(f"hp{ch}", "bq_highpass", hp, 0.707))
         names.append((f"hp{ch}", "In", "Out"))
         for i, (f, q, g) in enumerate(peaks):
@@ -471,9 +506,10 @@ def graph(mode: str, eq: list[float], loudness: bool, lv2: bool) -> str:
             links.append(f'{{ output = "{a}:{ao}" input = "{b}:{bi}" }}')
         chains[ch] = names
     if lv2:
-        comp = dict(COMP, enabled=1 if loudness else 0)
+        comp_base, lim_gain = loudness_params(model_name)
+        comp = dict(comp_base, enabled=1 if loudness else 0)
         nodes.append(_lv2("comp", "compressor_stereo", comp))
-        nodes.append(_lv2("lim", "limiter_stereo", dict(LIM, g_in=LIM_GAIN_LOUD if loudness else 1.0)))
+        nodes.append(_lv2("lim", "limiter_stereo", dict(LIM, g_in=lim_gain if loudness else 1.0)))
         for ch, port in (("L", "l"), ("R", "r")):
             last, _i, out = chains[ch][-1]
             links.append(f'{{ output = "{last}:{out}" input = "comp:in_{port}" }}')
@@ -488,7 +524,7 @@ def graph(mode: str, eq: list[float], loudness: bool, lv2: bool) -> str:
             f"        inputs  = [ {inputs} ]\n        outputs = [ {outputs} ]\n      }}")
 
 
-def filter_conf(sink: str, mode: str, eq: list[float], loudness: bool, lv2: bool) -> str:
+def filter_conf(sink: str, mode: str, eq: list[float], loudness: bool, lv2: bool, model_name: str = "") -> str:
     return f"""# G-Helper Linux speaker tuning (written by the app; edit it from the Speakers > Equalizer window).
 # Runs as its own PipeWire process ({FILTER_UNIT}). A WirePlumber smart filter in front of
 # {sink}. Preset: {mode}.
@@ -506,7 +542,7 @@ context.modules = [
     args = {{
       node.description = "Speakers (G-Helper tuning)"
       media.name       = "Speakers (G-Helper tuning)"
-      {graph(mode, eq, loudness, lv2)}
+      {graph(mode, eq, loudness, lv2, model_name)}
       audio.channels = 2
       audio.position = [ FL FR ]
       capture.props = {{
@@ -532,10 +568,10 @@ def _topology(conf: str) -> list[str]:
     return sorted(re.findall(r"\btype = \w+ (?:label = \w+ )?name = (\w+)", conf))
 
 
-def live_params(mode: str, eq: list[float], loudness: bool, lv2: bool) -> list:
+def live_params(mode: str, eq: list[float], loudness: bool, lv2: bool, model_name: str = "") -> list:
     """`pw-cli set-param <filter> Props { params = [...] }` values for the controls that change without a restart."""
     p: list = []
-    hp, peaks = _correction(mode)
+    hp, peaks = _correction(mode, model_name)
     for ch in "LR":
         p += [f"hp{ch}:Freq", hp]
         for i, (f, q, g) in enumerate(peaks):
@@ -544,10 +580,11 @@ def live_params(mode: str, eq: list[float], loudness: bool, lv2: bool) -> list:
         for ch in "LR":
             p += [f"e{i}{ch}:Gain", float(g)]
     if lv2:
-        p += ["comp:enabled", 1 if loudness else 0, "lim:g_in", LIM_GAIN_LOUD if loudness else 1.0]
+        _comp_base, lim_gain = loudness_params(model_name)
+        p += ["comp:enabled", 1 if loudness else 0, "lim:g_in", lim_gain if loudness else 1.0]
     else:
         for ch in "LR":
-            p += [f"pre{ch}:Gain 1", pre_gain(mode, eq)]
+            p += [f"pre{ch}:Gain 1", pre_gain(mode, eq, model_name)]
     return p
 
 
@@ -732,7 +769,7 @@ class Speakers:
                 self._systemctl("restart", "wireplumber.service")
             if filtered:
                 self._systemctl("enable", FILTER_UNIT)
-                new_conf = filter_conf(sink.name, mode, eq, loudness, lv2)
+                new_conf = filter_conf(sink.name, mode, eq, loudness, lv2, self.model_name)
                 old_conf = self.conf.read_text() if self.conf.exists() else ""
                 # a live update keeps the running filter's target: restart it when the speaker sink changed
                 same_graph = (bool(old_conf) and _topology(old_conf) == _topology(new_conf)
@@ -762,11 +799,11 @@ class Speakers:
         if fid is None or sink is None:
             return False
         lv2 = loudness_available(self.sys)
-        new_conf = filter_conf(sink.name, mode, eq, loudness, lv2)
+        new_conf = filter_conf(sink.name, mode, eq, loudness, lv2, self.model_name)
         old_conf = self.conf.read_text() if self.conf.exists() else ""
         if _topology(old_conf) != _topology(new_conf):
             return False                # the running filter lacks these nodes (lsp-plugins installed since it started)
-        vals = live_params(mode, eq, loudness, lv2)
+        vals = live_params(mode, eq, loudness, lv2, self.model_name)
         body = " ".join(f'"{v}"' if isinstance(v, str) else (str(v) if isinstance(v, int) else f"{v:.4f}")
                         for v in vals)
         rc, _ = self.sys.run("pw-cli", "set-param", str(fid), "Props", f"{{ params = [ {body} ] }}")
@@ -829,6 +866,7 @@ def pin_levels(sys_: Sys, sink: Sink, mic: str = ""):
         return
     mix = lambda *a: sys_.run("amixer", "-c", sink.card, "-q", "sset", *a)  # noqa: E731
     mix("Master", "100%", "unmute")
+    mix("PCM", "0dB")
     if sink.on_headphones:
         mix("Headphone", "100%", "unmute")
         # Unplugging moves the sound to the speakers in hardware at once, while WirePlumber swaps in the speakers'
@@ -849,8 +887,9 @@ def set_bypass(sys_: Sys, fid: int, bypass: bool):
              "Spa:String:JSON")
 
 
-def daemon_step(sys_: Sys, last: tuple | None) -> tuple | None:
-    """One pass: act only when the port, software-volume state or filter node changed since `last`."""
+def daemon_step(sys_: Sys, last: tuple | None, force_pin: bool = False) -> tuple | None:
+    """One pass: act only when the port, software-volume state or filter node changed since `last`
+    (or re-pin hardware levels when `force_pin` is set, e.g. on card/seat return from a greeter)."""
     all_sinks = sinks(sys_)
     sink = find_sink(all_sinks)
     if sink is None:                # card gone (WirePlumber restart, re-probe): re-pin when it comes back
@@ -862,6 +901,8 @@ def daemon_step(sys_: Sys, last: tuple | None) -> tuple | None:
     mic = follow_jack(sys_, sink, last)
     key = (sink.active_port, sink.soft_mixer, fid, mic)
     if key == last:
+        if force_pin and sink.soft_mixer:
+            pin_levels(sys_, sink, mic)
         return last
     if last is not None and "headphone" in str(last[0]) and not sink.on_headphones:
         # unplugged: the port event can come before the speakers' own volume is set; unmuting them at once
@@ -894,7 +935,9 @@ def run_daemon(sys_: Sys | None = None):  # pragma: no cover - long-running loop
             time.sleep(5)
             continue
         for line in proc.stdout:
-            if "on card #" in line or "on sink #" in line:     # not "on sink-input #": every app that plays something
+            if "Event 'change' on card #" in line:
+                last = daemon_step(sys_, last, force_pin=True)
+            elif "on sink #" in line:     # not "on sink-input #": every app that plays something
                 last = daemon_step(sys_, last)
         proc.wait()
         time.sleep(2)                           # pipewire-pulse restarted: resubscribe

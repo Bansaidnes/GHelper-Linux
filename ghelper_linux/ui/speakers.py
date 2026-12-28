@@ -224,7 +224,7 @@ class SpeakersWindow(QWidget):
     def _show(self, mode, eq):
         """Sliders show the whole curve: the tuning at each band plus your own change on top of it."""
         self.shown = mode
-        base = sp.preset_bands(mode) if mode in sp.MODES else [0.0] * len(sp.EQ_BANDS)
+        base = sp.preset_bands(mode, self.spk.model_name) if mode in sp.MODES else [0.0] * len(sp.EQ_BANDS)
         for i, sl in enumerate(self.sliders):
             sl.baseline = base[i]
             sl.blockSignals(True)
