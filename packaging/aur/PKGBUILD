@@ -1,6 +1,6 @@
 # Maintainer: Bansaidnes
 pkgname=ghelper-linux
-pkgver=0.6.2
+pkgver=0.6.3
 pkgrel=1
 pkgdesc="Linux port of G-Helper: control center for ASUS ROG, TUF, Zephyrus, Strix, Flow, Zenbook, Vivobook and ROG Ally"
 arch=('x86_64')
@@ -24,7 +24,7 @@ install=ghelper-linux.install
 build() {
   cd "GHelper-Linux-$pkgver"
   make -C idle-helper
-  [[ ! -d gamma-helper ]] || make -C gamma-helper      # newer than 0.6.2
+  make -C gamma-helper
   QT_QPA_PLATFORM=offscreen python - ghelper_linux/ui/icons/standard.ico ghelper-linux.png <<'PY'
 import sys
 from PySide6.QtGui import QGuiApplication, QIcon
@@ -46,7 +46,7 @@ package() {
 exec python3 -m ghelper_linux "$@"
 SH
   install -Dm755 idle-helper/ghelper-idle "$pkgdir/usr/lib/ghelper-linux/ghelper-idle"
-  [[ ! -d gamma-helper ]] || install -Dm755 gamma-helper/ghelper-gamma "$pkgdir/usr/lib/ghelper-linux/ghelper-gamma"
+  install -Dm755 gamma-helper/ghelper-gamma "$pkgdir/usr/lib/ghelper-linux/ghelper-gamma"
 
   # root helper + polkit policy at the distro path
   install -Dm755 helper/ghelper-linux-helper "$pkgdir/usr/lib/ghelper-linux/ghelper-linux-helper"
@@ -59,12 +59,9 @@ SH
   sed 's|/usr/local/libexec/ghelper-linux-helper|/usr/lib/ghelper-linux/ghelper-linux-helper|g' \
     packaging/ghelper-linux-gpu.service > gpu.service
   install -Dm644 gpu.service "$pkgdir/usr/lib/systemd/system/ghelper-linux-gpu.service"
-  # (0.6.2's tarball doesn't have this unit yet)
-  if [[ -f packaging/ghelper-linux-dgpu-on.service ]]; then
-    sed 's|/usr/local/libexec/ghelper-linux-helper|/usr/lib/ghelper-linux/ghelper-linux-helper|g;s|/usr/local/libexec|/usr/lib/ghelper-linux|g' \
-      packaging/ghelper-linux-dgpu-on.service > dgpu-on.service
-    install -Dm644 dgpu-on.service "$pkgdir/usr/lib/systemd/system/ghelper-linux-dgpu-on.service"
-  fi
+  sed 's|/usr/local/libexec/ghelper-linux-helper|/usr/lib/ghelper-linux/ghelper-linux-helper|g;s|/usr/local/libexec|/usr/lib/ghelper-linux|g' \
+    packaging/ghelper-linux-dgpu-on.service > dgpu-on.service
+  install -Dm644 dgpu-on.service "$pkgdir/usr/lib/systemd/system/ghelper-linux-dgpu-on.service"
   # XG Mobile without a reboot (KWin on the iGPU stays opt-in, per user: /usr/share/ghelper-linux/kde)
   for f in ghelper-linux-xgm@.service 72-ghelper-linux-egpu.rules; do
     sed 's|/usr/local/libexec/ghelper-linux-helper|/usr/lib/ghelper-linux/ghelper-linux-helper|g' "packaging/$f" > "$f"
