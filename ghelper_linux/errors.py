@@ -31,6 +31,11 @@ def advice(e) -> str | None:
     return None
 
 
+def outdated() -> str:
+    """The installed root helper is older than the app."""
+    return f"The app's system files are out of date. Update them with: {_setup_cmd()}"
+
+
 def cancelled(e) -> bool:
     """The polkit password dialog was dismissed."""
     low = str(e).lower()

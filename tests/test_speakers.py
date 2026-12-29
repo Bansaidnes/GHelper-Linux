@@ -217,9 +217,6 @@ def _source(fake, port, ports=("analog-input-internal-mic", "analog-input-headse
                      "ports": [{"name": p} for p in ports], "properties": {"device.name": dev}}]
 
 
-GU605_PORTS = ("analog-input-internal-mic", "analog-input-headset-mic")     # headset-mode patch on the GU605
-
-
 def test_daemon_leaves_the_mic_alone_on_plug_by_default(fake):
     fake.sinks = _sinks()
     _source(fake, "analog-input-internal-mic")
@@ -230,7 +227,7 @@ def test_daemon_leaves_the_mic_alone_on_plug_by_default(fake):
 
 
 def test_daemon_never_moves_to_a_plain_jack_mic(fake):
-    """Without headset mode the jack's plain "Mic" input carries noise, not the headset's mic."""
+    """Without the headset mic fix the jack's mic is silent."""
     fake.sinks = _sinks()
     _source(fake, "analog-input-internal-mic", ("analog-input-internal-mic", "analog-input-mic"))
     last = sp.daemon_step(fake, None)
@@ -239,34 +236,132 @@ def test_daemon_never_moves_to_a_plain_jack_mic(fake):
     assert not any(c[:2] == ("pactl", "set-source-port") for c in fake.calls)
 
 
-def test_daemon_moves_the_mic_to_the_jack_when_headphones_go_in(fake, monkeypatch):
-    """PipeWire ranks the internal mic above the headset's and, under software volume, never sets the capture mux:
-    in headset mode the jack's mic stayed off. Plugging in now selects the headset mic, unplugging the internal
-    mic again. (Off by default until a model's jack mic is known to work.)"""
-    monkeypatch.setattr(sp, "JACK_MICS", ("analog-input-headset-mic",))
-    fake.sinks = _sinks()
-    _source(fake, "analog-input-internal-mic", GU605_PORTS)
+MICS = ("analog-input-internal-mic", "analog-input-mic")
+SOURCE = "alsa_input.pci-0000_00_1f.3.analog-stereo"
+
+
+def _jack(sinks, plugged):
+    for p in sinks[0]["ports"]:
+        if "headphone" in p["name"]:
+            p["availability"] = "available" if plugged else "not available"
+    return sinks
+
+
+def _moves(fake):
+    return [c[3] for c in fake.calls if c[:2] == ("pactl", "set-source-port")]
+
+
+def test_headset_mic_follows_the_jack_once_per_plug(fake):
+    fake.present.add(sp.JACK_MIC_CONF)
+    fake.sinks = _jack(_sinks(), False)
+    _source(fake, MICS[0], MICS)
     last = sp.daemon_step(fake, None)
-    assert not any(c[:2] == ("pactl", "set-source-port") for c in fake.calls)
-    fake.calls.clear()
-    fake.sinks = _sinks(port="analog-output-headphones")
+    assert _moves(fake) == []
+    fake.sinks = _jack(_sinks(port="analog-output-headphones"), True)
     last = sp.daemon_step(fake, last)
-    assert ("pactl", "set-source-port", "alsa_input.pci-0000_00_1f.3.analog-stereo",
-            "analog-input-headset-mic") in fake.calls
-    assert ("amixer", "-c", "1", "-q", "sset", "Headset Mic", "cap") in fake.calls
+    assert _moves(fake) == ["analog-input-mic"]
+    assert ("amixer", "-c", "1", "-q", "sset", "Mic", "cap") in fake.calls
     fake.calls.clear()
-    fake.sources[0]["active_port"] = "analog-input-internal-mic"     # user picks the laptop mic by hand
+    fake.sources[0]["active_port"] = MICS[0]                            # the laptop's mic picked by hand
     last = sp.daemon_step(fake, last)
-    assert not any(c[:2] == ("pactl", "set-source-port") for c in fake.calls)    # a manual choice stays
-    assert ("amixer", "-c", "1", "-q", "sset", "Internal Mic", "cap") in fake.calls
-    fake.sources[0]["active_port"] = "analog-input-headset-mic"
+    last = sp.daemon_step(fake, last, force_pin=True)
+    assert _moves(fake) == [] and ("amixer", "-c", "1", "-q", "sset", "Internal Mic", "cap") in fake.calls
+    fake.sources[0]["active_port"] = MICS[1]
     last = sp.daemon_step(fake, last)
-    fake.calls.clear()
-    fake.sinks = _sinks()                                              # unplugged
+    fake.sinks = _jack(_sinks(port="analog-output-headphones"), False)  # the jack reports first, the port later
     sp.daemon_step(fake, last)
-    assert ("pactl", "set-source-port", "alsa_input.pci-0000_00_1f.3.analog-stereo",
-            "analog-input-internal-mic") in fake.calls
-    assert ("amixer", "-c", "1", "-q", "sset", "Internal Mic", "cap") in fake.calls
+    assert _moves(fake) == ["analog-input-internal-mic"]
+
+
+def test_headset_mic_at_daemon_start(fake):
+    """A restart must not override a choice made by hand, but the jack's mic with nothing plugged in is dead."""
+    fake.present.add(sp.JACK_MIC_CONF)
+    fake.sinks = _jack(_sinks(port="analog-output-headphones"), True)
+    _source(fake, MICS[0], MICS)
+    sp.daemon_step(fake, None)
+    assert _moves(fake) == []
+    fake.sinks = _jack(_sinks(), False)
+    _source(fake, MICS[1], MICS)
+    sp.daemon_step(fake, None)
+    assert _moves(fake) == ["analog-input-internal-mic"]
+
+
+def test_headset_mic_only_on_the_known_codec(tmp_path):
+    other = sp.FakeSys(tmp_path)                                        # no such codec here
+    other.present.add(sp.JACK_MIC_CONF)
+    other.sinks = _jack(_sinks(), False)
+    _source(other, MICS[0], MICS)
+    last = sp.daemon_step(other, None)
+    other.sinks = _jack(_sinks(port="analog-output-headphones"), True)
+    sp.daemon_step(other, last)
+    assert _moves(other) == [] and not sp.jack_mic_supported(other, "1")
+
+
+def test_mic_gains_written_only_when_off(fake):
+    fake.present.add(sp.JACK_MIC_CONF)
+    fake.sinks = _jack(_sinks(), False)
+    _source(fake, MICS[0], MICS)
+    fake.controls = {"Internal Mic Boost Volume": "0,0", "Mic Boost Volume": "3,3", "Capture Volume": "23,23"}
+    last = sp.settled(fake, None)
+    assert [c[-2:] for c in fake.calls if "cset" in c] == [("iface=MIXER,name='Internal Mic Boost Volume'", "2")]
+    fake.calls.clear()
+    sp.settled(fake, last)
+    assert not any("cset" in c for c in fake.calls)
+    fake.present.clear()                                                # without the fix the gains stay the user's
+    fake.controls["Capture Volume"] = "40,40"
+    sp.settled(fake, last)
+    assert not any("cset" in c for c in fake.calls)
+
+
+def test_events_input_change_alone_sets_the_codec_input(fake, monkeypatch):
+    """Picking another mic sends only a source event; the codec's input used to stay on the old one."""
+    import os
+    import threading
+    monkeypatch.setattr(sp, "SETTLE_S", 0.02)
+    fake.sinks = _jack(_sinks(port="analog-output-headphones"), True)
+    _source(fake, MICS[0], MICS)
+    last = sp.daemon_step(fake, None)
+    fake.calls.clear()
+    r, w = os.pipe()
+    out = []
+    t = threading.Thread(target=lambda: out.append(sp.follow_events(fake, r, last)))
+    t.start()
+    os.write(w, b"Event 'change' on source-output #7\nEvent 'change' on sink-input #8\n")
+    fake.sources[0]["active_port"] = MICS[1]
+    os.write(w, b"Event 'change' on sour")                              # split across two reads
+    os.write(w, b"ce #56\n")
+    for _ in range(200):
+        if ("amixer", "-c", "1", "-q", "sset", "Mic", "cap") in fake.calls:
+            break
+        threading.Event().wait(0.01)
+    os.close(w)
+    t.join(5)
+    os.close(r)
+    assert not t.is_alive() and out[0][3] == MICS[1]
+    assert ("amixer", "-c", "1", "-q", "sset", "Mic", "cap") in fake.calls
+
+
+def test_set_jack_mic(spk, fake):
+    fake.sinks = _jack(_sinks(port="analog-output-headphones", soft=False), True)
+    _source(fake, MICS[0], MICS)
+    fake.inactive.add(sp.DAEMON_UNIT)
+    assert spk.status().jack_mic is False
+    spk.set_jack_mic(True)
+    assert ("helper", "jack-mic", "on") in fake.calls and spk.status().jack_mic is True
+    assert fake.sources[0]["active_port"] == MICS[1]                    # a headset already plugged in
+    assert (spk.units / sp.DAEMON_UNIT).exists() and ("systemctl", "--user", "restart", sp.DAEMON_UNIT) in fake.calls
+    spk.remove()                                                        # the speaker fix goes, the mic keeps working
+    assert (spk.units / sp.DAEMON_UNIT).exists()
+    spk.set_jack_mic(False)
+    assert not (spk.units / sp.DAEMON_UNIT).exists() and spk.status().jack_mic is False
+    assert fake.sources[0]["active_port"] == MICS[0]
+
+
+def test_jack_mic_off_keeps_the_daemon_of_the_speaker_fix(spk, fake):
+    spk.apply("flat", [0.0] * 9, False)
+    spk.set_jack_mic(True)
+    spk.set_jack_mic(False)
+    assert (spk.units / sp.DAEMON_UNIT).exists()
 
 
 def test_daemon_mic_input_follows_the_port_pipewire_chose(fake):
@@ -465,3 +560,54 @@ def test_daemon_force_pin_and_service_is_enabled(fake, tmp_path, monkeypatch):
     enabled[0] = True
     SpeakersService._restart_daemon()
     assert any("restart" in c for c in calls)
+
+
+def test_window_headset_mic_option(monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from ghelper_linux.ui import speakers as ui
+    app = QApplication.instance() or QApplication([])
+
+    class Ctl:
+        cfg: dict = {}
+
+        def save(self):
+            pass
+    ctl = Ctl()
+    ctl.cfg = {}
+    boxes = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: boxes.append(a[-1]))
+
+    def window(fake):
+        w = ui.SpeakersWindow(ctl, sp.Speakers("ROG Zephyrus G16 GU605CW", fake, tmp_path, "x"))
+        monkeypatch.setattr(w.worker, "start", lambda fn, tag=None: w._done(tag, _try(fn)))     # no thread
+        return w
+
+    def _try(fn):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            return e
+
+    fake = sp.FakeSys(FIX)
+    w = window(fake)
+    assert not w.mic_box.isHidden() and not w.check_mic.isChecked()
+    w.check_mic.click()
+    assert ("helper", "jack-mic", "on") in fake.calls and w.check_mic.isChecked() and w.check_mic.isEnabled()
+
+    def old_helper(*_a):
+        raise RuntimeError("Root helper for G-Helper Linux (run through pkexec). ...")
+    monkeypatch.setattr(fake, "helper", old_helper)
+    w.check_mic.click()
+    assert w.check_mic.isChecked() and "out of date" in boxes[0]        # still on, and says why
+
+    def dismissed(*_a):
+        raise RuntimeError("Error executing command as another user: Request dismissed")
+    monkeypatch.setattr(fake, "helper", dismissed)
+    w.check_mic.click()
+    assert w.check_mic.isChecked() and len(boxes) == 1
+
+    other = sp.FakeSys(FIX)
+    monkeypatch.setattr(other, "read", lambda _p: "")                   # any other sound chip
+    assert window(other).mic_box.isHidden()
+    app.processEvents()

@@ -154,6 +154,26 @@ class SpeakersWindow(QWidget):
         lay.addWidget(self.check_loud)
         root.addLayout(lay)
 
+        # headset mic on the 3.5 mm jack: only on the laptops it is known to work on
+        self.mic_box = QWidget()
+        lay = QVBoxLayout(self.mic_box)
+        lay.setContentsMargins(0, px(10), 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(HeaderBar(None, "Microphone"))
+        self.check_mic = QCheckBox("Use the microphone of a headset on the 3.5 mm jack")
+        self.check_mic.setFixedHeight(px(42))
+        self.check_mic.toggled.connect(self._jack_mic)
+        row = QHBoxLayout()
+        row.setContentsMargins(px(21), px(5), px(11), 0)
+        row.addWidget(self.check_mic)
+        lay.addLayout(row)
+        hint = tip("Plugging in a headset switches to its microphone, unplugging switches back. With headphones that "
+                   "have no microphone, pick the internal one in your sound settings.")
+        hint.setWordWrap(True)
+        hint.setContentsMargins(px(21), 0, px(11), px(5))
+        lay.addWidget(hint)
+        root.addWidget(self.mic_box)
+
         # status
         root.addSpacing(px(10))
         self.btn_remove = RButton("Remove speaker fix", accent="gray", height=px(40))
@@ -199,6 +219,11 @@ class SpeakersWindow(QWidget):
         self.check_loud.setEnabled(bool(st and st.loudness))
         self.check_loud.blockSignals(False)
         self.btn_remove.setEnabled(applied)
+        jack_mic = st.jack_mic if st else None
+        self.mic_box.setVisible(jack_mic is not None)
+        self.check_mic.blockSignals(True)
+        self.check_mic.setChecked(bool(jack_mic))
+        self.check_mic.blockSignals(False)
         lines = []
         if st is None or not st.supported:
             lines.append("Speaker fix unavailable" + (f": {st.reason}" if st else ""))
@@ -250,6 +275,10 @@ class SpeakersWindow(QWidget):
         self._store(loudness=bool(on))
         self.timer.start()
 
+    def _jack_mic(self, on):
+        self.check_mic.setEnabled(False)            # until the password dialog and the helper are done
+        self.worker.start(lambda: self.spk.set_jack_mic(on), "mic")
+
     def _push(self):
         """Live update; when the filter isn't running (Flat with a flat EQ, or the fix is off) apply the mode."""
         s = self._settings()
@@ -290,6 +319,14 @@ class SpeakersWindow(QWidget):
 
     def _done(self, mode, e):
         if mode == "fw":
+            self.refresh()
+            return
+        if mode == "mic":
+            self.check_mic.setEnabled(True)
+            if e is not None and not errors.cancelled(e):
+                old = str(e).startswith("Root helper for")      # its usage text: it doesn't know this command yet
+                QMessageBox.warning(self, "Headset microphone", errors.outdated() if old else
+                                    errors.explain("Changing the headset microphone", e))
             self.refresh()
             return
         if e is not None:

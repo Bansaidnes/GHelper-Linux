@@ -9,6 +9,9 @@ What is wrong out of the box (measured on a GU605CW, 2026-12-09):
   switch (speakers <-> 3.5 mm jack) turns Speaker or Headphone off. The speakers daemon
   (`ghelper-linux --speakers-daemon`, a user unit) puts them back on every port change, and points the
   mic input to the port PipeWire chose.
+- **Headset mic on the 3.5 mm jack** (GU605CW, opt-in). Silent on Linux until the codec is put in headset mode, which
+  the root helper does (`jack-mic`). The daemon then also moves the input to the headset's mic on a plug and back on an
+  unplug, and restores the mic gains PipeWire drops.
 - **Amp firmware.** Without their tuned firmware and calibration the amps run quiet and unprotected. Checked from
   the kernel log and reported (installing firmware needs the distro's linux-firmware, so it is not done here).
 
@@ -19,7 +22,7 @@ a leveller (LSP compressor) plus limiter give Windows-like loudness. EQ and leve
 `pw-cli set-param`; a preset change restarts only the filter unit. The daemon bypasses the filter on the headphone
 jack.
 
-Everything here is a user-level file or unit; nothing needs root. All external commands go through `Sys`, so tests
+Everything but the headset mic is a user-level file or unit. All external commands go through `Sys`, so tests
 and --simulate use a fake.
 """
 from __future__ import annotations
@@ -28,6 +31,7 @@ import json
 import logging
 import os
 import re
+import select
 import shutil
 import subprocess
 import threading
@@ -156,6 +160,18 @@ class Sys:
         except OSError:
             return []
 
+    def read(self, path: str) -> str:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+
+    def helper(self, *args: str) -> str:
+        """The root helper (the password dialog may show)."""
+        from .. import sysfs
+        return sysfs.run_helper(*args)
+
     def kernel_log(self) -> str | None:
         """This boot's kernel messages, or None when they can't be read (no journal access, no dmesg)."""
         rc, out = self.run("journalctl", "-k", "-b", "-o", "cat", "--no-pager", "-q", timeout=15)
@@ -181,6 +197,7 @@ class FakeSys(Sys):
         self.klog: str | None = None
         self.versions = {"wireplumber": "Compiled with libwireplumber 0.5.19"}
         self.present: set[str] = set()
+        self.controls: dict[str, str] = {}      # `amixer cget` values by control name
         self.inactive: set[str] = set()         # units `systemctl is-active` reports as stopped
         self.rule_path: Path | None = None      # set by Speakers, so a fake WirePlumber restart can read the rule
         if self.root:
@@ -226,6 +243,10 @@ class FakeSys(Sys):
                 self.sinks.append({"name": FILTER_NAME, "properties": {"object.id": "900"}, "ports": []})
         if cmd[:4] == ("systemctl", "--user", "disable", "--now") and cmd[4] == FILTER_UNIT:
             self.sinks = [s for s in self.sinks if s.get("name") != FILTER_NAME]
+        if cmd[0] == "amixer" and "cget" in cmd:
+            return 0, f"  : values={self.controls.get(cmd[-1].split('name=')[-1].strip(chr(39)), '')}\n"
+        if cmd[0] == "amixer" and "cset" in cmd:
+            self.controls[cmd[-2].split("name=")[-1].strip("'")] = cmd[-1]
         if cmd[:2] == ("wireplumber", "--version"):
             return 0, self.versions["wireplumber"]
         return 0, ""
@@ -241,6 +262,15 @@ class FakeSys(Sys):
             if p.startswith("amps:"):
                 return p[5:].split()
         return []
+
+    def read(self, path):
+        return super().read(str(self.root) + path) if self.root else ""
+
+    def helper(self, *args):
+        self.calls.append(("helper", *args))
+        if args[0] == "jack-mic":
+            (self.present.add if args[1] == "on" else self.present.discard)(JACK_MIC_CONF)
+        return ""
 
     def kernel_log(self):
         return self.klog
@@ -258,10 +288,15 @@ class Sink:
     ports: list[str]
     active_port: str
     soft_mixer: bool
+    jack: bool | None = None    # something is plugged into the 3.5 mm jack; None when the card can't tell
 
     @property
     def on_headphones(self) -> bool:
         return "headphone" in self.active_port
+
+    @property
+    def plugged(self) -> bool:
+        return self.on_headphones if self.jack is None else self.jack
 
 
 def sinks(sys_: Sys) -> list[dict]:
@@ -284,8 +319,10 @@ def find_sink(all_sinks: list[dict]) -> Sink | None:
         card = p.get("alsa.card") or p.get("api.alsa.card")
         if card is None or not p.get("device.name"):
             continue
+        jack = next((x.get("availability") for x in s.get("ports") or [] if "headphone" in str(x.get("name"))), None)
         return Sink(s["name"], p["device.name"], str(card), ports, s.get("active_port") or "",
-                    str(p.get("api.alsa.soft-mixer", "")).lower() == "true")
+                    str(p.get("api.alsa.soft-mixer", "")).lower() == "true",
+                    {"available": True, "not available": False}.get(str(jack)))
     return None
 
 
@@ -312,35 +349,61 @@ def mic_port(sys_: Sys, device: str) -> str:
 
 
 INTERNAL_MIC = "analog-input-internal-mic"
-# Ports to switch to when headphones go in. None for now: on the 2025 Zephyrus (GU605CW) the combo jack's mic
-# stays silent in every configuration tested (headset mode CTIA and OMTP, plain "Mic", +30 dB boost; upstream's
-# GA403W patch reports the same), so switching to it automatically only silenced calls. A port picked by hand is
-# still honoured (MUX_ITEMS below).
-JACK_MICS: tuple[str, ...] = ()
+JACK_MIC = "analog-input-mic"
+# The one codec whose jack mic is known to work once it is in headset mode (GU605CW: ALC285, 1043:1034), what the root
+# helper installs for it, and the gains it needs: internal mic +20 dB (+30 clips), headset mic +30 dB as on Windows,
+# capture 0 dB. Elsewhere the jack's mic is silent, so the input is never moved to it (a port picked by hand is still
+# honoured, MUX_ITEMS below).
+JACK_MIC_CODEC = ("0x10ec0285", "0x10431034")
+JACK_MIC_CONF = "/etc/modprobe.d/ghelper-linux-jack-mic.conf"
+MIC_GAINS = (("Internal Mic Boost Volume", 2), ("Mic Boost Volume", 3), ("Capture Volume", 23))
 # ACP input port -> the codec's capture-mux item. In headset mode the kernel only connects the jack's mic while
 # the mux is on "Headset Mic" (alc_update_headset_mode).
 MUX_ITEMS = {"headset-mic": "Headset Mic", "internal-mic": "Internal Mic", "analog-input-mic": "Mic"}
 
 
+def jack_mic_supported(sys_: Sys, card: str) -> bool:
+    hw = f"/sys/class/sound/hwC{card}D0"
+    return tuple(sys_.read(f"{hw}/{f}").lower() for f in ("vendor_id", "subsystem_id")) == JACK_MIC_CODEC
+
+
+def jack_mic_on(sys_: Sys, card: str) -> bool:
+    """The headset mic fix is installed, so the jack's mic carries sound."""
+    return sys_.exists(JACK_MIC_CONF) and jack_mic_supported(sys_, card)
+
+
 def follow_jack(sys_: Sys, sink: Sink, last: tuple | None) -> str:
-    """Move the input to the jack's mic when headphones go in, and back to the internal mic when they come out.
-    PipeWire ranks the internal mic above the headset mic, so it never picks the headset's by itself. Only on a plug or unplug, so a manual choice in between stays. Returns the active port."""
+    """With the headset mic fix: the jack's mic when a headset goes in, the internal mic when it comes out. PipeWire
+    does neither: it ranks the internal mic above the jack's, and in headset mode the codec reports the jack's mic as
+    present with nothing plugged in. Only once per plug, so a manual choice stays. Returns the active port."""
     src = find_source(sys_, sink.device)
     if src is None:
         return ""
     port = str(src.get("active_port") or "")
-    ports = [str(x.get("name", "")) for x in src.get("ports") or []]
-    was_hp = last is not None and "headphone" in str(last[0])
+    if port not in (INTERNAL_MIC, JACK_MIC) or not jack_mic_on(sys_, sink.card):
+        return port
     target = ""
-    if sink.on_headphones and not was_hp and port == INTERNAL_MIC:
-        target = next((p for p in JACK_MICS if p in ports), "")
-    elif not sink.on_headphones and was_hp and port in JACK_MICS and INTERNAL_MIC in ports:
+    if not sink.plugged:
         target = INTERNAL_MIC
-    if target:
-        sys_.run("pactl", "set-source-port", str(src["name"]), target)
-        log.info("speakers: headphones %s, mic input %s -> %s", "in" if sink.on_headphones else "out", port, target)
-        return target
-    return port
+    elif last is not None and not last[4]:
+        target = JACK_MIC
+    if target in ("", port) or target not in [str(x.get("name", "")) for x in src.get("ports") or []]:
+        return port
+    if sys_.run("pactl", "set-source-port", str(src["name"]), target)[0] != 0:
+        return port
+    log.info("speakers: headset %s, mic input %s -> %s", "in" if sink.plugged else "out", port, target)
+    return target
+
+
+def pin_mic_gains(sys_: Sys, card: str):
+    """Under software volume PipeWire zeroes the boost of the mic it leaves and doesn't bring it back. Only writes what
+    is off, so our own change can't keep the events coming."""
+    for name, value in MIC_GAINS:
+        ctl = f"iface=MIXER,name='{name}'"
+        rc, out = sys_.run("amixer", "-c", card, "cget", ctl)
+        m = re.search(r"^\s*: values=(\d+)", out, re.M)
+        if rc == 0 and (m is None or int(m[1]) != value):
+            sys_.run("amixer", "-c", card, "-q", "cset", ctl, str(value))
 
 
 def fix_default(sys_: Sys, sink: Sink) -> bool:
@@ -650,6 +713,7 @@ class Status:
     applied: bool = False           # our rule is installed and the card runs with software volume
     pending: bool = False           # rule installed but not active yet (WirePlumber not restarted)
     loudness: bool = False          # leveller/limiter plugins present
+    jack_mic: bool | None = None    # headset mic fix on/off; None where it doesn't apply
     easyeffects: bool = False
     firmware: Firmware | None = None
     notes: list[str] = field(default_factory=list)
@@ -697,6 +761,7 @@ class Speakers:
         st.applied = self.rule.exists() and sink.soft_mixer
         st.pending = self.rule.exists() and not sink.soft_mixer
         st.loudness = loudness_available(self.sys)
+        st.jack_mic = jack_mic_on(self.sys, sink.card) if jack_mic_supported(self.sys, sink.card) else None
         st.easyeffects = self.sys.pgrep("easyeffects")
         if firmware or self._fw is not None:
             st.firmware = self.firmware()
@@ -758,7 +823,7 @@ class Speakers:
                 else:   # a filter aimed at the vanished 2.1 output would play nothing
                     raise SpeakersError("the sound card didn't switch to stereo: try again")
             rule_changed = self._write(self.rule, wp_rule(sink.device))
-            daemon_changed = self._write(self.units / DAEMON_UNIT, unit_daemon(self._launch()))
+            daemon_changed = self._write_daemon()
             lv2 = loudness_available(self.sys)
             filtered = mode != "flat" or any(eq) or (loudness and lv2)
             filter_changed = False
@@ -785,9 +850,41 @@ class Speakers:
             else:
                 self._systemctl("disable", "--now", FILTER_UNIT)
                 self._systemctl("reset-failed", FILTER_UNIT)
-            self._systemctl("enable", DAEMON_UNIT)
-            if daemon_changed or not self._active(DAEMON_UNIT):
-                self._restart(DAEMON_UNIT)
+            self._start_daemon(daemon_changed)
+
+    def _write_daemon(self) -> bool:
+        return self._write(self.units / DAEMON_UNIT, unit_daemon(self._launch()))
+
+    def _start_daemon(self, changed: bool):
+        self._systemctl("enable", DAEMON_UNIT)
+        if changed or not self._active(DAEMON_UNIT):
+            self._restart(DAEMON_UNIT)
+
+    def set_jack_mic(self, on: bool):
+        """The headset mic on the 3.5 mm jack (root helper: the password dialog may show). The daemon switches the
+        input, so it runs even without the speaker fix."""
+        with _LOCK:
+            self.sys.helper("jack-mic", "on" if on else "off")
+            sink = find_sink(sinks(self.sys))
+            src = find_source(self.sys, sink.device) if sink else None
+            if on:
+                if src and sink.plugged and src.get("active_port") == INTERNAL_MIC:     # already plugged in: use it now
+                    self.sys.run("pactl", "set-source-port", str(src["name"]), JACK_MIC)
+                changed = self._write_daemon()
+                if changed:
+                    self._systemctl("daemon-reload")
+                self._start_daemon(changed)
+                return
+            if src and src.get("active_port") == JACK_MIC:          # silent again: don't leave the input there
+                self.sys.run("pactl", "set-source-port", str(src["name"]), INTERNAL_MIC)
+            if not self.rule.exists():
+                self._remove_daemon()
+                self._systemctl("daemon-reload")
+
+    def _remove_daemon(self):
+        self._systemctl("disable", "--now", DAEMON_UNIT)
+        self._systemctl("reset-failed", DAEMON_UNIT)
+        (self.units / DAEMON_UNIT).unlink(missing_ok=True)
 
     def update_live(self, mode: str, eq: list[float], loudness: bool) -> bool:
         """EQ / leveller change without restarting anything; rewrites the config for the next start. False when
@@ -820,12 +917,12 @@ class Speakers:
             self._remove()
 
     def _remove(self):
-        for unit in (FILTER_UNIT, DAEMON_UNIT):
-            self._systemctl("disable", "--now", unit)
-            self._systemctl("reset-failed", unit)
-        for p in (self.rule, self.conf, self.units / FILTER_UNIT, self.units / DAEMON_UNIT):
-            if p.exists():
-                p.unlink()
+        self._systemctl("disable", "--now", FILTER_UNIT)
+        self._systemctl("reset-failed", FILTER_UNIT)
+        if not self.sys.exists(JACK_MIC_CONF):      # the daemon also switches to the headset's mic and back
+            self._remove_daemon()
+        for p in (self.rule, self.conf, self.units / FILTER_UNIT):
+            p.unlink(missing_ok=True)
         self._systemctl("daemon-reload")
         self._systemctl("restart", "wireplumber.service")
 
@@ -902,7 +999,7 @@ def daemon_step(sys_: Sys, last: tuple | None, force_pin: bool = False, model_na
     fid = filter_id(all_sinks)
     fix_default(sys_, sink)
     mic = follow_jack(sys_, sink, last)
-    key = (sink.active_port, sink.soft_mixer, fid, mic)
+    key = (sink.active_port, sink.soft_mixer, fid, mic, sink.plugged)
     if key == last:
         if force_pin and sink.soft_mixer:
             pin_levels(sys_, sink, mic, model_name)
@@ -922,31 +1019,64 @@ def daemon_step(sys_: Sys, last: tuple | None, force_pin: bool = False, model_na
     return key
 
 
-def run_daemon(sys_: Sys | None = None):  # pragma: no cover - long-running loop around daemon_step
+SETTLE_S, SETTLE_MAX_S = 0.3, 1.5      # PipeWire changes the mic's controls a moment after its port
+
+
+def settled(sys_: Sys, last: tuple | None, model_name: str = "") -> tuple | None:
+    """After a burst of mic or card events: follow the mic's port, then put its gains back."""
+    last = daemon_step(sys_, last, model_name=model_name)
+    sink = find_sink(sinks(sys_)) if last is not None else None
+    if sink is not None and sink.soft_mixer and jack_mic_on(sys_, sink.card):
+        pin_mic_gains(sys_, sink.card)
+    return last
+
+
+def follow_events(sys_: Sys, fd: int, last: tuple | None, model_name: str = "") -> tuple | None:
+    """`pactl subscribe` output until it ends. Output changes are handled at once (a late unmute or bypass is heard);
+    mic changes when they have settled."""
+    buf, first, due = b"", 0.0, None
+    while True:
+        wait = None if due is None else max(0.0, due - time.monotonic())
+        if not select.select([fd], [], [], wait)[0]:
+            due = None
+            last = settled(sys_, last, model_name)
+            continue
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            return last
+        *lines, buf = (buf + chunk).split(b"\n")
+        for raw in lines:
+            line = raw.decode("utf-8", "replace")
+            on_card = "Event 'change' on card #" in line
+            if on_card:
+                last = daemon_step(sys_, last, force_pin=True, model_name=model_name)
+            elif "on sink #" in line:     # not "on sink-input #": every app that plays something
+                last = daemon_step(sys_, last, model_name=model_name)
+            if on_card or "on source #" in line:     # changing only the input sends just this one
+                now = time.monotonic()
+                first = now if due is None else first
+                due = min(now + SETTLE_S, first + SETTLE_MAX_S)
+
+
+def run_daemon(sys_: Sys | None = None):  # pragma: no cover - long-running loop around follow_events
     from .. import model
     sys_ = sys_ or Sys()
     name = model.current().name
-    last = None
     for _ in range(60):                         # wait for PipeWire
         if find_sink(sinks(sys_)):
             break
         time.sleep(1)
     while True:
-        last = daemon_step(sys_, last, model_name=name)
+        last = settled(sys_, None, name)
         try:
             proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                    text=True, env={**os.environ, "LC_ALL": "C"})     # pactl translates its events
+                                    env={**os.environ, "LC_ALL": "C"})     # pactl translates its events
         except OSError:
             time.sleep(5)
             continue
-        for line in proc.stdout:
-            if "Event 'change' on card #" in line:
-                last = daemon_step(sys_, last, force_pin=True, model_name=name)
-            elif "on sink #" in line:     # not "on sink-input #": every app that plays something
-                last = daemon_step(sys_, last, model_name=name)
+        follow_events(sys_, proc.stdout.fileno(), last, name)
         proc.wait()
         time.sleep(2)                           # pipewire-pulse restarted: resubscribe
-        last = None
 
 
 def apply_mode(spk: Speakers, st: dict, mode: str):

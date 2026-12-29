@@ -26,6 +26,8 @@ the unprivileged app sends is trusted.
                                                          powered in Eco; restarted, cardwire keeps it off it)
   ghelper-linux-helper announce-gpu <cardN>              repeat the kernel's "add" event of a graphics card, so a
                                                          desktop that started while cardwire hid it opens it now
+  ghelper-linux-helper jack-mic <on|off>                 microphone of a headset on the 3.5 mm jack (GU605CW: ALC285
+      1043:1034 only): sets the codec to headset mode now, and after every start through the sound driver's patch file
   ghelper-linux-helper use-cardwire                      GPU modes from supergfxd (archived) to cardwire:
       supergfxd disabled, the dGPU powered back on if supergfxd had cut it, cardwired enabled
 """
@@ -1566,6 +1568,113 @@ def xgm_start(mode):
     sys.exit(int(code) if code.isdigit() else 1)
 
 
+# Headset microphone on the 3.5 mm jack. The pins are set up right by the kernel, but nothing puts this codec in CTIA
+# headset mode, so the microphone is silent. Two coefficients do it: 0x45 = 0xd689 (Linux leaves 0x5289), and 0x4a with
+# bits 10-11 clear.
+JACK_MIC_CODEC = ("0x10ec0285", "0x10431034")
+JACK_MIC_COEFS = ((0x45, 0xd689), (0x4a, 0x2010))
+JACK_MIC_STOCK = ((0x45, 0x5289),)
+JACK_MIC_FW = "/usr/lib/firmware/ghelper-linux-jack-mic.fw"
+JACK_MIC_CONF = "/etc/modprobe.d/ghelper-linux-jack-mic.conf"
+HDA_PATCH_PARAM = "/sys/module/snd_hda_intel/parameters/patch"
+HDA_IOCTL_VERB_WRITE = 0xC0084811
+
+
+def jack_mic_card():
+    """The hwdep name (hwC1D0) of the one codec this is known to work on, or None."""
+    for d in sorted(glob.glob(rp("/sys/class/sound/hwC*D*"))):
+        name = os.path.basename(d)
+        ids = tuple((_read(f"/sys/class/sound/{name}/{f}") or "").lower() for f in ("vendor_id", "subsystem_id"))
+        if ids == JACK_MIC_CODEC:
+            return name
+    return None
+
+
+def jack_mic_verbs(coefs=JACK_MIC_COEFS):
+    """(node, verb, parameter): select a coefficient, then write it."""
+    return [v for index, value in coefs for v in ((0x20, 0x500, index), (0x20, 0x400, value))]
+
+
+def other_hda_patch():
+    """Another modprobe file that already gives the sound driver a patch file (only one setting can win), or None."""
+    for d in ("/etc/modprobe.d", "/run/modprobe.d", "/usr/local/lib/modprobe.d", "/usr/lib/modprobe.d"):
+        for f in sorted(glob.glob(rp(d) + "/*.conf")):
+            path = f[len(root()):]
+            if path != JACK_MIC_CONF and re.search(r"^\s*options\s+snd[-_]hda[-_]intel\s(?:.*\s)?patch=", _read(path) or "",
+                                                   re.M):
+                return path
+    return None
+
+
+def hda_write_coefs(card, coefs):
+    """Write coefficients to the running codec and read them back. OSError when it doesn't take them."""
+    import fcntl
+    import struct
+    fd = os.open(rp(f"/dev/snd/{card}"), os.O_RDWR)
+    try:
+        def verb(v, param):
+            buf = bytearray(struct.pack("II", 0x20 << 24 | v << 8 | param, 0))
+            fcntl.ioctl(fd, HDA_IOCTL_VERB_WRITE, buf)
+            return struct.unpack("II", buf)[1]
+        for index, value in coefs:
+            verb(0x500, index)
+            verb(0x400, value)
+            verb(0x500, index)
+            got = verb(0xC00, 0) & 0xffff
+            if got != value:
+                raise OSError(5, f"the codec kept {got:#06x} in {index:#04x}")
+    finally:
+        os.close(fd)
+
+
+def _install_text(path, text):
+    tmp = rp(path) + ".new"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, rp(path))
+
+
+def jack_mic(on: bool) -> str:
+    card = jack_mic_card()
+    if not on:
+        for path in (JACK_MIC_CONF, JACK_MIC_FW):
+            try:
+                os.unlink(rp(path))
+            except FileNotFoundError:
+                pass
+        if card and not other_hda_patch():
+            try:
+                hda_write_coefs(card, JACK_MIC_STOCK)
+            except OSError as e:
+                print(f"live reset failed: {_errtext(e)}", file=sys.stderr)
+        return "Headset microphone: off. Restart to finish"
+    if card is None:
+        raise WriteRefused("this laptop's sound chip isn't the one the headset microphone fix is for")
+    if _read(HDA_PATCH_PARAM) is None:
+        raise WriteRefused("this kernel can't load sound patch files (CONFIG_SND_HDA_PATCH_LOADER)")
+    other = other_hda_patch()
+    if other:
+        raise WriteRefused(f"{other} already sets a patch for the sound driver: remove it first")
+    hda_write_coefs(card, JACK_MIC_COEFS)       # first: nothing is installed when the codec refuses
+    verbs = [f"0x{n:02x} 0x{v:03x} 0x{p:04x}" for n, v, p in jack_mic_verbs()]
+    # The driver repeats its list of init verbs each time the codec wakes up. The patch file fills it at the next start;
+    # until then a sleep (or the codec's own power saving) would undo the live write.
+    node = f"/sys/class/sound/{card}/init_verbs"
+    if "\n".join(verbs) not in (_read(node) or ""):
+        for line in verbs:
+            err, _s = _write_sys_err(node, line)
+            if err is not None:
+                print(f"init verbs: {_errtext(err)}", file=sys.stderr)
+                break
+    ids = " ".join(JACK_MIC_CODEC)
+    _install_text(JACK_MIC_FW, "\n".join([f"[codec]\n{ids} 0\n\n[verb]", *verbs]) + "\n")
+    names = ",".join([os.path.basename(JACK_MIC_FW)] * 4)      # one per sound card; the [codec] line picks the right one
+    _install_text(JACK_MIC_CONF, "# G-Helper Linux: microphone of a headset on the 3.5 mm jack (GU605CW). Turn it off in "
+                                 f"Speakers > Equalizer.\noptions snd-hda-intel patch={names}\n")
+    return "Headset microphone: on"
+
+
 def main(argv):
     if os.geteuid() != 0:
         die("must run as root (pkexec)")
@@ -1667,6 +1776,13 @@ def main(argv):
         if err is not None:
             die(f"announcing {argv[1]} failed: {_errtext(err)}")
         print(f"{argv[1]} announced")
+    elif argv in (["jack-mic", "on"], ["jack-mic", "off"]):
+        try:
+            print(jack_mic(argv[1] == "on"))
+        except WriteRefused as e:
+            die(f"refused: {e}", 3)
+        except OSError as e:
+            die(f"headset microphone: {e}")
     elif argv == ["egpu-power"]:
         for m in egpu_power():
             print(m)

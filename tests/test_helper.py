@@ -275,3 +275,98 @@ def test_tgp_raw_probe_is_read_only(helper, fake, monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:
         helper.probe_raw_tgp()
     assert e.value.code == 6
+
+
+# ------------------------------------------------------------------ headset mic on the 3.5 mm jack
+@pytest.fixture
+def jack(helper, fake, monkeypatch):
+    root = fake("gu605cw")
+    for d in ("etc/modprobe.d", "usr/lib/modprobe.d", "usr/lib/firmware", "sys/module/snd_hda_intel/parameters"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    (root / "sys/module/snd_hda_intel/parameters/patch").write_text("(null)\n")
+    (root / "sys/class/sound/hwC1D0/init_verbs").write_text("")
+    live, verbs = [], []
+    monkeypatch.setattr(helper, "hda_write_coefs", lambda card, coefs: live.append((card, coefs)))
+    real = helper._write_sys_err
+
+    def write(path, value):
+        if path.endswith("/init_verbs"):                    # each write adds a line, as in the kernel
+            verbs.append(value)
+            (root / path.lstrip("/")).write_text("\n".join(verbs) + "\n")
+            return None, 0
+        return real(path, value)
+    monkeypatch.setattr(helper, "_write_sys_err", write)
+    return root, live, verbs
+
+
+FW, CONF = "usr/lib/firmware/ghelper-linux-jack-mic.fw", "etc/modprobe.d/ghelper-linux-jack-mic.conf"
+
+
+def test_jack_mic_on_and_off(helper, jack):
+    jack, live, verbs = jack
+    helper.jack_mic(True)
+    assert (jack / FW).read_text() == ("[codec]\n0x10ec0285 0x10431034 0\n\n[verb]\n0x20 0x500 0x0045\n"
+                                       "0x20 0x400 0xd689\n0x20 0x500 0x004a\n0x20 0x400 0x2010\n")
+    assert "\noptions snd-hda-intel patch=ghelper-linux-jack-mic.fw,ghelper-linux-jack-mic.fw," in (jack / CONF).read_text()
+    assert live == [("hwC1D0", ((0x45, 0xd689), (0x4a, 0x2010)))]
+    assert verbs == ["0x20 0x500 0x0045", "0x20 0x400 0xd689", "0x20 0x500 0x004a", "0x20 0x400 0x2010"]
+    helper.jack_mic(True)
+    assert len(verbs) == 4                             # not added a second time
+    helper.jack_mic(False)
+    assert not (jack / FW).exists() and not (jack / CONF).exists() and live[-1] == ("hwC1D0", ((0x45, 0x5289),))
+    helper.jack_mic(False)                                  # nothing there: fine
+
+
+def test_jack_mic_refusals_install_nothing(helper, jack, monkeypatch):
+    jack = jack[0]
+
+    def refused(match, exc=helper.WriteRefused):
+        with pytest.raises(exc, match=match):
+            helper.jack_mic(True)
+        assert not (jack / FW).exists() and not (jack / CONF).exists()
+
+    other = jack / "etc/modprobe.d/gu605-boom-mic.conf"
+    other.write_text("# x\noptions snd-hda-intel patch=a.fw,a.fw\n")
+    refused("gu605-boom-mic.conf already sets a patch")
+    other.write_text("#options snd-hda-intel patch=a.fw\noptions snd-hda-intel power_save=1 probe_mask=1\n")
+    assert helper.other_hda_patch() is None
+    ssid = jack / "sys/class/sound/hwC1D0/subsystem_id"
+    ssid.write_text("0x10431024\n")
+    refused("isn't the one")
+    ssid.write_text("0x10431034\n")
+    param = jack / "sys/module/snd_hda_intel/parameters/patch"
+    param.unlink()
+    refused("can't load sound patch files")
+    param.write_text("(null)\n")
+
+    def broken(_card, _coefs):
+        raise OSError(5, "the codec kept 0x5289 in 0x45")
+    monkeypatch.setattr(helper, "hda_write_coefs", broken)
+    refused("the codec kept", OSError)
+
+
+def test_hda_verb_encoding(helper, fake, monkeypatch):
+    """The same words the tested installer sent: coefficient index, value, then a read-back."""
+    import fcntl
+    import struct
+    root = fake("gu605cw")
+    (root / "dev/snd").mkdir(parents=True)
+    (root / "dev/snd/hwC1D0").write_text("")
+    sent, codec = [], {"i": 0, 0x45: 0x5289}
+
+    def ioctl(_fd, req, buf):
+        assert req == 0xC0084811
+        word = struct.unpack("II", buf)[0]
+        sent.append(word)
+        verb, param = word >> 16 & 0xff, word & 0xffff
+        res = 0
+        if verb == 5:
+            codec["i"] = param
+        elif verb == 4:
+            codec[codec["i"]] = param
+        elif verb == 0xC:
+            res = codec[codec["i"]]
+        buf[:] = struct.pack("II", word, res)
+    monkeypatch.setattr(fcntl, "ioctl", ioctl)
+    helper.hda_write_coefs("hwC1D0", ((0x45, 0xd689),))
+    assert sent == [0x20050045, 0x2004d689, 0x20050045, 0x200C0000]

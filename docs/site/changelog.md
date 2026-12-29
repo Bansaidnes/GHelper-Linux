@@ -5,6 +5,11 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
+## Unreleased
+
+- **GU605CW: the microphone of a headset on the 3.5 mm jack works.** It was silent on Linux, because nothing switched the sound chip to headset mode. Turn it on in **Speakers** > **Equalizer** > **Microphone**; it is off by default and asks for your password. The input then follows the jack. Tested with one headset. See [Speakers](features/speakers.md#headset-microphone-gu605cw).
+- Speakers: picking another microphone in your sound settings now switches the sound chip's input too. With the speaker fix on, it could stay on the old microphone.
+
 ## 0.6.4 (2026-12-29)
 
 - **A sharp app icon.** The launcher and window icon is now G-Helper's own 256 px logo instead of an enlarged tray icon. By [Codecity001](https://github.com/Codecity001) (pull request #8).

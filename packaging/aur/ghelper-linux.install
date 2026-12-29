@@ -17,3 +17,7 @@ MSG
 post_upgrade() {
   systemctl daemon-reload >/dev/null 2>&1 || true
 }
+
+post_remove() {
+  rm -f /etc/modprobe.d/ghelper-linux-jack-mic.conf /usr/lib/firmware/ghelper-linux-jack-mic.fw
+}

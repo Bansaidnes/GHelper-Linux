@@ -77,6 +77,9 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   (( had_spk )) && { systemctl --user restart wireplumber.service 2>/dev/null || true; }
   $SUDO systemctl disable ghelper-linux-gpu.service ghelper-linux-dgpu-on.service 2>/dev/null || true
   $SUDO rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT" "$DGPU_ON_UNIT" "$XGM_UNIT" "$UDEV_EGPU" "$UDEV_IGPU"
+  if [[ -e /etc/modprobe.d/ghelper-linux-jack-mic.conf ]]; then       # headset microphone (needs a restart to finish)
+    $SUDO rm -f /etc/modprobe.d/ghelper-linux-jack-mic.conf /usr/lib/firmware/ghelper-linux-jack-mic.fw
+  fi
   $SUDO rm -rf /var/lib/ghelper-linux              # the clock offsets and limit re-applied at boot
   $SUDO systemctl daemon-reload; $SUDO udevadm control --reload
   if have kwriteconfig6; then
