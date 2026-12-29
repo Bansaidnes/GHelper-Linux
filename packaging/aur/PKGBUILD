@@ -59,6 +59,12 @@ SH
   sed 's|/usr/local/libexec/ghelper-linux-helper|/usr/lib/ghelper-linux/ghelper-linux-helper|g' \
     packaging/ghelper-linux-gpu.service > gpu.service
   install -Dm644 gpu.service "$pkgdir/usr/lib/systemd/system/ghelper-linux-gpu.service"
+  # (0.6.2's tarball doesn't have this unit yet)
+  if [[ -f packaging/ghelper-linux-dgpu-on.service ]]; then
+    sed 's|/usr/local/libexec/ghelper-linux-helper|/usr/lib/ghelper-linux/ghelper-linux-helper|g;s|/usr/local/libexec|/usr/lib/ghelper-linux|g' \
+      packaging/ghelper-linux-dgpu-on.service > dgpu-on.service
+    install -Dm644 dgpu-on.service "$pkgdir/usr/lib/systemd/system/ghelper-linux-dgpu-on.service"
+  fi
   # XG Mobile without a reboot (KWin on the iGPU stays opt-in, per user: /usr/share/ghelper-linux/kde)
   for f in ghelper-linux-xgm@.service 72-ghelper-linux-egpu.rules; do
     sed 's|/usr/local/libexec/ghelper-linux-helper|/usr/lib/ghelper-linux/ghelper-linux-helper|g' "packaging/$f" > "$f"

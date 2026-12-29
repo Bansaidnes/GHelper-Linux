@@ -178,6 +178,7 @@ Files outside your home directory, installed with `sudo`:
 | `/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules` | Lets you read the `Asus WMI hotkeys` input device. |
 | `/etc/udev/rules.d/70-ghelper-linux-hid.rules` | Lets you talk to ASUS HID devices (vendor `0b05`) such as keyboards, AniMe Matrix, Slash, Ally controller and mice. |
 | `/etc/systemd/system/ghelper-linux-gpu.service` | Enabled system unit. It restores saved NVIDIA clock offsets and limits at boot and after suspend or hibernate. It does nothing without an NVIDIA GPU. |
+| `/etc/systemd/system/ghelper-linux-dgpu-on.service` | Enabled system unit. At boot it powers the NVIDIA GPU back on if Windows was shut down in Eco. Otherwise it does nothing. |
 
 The script then reloads systemd and udev. If you installed the udev rules for the first time, log out and in so the new device access applies.
 
@@ -228,6 +229,7 @@ Arch packages don't enable services by themselves, so after installing, the pack
 
 - On laptops with an NVIDIA GPU, install `cardwire`, then run `sudo /usr/lib/ghelper-linux/ghelper-linux-helper use-cardwire`. This stops supergfxd for good and enables cardwired.
 - `sudo systemctl enable ghelper-linux-gpu.service` restores NVIDIA clock offsets at boot and after sleep.
+- `sudo systemctl enable ghelper-linux-dgpu-on.service` powers the NVIDIA GPU back on at boot after a shutdown in Eco on Windows.
 - `systemctl --user enable ghelper-linux-charge.service` keeps the charge limit after a reboot.
 - Log out and back in so the keyboard and HID rules apply.
 

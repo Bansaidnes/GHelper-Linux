@@ -20,6 +20,7 @@ POLICY=/usr/share/polkit-1/actions/org.ghelperlinux.helper.policy
 UDEV=/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules
 UDEV_HID=/etc/udev/rules.d/70-ghelper-linux-hid.rules
 UNIT=/etc/systemd/system/ghelper-linux-gpu.service
+DGPU_ON_UNIT=/etc/systemd/system/ghelper-linux-dgpu-on.service
 XGM_UNIT=/etc/systemd/system/ghelper-linux-xgm@.service
 UDEV_EGPU=/etc/udev/rules.d/72-ghelper-linux-egpu.rules
 UDEV_IGPU=/etc/udev/rules.d/70-ghelper-linux-igpu.rules
@@ -74,8 +75,8 @@ if [[ "${1:-}" == "--uninstall" ]]; then
         "$CONF"/systemd/user/ghelper-linux-speakers{,-filter}.service
   systemctl --user daemon-reload 2>/dev/null || true
   (( had_spk )) && { systemctl --user restart wireplumber.service 2>/dev/null || true; }
-  $SUDO systemctl disable ghelper-linux-gpu.service 2>/dev/null || true
-  $SUDO rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT" "$XGM_UNIT" "$UDEV_EGPU" "$UDEV_IGPU"
+  $SUDO systemctl disable ghelper-linux-gpu.service ghelper-linux-dgpu-on.service 2>/dev/null || true
+  $SUDO rm -f "$HELPER" "$POLICY" "$UDEV" "$UDEV_HID" "$UNIT" "$DGPU_ON_UNIT" "$XGM_UNIT" "$UDEV_EGPU" "$UDEV_IGPU"
   $SUDO rm -rf /var/lib/ghelper-linux              # the clock offsets and limit re-applied at boot
   $SUDO systemctl daemon-reload; $SUDO udevadm control --reload
   if have kwriteconfig6; then
@@ -190,6 +191,7 @@ $SUDO install -Dm644 "$ROOT/helper/org.ghelperlinux.helper.policy" "$POLICY"
 $SUDO install -Dm644 "$ROOT/packaging/70-ghelper-linux-hotkeys.rules" "$UDEV"
 $SUDO install -Dm644 "$ROOT/packaging/70-ghelper-linux-hid.rules" "$UDEV_HID"
 $SUDO install -Dm644 "$ROOT/packaging/ghelper-linux-gpu.service" "$UNIT"
+$SUDO install -Dm644 "$ROOT/packaging/ghelper-linux-dgpu-on.service" "$DGPU_ON_UNIT"
 $SUDO install -Dm644 "$ROOT/packaging/ghelper-linux-xgm@.service" "$XGM_UNIT"
 $SUDO install -Dm644 "$ROOT/packaging/72-ghelper-linux-egpu.rules" "$UDEV_EGPU"
 $SUDO install -Dm644 "$ROOT/packaging/70-ghelper-linux-igpu.rules" "$UDEV_IGPU"
@@ -214,7 +216,7 @@ else
   echo "      https://opengamingcollective.github.io/cardwire/getting-started/installation.html"
 fi
 $SUDO systemctl daemon-reload
-$SUDO systemctl enable ghelper-linux-gpu.service
+$SUDO systemctl enable ghelper-linux-gpu.service ghelper-linux-dgpu-on.service
 $SUDO udevadm control --reload
 $SUDO udevadm trigger --action=change --subsystem-match=input
 $SUDO udevadm trigger --action=change --subsystem-match=hidraw

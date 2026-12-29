@@ -1082,3 +1082,102 @@ def test_pegp_prep_goes_on_once_stopped_apps_let_go(helper, x16, monkeypatch):
     _bus(monkeypatch, helper, {IGPU, DOCK}, {IGPU, DOCK}, {IGPU})
     assert helper.XgmSwitch().run("off") == 0
     assert calls == [("dgpu_disable", "0"), ("egpu_enable", "0")]
+
+
+# ---------------------------------------------------------------- the firmware's Eco left on by Windows, at boot
+def left_in_eco(root):
+    """What a GU605CW shows after a shutdown in Eco on Windows: dgpu_disable=1, the dead GPU still on the bus, no
+    NVIDIA driver on it (its probe failed)."""
+    eco_ready(root)
+    attr(root, "dgpu_disable", "1")
+    (root / "sys/bus/pci/devices/0000:01:00.0/driver").unlink()
+
+
+def boot(helper, monkeypatch):
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    helper.main(["dgpu-boot"])
+
+
+def test_boot_powers_the_gpu_windows_left_in_eco_back_on(helper, x16, monkeypatch):
+    root, m = x16
+    left_in_eco(root)
+    pci, port = root / "sys/bus/pci/devices", root / "sys/devices/pci0000:00" / PORT
+    real, writes = helper._write_sys, []
+
+    def write(path, value):
+        writes.append((path.removeprefix("/sys/bus/pci/"), value))
+        if path.endswith("/remove"):
+            (pci / path.split("/")[-2]).unlink()
+            return True
+        if path == "/sys/bus/pci/rescan" and read_attr(root, "dgpu_disable") == "0":
+            for f in ("0000:01:00.0", "0000:01:00.1"):
+                (pci / f).symlink_to(port / f)
+        return real(path, value)
+    monkeypatch.setattr(helper, "_write_sys", write)
+    boot(helper, monkeypatch)
+    # the dead device goes first, then the power, then the rescan that finds the GPU again
+    assert writes == [("devices/0000:01:00.1/remove", "1"), ("devices/0000:01:00.0/remove", "1"),
+                      (f"/{ATTR}/dgpu_disable/current_value", "0"), ("rescan", "1")]
+    assert (pci / "0000:01:00.0").exists() and progress(root)[-1].endswith("dGPU on")
+
+
+def test_boot_reports_a_gpu_that_stays_away(helper, x16, monkeypatch, capsys):
+    root, _m = x16
+    left_in_eco(root)
+    pci, real = root / "sys/bus/pci/devices", helper._write_sys
+
+    def write(path, value):
+        if path.endswith("/remove"):
+            (pci / path.split("/")[-2]).unlink()
+            return True
+        return real(path, value)
+    monkeypatch.setattr(helper, "_write_sys", write)
+    with pytest.raises(SystemExit) as e:
+        boot(helper, monkeypatch)
+    assert e.value.code == 6 and "reboot" in capsys.readouterr().err
+    assert read_attr(root, "dgpu_disable") == "0"           # so the next start has the GPU
+
+
+@pytest.mark.parametrize("case", ["normal", "xg mobile", "off the bus", "driver runs it", "supergfxd", "amd", "no attr"])
+def test_boot_leaves_everything_else_alone(helper, x16, monkeypatch, case):
+    root, m = x16
+    left_in_eco(root)
+    pci = root / "sys/bus/pci/devices"
+    if case == "normal":
+        attr(root, "dgpu_disable", "0")
+    elif case == "xg mobile":
+        attr(root, "egpu_enable", "1")
+    elif case == "off the bus":
+        for f in ("0000:01:00.0", "0000:01:00.1"):
+            (pci / f).unlink()
+    elif case == "driver runs it":
+        (pci / "0000:01:00.0/driver").symlink_to(root / "drivers/nvidia")
+    elif case == "supergfxd":
+        m.answers["systemctl -q is-enabled supergfxd.service"] = ""
+    elif case == "amd":
+        for f in ("0000:01:00.0", "0000:01:00.1"):
+            (pci / f / "vendor").write_text("0x1002\n")
+    elif case == "no attr":
+        import shutil
+        shutil.rmtree(root / ATTR / "dgpu_disable")
+    monkeypatch.setattr(helper, "_write_sys", lambda p, v: pytest.fail(f"wrote {v} to {p}"))
+    boot(helper, monkeypatch)
+
+
+def test_restore_does_nothing_while_the_firmware_has_the_gpu_off(helper, x16, monkeypatch, capsys):
+    """The boot unit failed with 'NVML init failed' on a GPU without power."""
+    root, _m = x16
+    left_in_eco(root)
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(helper, "load_state", lambda: {"core": 100, "clock_limit": 2000})
+    monkeypatch.setattr(helper, "nvml", lambda: pytest.fail("NVML used"))
+    helper.main(["restore"])
+    assert "powered off" in capsys.readouterr().out
+
+
+def test_the_boot_unit_runs_before_the_boot_waits_for_the_driver():
+    unit = (ROOT / "packaging/ghelper-linux-dgpu-on.service").read_text()
+    before = " ".join(line for line in unit.splitlines() if line.startswith("Before="))
+    assert "drm-module-load.target" in before and "display-manager.service" in before
+    assert "DefaultDependencies=no" in unit and "ghelper-linux-helper dgpu-boot" in unit
+    assert "ghelper-linux-dgpu-on.service" in (ROOT / "install.sh").read_text()

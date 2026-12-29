@@ -7,6 +7,7 @@ Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags
 
 ## Unreleased
 
+- **Linux starts normally after a shutdown in Eco on Windows.** The laptop's firmware remembers Eco, so the NVIDIA GPU had no power when Linux started. On a GU605CW with CachyOS the boot then stopped with "Failed to load your GPU driver(s)". The app now installs a small boot step that powers the GPU back on first. This needs the system files update the app offers. It isn't tested on a real start in that state yet.
 - **M4 and Fn+F4 work on laptops that send them through the keyboard, without a desktop shortcut.** On the GU605CX and similar models both keys come from the built-in keyboard. On KDE and GNOME the app ignored them there and relied on a shortcut that only `install.sh` and the AppImage set, so after a package install they did nothing. The app now reads them itself when no shortcut is set on the key and your user can read the keyboard device. Found and fixed by [E1Bos](https://github.com/E1Bos) (pull request #6).
 
 The rest is from [Codecity001](https://github.com/Codecity001) (pull request #7), tested on a 2025 G14 (GA403WR) with Niri.

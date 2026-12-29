@@ -1,0 +1,25 @@
+# The firmware remembers GPU Eco across restarts and operating systems: G-Helper on Windows left in Eco (or a firmware
+# Eco from supergfxd / asusctl) cuts the NVIDIA GPU's power before Linux starts. Some laptops (GU605CW) still list the
+# dead GPU, so the driver fails to load, and CachyOS (cachyos-drm-awaiter) then stops the boot in emergency mode with
+# "Failed to load your GPU driver(s)". This powers the GPU back on first. Eco on Linux is cardwire's and isn't touched.
+# Nothing waits longer on a normal start: the helper reads one firmware flag and exits.
+[Unit]
+Description=G-Helper Linux: power the NVIDIA GPU back on when Windows left it in Eco
+DefaultDependencies=no
+ConditionPathExists=/usr/local/libexec/ghelper-linux-helper
+RequiresMountsFor=/usr/local/libexec
+After=systemd-udev-trigger.service
+Before=drm-module-load.target display-manager.service ghelper-linux-gpu.service cardwired.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+# the firmware attributes' drivers: udev loads them at about the same time
+ExecStartPre=-modprobe -qab asus-nb-wmi asus-armoury
+ExecStart=/usr/local/libexec/ghelper-linux-helper dgpu-boot
+# drm-module-load.target gives up after 60 s
+TimeoutStartSec=45
+
+[Install]
+WantedBy=sysinit.target

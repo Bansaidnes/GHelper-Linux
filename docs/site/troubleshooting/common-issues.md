@@ -146,6 +146,21 @@ On models limited to 60, 80 and 100, other values are rounded.
 
 On laptops whose HDMI port is wired to the NVIDIA GPU, the port is off in Eco, so switch to Standard. If it stays dark in Standard on KDE after a start in Eco, install the system files the app offers and switch to Eco and back once. On other desktops, log out and in again while in Standard. See [Monitors on the NVIDIA GPU's ports](features/gpu.md#monitors-on-the-nvidia-gpus-ports).
 
+## Linux does not start after using Eco in Windows
+
+The firmware remembers Eco across restarts. If you shut down Windows while G-Helper there is in Eco (or in Optimized on battery), the NVIDIA GPU can still be powered off when Linux starts, and its driver fails to load. CachyOS then stops with a blue screen: "Failed to load your GPU driver(s)".
+
+The boot step `ghelper-linux-dgpu-on.service` powers the GPU back on before the driver is needed. Install the system files the app offers, or run `./install.sh --system`. With the AUR package, run `sudo systemctl enable ghelper-linux-dgpu-on.service`.
+
+If you are stuck at the blue screen now, press a key, enter the root password and run:
+
+```bash
+echo 0 > /sys/class/firmware-attributes/asus-armoury/attributes/dgpu_disable/current_value
+reboot
+```
+
+If that file doesn't exist, use `/sys/devices/platform/asus-nb-wmi/dgpu_disable`. Switching to Standard in G-Helper on Windows works too.
+
 ## The GPU mode will not switch
 
 - GPU modes need `cardwired`. The app starts it at every start when it is installed; without it, the GPU panel offers to install it. Check it with `systemctl status cardwired` and `journalctl -u cardwired`.

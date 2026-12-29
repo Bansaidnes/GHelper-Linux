@@ -11,6 +11,7 @@ Most hardware settings on Linux need root rights. G-Helper Linux runs as your no
 | Helper (distribution packages) | `/usr/lib/ghelper-linux/ghelper-linux-helper` |
 | Polkit policy | `/usr/share/polkit-1/actions/org.ghelperlinux.helper.policy` |
 | Boot and resume unit | `/etc/systemd/system/ghelper-linux-gpu.service` |
+| Boot unit for a GPU left in Eco | `/etc/systemd/system/ghelper-linux-dgpu-on.service` |
 | udev rules | `/etc/udev/rules.d/70-ghelper-linux-hotkeys.rules` and `70-ghelper-linux-hid.rules` |
 
 The installer puts these files in place and asks for `sudo` once. See [Uninstall](getting-started/uninstall.md) for how they are removed.
@@ -57,6 +58,7 @@ The helper must run as root, and it refuses to run otherwise. It accepts these c
 | `xgm on|on2|off` | Switches the XG Mobile without a reboot: starts `ghelper-linux-xgm@MODE.service` and prints its result. `on2` is the activation value of the 6850M dock. |
 | `xgm-switch on|on2|off` | The switch itself, run by that unit. See [GPU](features/gpu.md#switching-without-a-reboot). |
 | `dgpu on` | Sets `dgpu_disable` to 0 and rescans the PCI bus: the GU605/H7606 start-up fix for a dGPU missing in Standard. `dgpu off` is refused: Eco is cardwire's Integrated mode. |
+| `dgpu-boot` | Run early at boot by `ghelper-linux-dgpu-on.service`. If the firmware still has the NVIDIA GPU powered off from Eco on Windows, it takes the dead device off the bus, sets `dgpu_disable` to 0 and rescans. It does nothing with the XG Mobile on, or while supergfxd is enabled. |
 | `restart-cardwire` | Restarts `cardwired.service`, so it detects the laptop's GPUs again (it offers Eco only when it recognises a laptop at start). |
 | `disable-conflict UNIT` | Runs `systemctl disable --now` on a service that fights the app over CPU and power settings. Only `tlp.service`, `auto-cpufreq.service` and `tuned.service` are accepted. |
 | `restart-gpu-monitor UNIT` | Runs `systemctl try-restart` on a GPU monitoring service that keeps the NVIDIA GPU powered in Eco. Only `lactd.service` is accepted. |

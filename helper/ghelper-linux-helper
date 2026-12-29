@@ -18,6 +18,8 @@ the unprivileged app sends is trusted.
   ghelper-linux-helper xgm-switch <on|on2|off>           the switch itself (run by that unit)
   ghelper-linux-helper egpu-power                        keep the XG Mobile's NVIDIA GPU out of D3cold (udev)
   ghelper-linux-helper dgpu on                           dgpu_disable 0 and a PCI rescan (a dGPU missing at start)
+  ghelper-linux-helper dgpu-boot                         early at boot (ghelper-linux-dgpu-on.service): powers the
+      NVIDIA GPU back on when Windows or another tool left the firmware's Eco on; otherwise does nothing
   ghelper-linux-helper restart-cardwire                  restart cardwired, so it detects the laptop's GPUs again
   ghelper-linux-helper disable-conflict <unit>           systemctl disable --now tlp/auto-cpufreq/tuned
   ghelper-linux-helper restart-gpu-monitor <unit>        systemctl try-restart lactd (it keeps the NVIDIA GPU
@@ -1439,7 +1441,7 @@ class DgpuSwitch(XgmSwitch):
         return self.finish(code, msg)
 
     def switch_dgpu(self, state):
-        if state not in ("off", "on"):
+        if state not in ("off", "on", "boot"):
             raise XgmAbort(2, f"Unknown state: {state!r}")
         attr = next((a for a in DGPU_ATTRS if os.path.isfile(rp(a))), None)
         if attr is None:
@@ -1465,7 +1467,36 @@ class DgpuSwitch(XgmSwitch):
                     return 0, "dGPU on"
                 self.pause(0.5)
             raise XgmAbort(6, "dgpu_disable is 0, but the dGPU did not appear - reboot")
+        if state == "boot":
+            return self.switch_boot(attr)
         raise XgmAbort(3, "GPU Eco is cardwire's Integrated mode now; the firmware switch isn't used")
+
+    def switch_boot(self, attr):
+        """dgpu_disable=1 kept by the firmware from Windows' Eco. The GU605CW then still lists the powered-off GPU
+        ("Unable to change power state from D3cold to D0, device inaccessible"), the driver's probe fails, and a boot
+        that waits for the driver stops. The dead device is taken off the bus first, so the rescan finds the GPU
+        afresh and udev loads the driver as usual."""
+        if not boot_eco_left(attr):         # looked at again now that the lock is held
+            return 0, "Nothing to do"
+        for d in reversed(dgpu_functions()):
+            self.step(f"remove {os.path.basename(d)} (powered off)")
+            _write_sys(d + "/remove", "1")
+        return self.switch_dgpu("on")
+
+
+def boot_eco_left(attr) -> bool:
+    """The firmware's Eco is on and Linux still lists the NVIDIA GPU it powered off. Not with the XG Mobile on (the
+    firmware keeps the built-in GPU off then), not when the driver runs the GPU (so it has power), and not when
+    supergfxd is the GPU-mode service (its Integrated mode uses this flag)."""
+    if attr is None or _read(attr) != "1":
+        return False
+    egpu = egpu_path()
+    if egpu is not None and _read(egpu) not in (None, "0"):
+        return False
+    gpu = dgpu_functions()
+    if not gpu or (_read(gpu[0] + "/vendor") or "").lower() != "0x10de" or nvidia_bound():
+        return False
+    return xgm_run(["systemctl", "-q", "is-enabled", SUPERGFXD_UNIT]) is None
 
 
 def egpu_power():
@@ -1601,6 +1632,12 @@ def main(argv):
         code = ds.run(argv[1])
         if code:
             die(ds.last_msg or "dGPU switch failed", code)
+    elif argv == ["dgpu-boot"]:
+        if boot_eco_left(dgpu_attr()):
+            ds = DgpuSwitch()
+            code = ds.run("boot")
+            if code:
+                die(ds.last_msg or "dGPU switch failed", code)
     elif argv == ["use-cardwire"]:
         try:
             for m in use_cardwire():
@@ -1659,6 +1696,9 @@ def main(argv):
         s = load_state()
         if find_nvidia_bdf() is None:
             return  # no NVIDIA GPU on the bus (Eco mode / other hardware)
+        if dgpu_attr() and _read(dgpu_attr()) == "1":
+            print("The firmware has the NVIDIA GPU powered off: nothing to restore")
+            return
         failed = 0
         if s.get("core") or s.get("memory"):
             try:

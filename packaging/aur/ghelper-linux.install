@@ -6,6 +6,8 @@ G-Helper Linux is installed. To finish:
     (stops supergfxd for good and enables cardwired).
   - Restore NVIDIA clock offsets at boot and after sleep:
       sudo systemctl enable ghelper-linux-gpu.service
+  - Dual boot with Windows: start even if G-Helper there was left in Eco:
+      sudo systemctl enable ghelper-linux-dgpu-on.service
   - Keep the charge limit after a reboot (per user):
       systemctl --user enable ghelper-linux-charge.service
   - Log out and back in so the keyboard and HID rules apply to your session.
