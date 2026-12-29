@@ -5,7 +5,7 @@ description: What changed in each release of G-Helper Linux, newest first.
 
 Releases are tagged on [GitHub](https://github.com/Bansaidnes/GHelper-Linux/tags). The full history is in the [commit log](https://github.com/Bansaidnes/GHelper-Linux/commits/main).
 
-## Unreleased
+## 0.6.4 (2026-12-29)
 
 - **A sharp app icon.** The launcher and window icon is now G-Helper's own 256 px logo instead of an enlarged tray icon. By [Codecity001](https://github.com/Codecity001) (pull request #8).
 - **The B/W tray icon is readable on dark panels in Niri, Hyprland and Sway.** The app now asks the desktop portal whether the theme is dark when Qt can't tell. Also by Codecity001 (pull request #8).

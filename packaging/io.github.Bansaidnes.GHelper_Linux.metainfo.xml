@@ -90,6 +90,11 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.4" date="2026-12-29">
+      <description>
+        <p>A sharp app icon, and the B/W tray icon is readable on dark panels in Niri, Hyprland and Sway.</p>
+      </description>
+    </release>
     <release version="0.6.3" date="2026-12-29">
       <description>
         <p>Niri is supported, AMD laptops can set CPU power limits below the firmware's minimum, the G14 (GA403) has its own speaker tunings, and M4 and Fn+F4 work without a desktop shortcut. Linux also starts normally after a shutdown in Eco on Windows.</p>

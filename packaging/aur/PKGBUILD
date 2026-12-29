@@ -1,6 +1,6 @@
 # Maintainer: Bansaidnes
 pkgname=ghelper-linux
-pkgver=0.6.3
+pkgver=0.6.4
 pkgrel=1
 pkgdesc="Linux port of G-Helper: control center for ASUS ROG, TUF, Zephyrus, Strix, Flow, Zenbook, Vivobook and ROG Ally"
 arch=('x86_64')
@@ -25,16 +25,7 @@ build() {
   cd "GHelper-Linux-$pkgver"
   make -C idle-helper
   make -C gamma-helper
-  if [[ -f ghelper_linux/ui/icons/app.png ]]; then
-    cp ghelper_linux/ui/icons/app.png ghelper-linux.png
-  else                                                 # 0.6.3's tarball has no app.png yet
-    QT_QPA_PLATFORM=offscreen python - ghelper_linux/ui/icons/standard.ico ghelper-linux.png <<'PY'
-import sys
-from PySide6.QtGui import QGuiApplication, QIcon
-app = QGuiApplication([])
-QIcon(sys.argv[1]).pixmap(256, 256).save(sys.argv[2])
-PY
-  fi
+  cp ghelper_linux/ui/icons/app.png ghelper-linux.png
 }
 
 package() {
