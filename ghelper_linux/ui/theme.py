@@ -89,7 +89,7 @@ def icon(name: str) -> QIcon:
     if name in _cache:
         return _cache[name]
     path = str(ICONS / name)
-    if name.endswith(".ico"):
+    if name.endswith(".ico") or name == "app.png":
         ic = QIcon(path)
     else:
         src = QPixmap(path)

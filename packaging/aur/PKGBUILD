@@ -25,12 +25,16 @@ build() {
   cd "GHelper-Linux-$pkgver"
   make -C idle-helper
   make -C gamma-helper
-  QT_QPA_PLATFORM=offscreen python - ghelper_linux/ui/icons/standard.ico ghelper-linux.png <<'PY'
+  if [[ -f ghelper_linux/ui/icons/app.png ]]; then
+    cp ghelper_linux/ui/icons/app.png ghelper-linux.png
+  else                                                 # 0.6.3's tarball has no app.png yet
+    QT_QPA_PLATFORM=offscreen python - ghelper_linux/ui/icons/standard.ico ghelper-linux.png <<'PY'
 import sys
 from PySide6.QtGui import QGuiApplication, QIcon
 app = QGuiApplication([])
 QIcon(sys.argv[1]).pixmap(256, 256).save(sys.argv[2])
 PY
+  fi
 }
 
 package() {

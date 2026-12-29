@@ -96,12 +96,7 @@ exec "$HERE/usr/python/bin/python3" -E -s -m ghelper_linux "$@"
 SH
 chmod +x "$APPDIR/AppRun"
 sed 's|@BIN@|ghelper-linux|g' "$SRC/packaging/ghelper-linux.desktop" > "$APPDIR/ghelper-linux.desktop"
-QT_QPA_PLATFORM=offscreen "$PY" -E -s - "$SRC/ghelper_linux/ui/icons/standard.ico" "$APPDIR/ghelper-linux.png" <<'PY'
-import sys
-from PySide6.QtGui import QGuiApplication, QIcon
-app = QGuiApplication([])
-assert QIcon(sys.argv[1]).pixmap(256, 256).save(sys.argv[2])
-PY
+cp "$SRC/ghelper_linux/ui/icons/app.png" "$APPDIR/ghelper-linux.png"
 ln -s ghelper-linux.png "$APPDIR/.DirIcon"
 # AppStream metadata for AppImage catalogues; appimagetool looks for <desktop file name>.appdata.xml
 install -Dm644 "$SRC/packaging/io.github.Bansaidnes.GHelper_Linux.metainfo.xml" "$APPDIR/usr/share/metainfo/ghelper-linux.appdata.xml"
