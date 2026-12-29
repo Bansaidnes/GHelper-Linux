@@ -24,28 +24,31 @@ log = logging.getLogger("ghelper")
 SOCKET = ipc.NAME
 
 
-_portal_dark: list = [0.0, None]        # [monotonic_ts, bool|None]: avoid a D-Bus round-trip on every 2 s tray tick
+PORTAL_EVERY = 30.0                     # seconds between questions to the portal: the tray ticks every 2 s
+PORTAL_EVERY_MAX = 600.0
+_portal = {"next": 0.0, "wait": PORTAL_EVERY, "dark": None}
 
 
 def _portal_color_scheme() -> bool | None:
+    """The desktop portal's dark/light preference, for desktops Qt can't tell (Niri, Hyprland, Sway). Runs on the GUI
+    thread, so the call goes straight to the bus: a dbus proxy object would first wait up to 25 s for a portal that
+    doesn't start, whatever the timeout. A portal that doesn't answer is asked less and less often."""
     if os.environ.get("GHELPER_SYSFS_ROOT") or os.environ.get("GHELPER_OFFLINE"):
         return None
-    now = time.monotonic()
-    if now - _portal_dark[0] < 30.0:
-        return _portal_dark[1]
-    res = None
+    if time.monotonic() < _portal["next"]:
+        return _portal["dark"]
+    wait = PORTAL_EVERY
     try:
         import dbus
-        bus = dbus.SessionBus()
-        obj = bus.get_object("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", introspect=False)
-        val = int(obj.get_dbus_method("Read", "org.freedesktop.portal.Settings")(
-            "org.freedesktop.appearance", "color-scheme", timeout=0.5))
-        if val in (1, 2):
-            res = val == 1
-    except Exception:  # noqa: BLE001
-        pass
-    _portal_dark[0], _portal_dark[1] = now, res
-    return res
+        val = int(dbus.SessionBus().call_blocking(
+            "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings",
+            "Read", "ss", ("org.freedesktop.appearance", "color-scheme"), timeout=0.5))
+        _portal["dark"] = {1: True, 2: False}.get(val)      # 0: no preference
+    except Exception as e:  # noqa: BLE001  (no dbus, no portal, no answer: keep the last known one)
+        log.debug("portal color scheme: %s", e)
+        wait = min(_portal["wait"] * 2, PORTAL_EVERY_MAX)
+    _portal["wait"], _portal["next"] = wait, time.monotonic() + wait
+    return _portal["dark"]
 
 
 def is_dark() -> bool:

@@ -872,3 +872,48 @@ def test_app_icon_untinted_and_is_dark_portal_fallback(monkeypatch):
     assert appmod.is_dark() is True
     monkeypatch.setattr(appmod, "_portal_color_scheme", lambda: False)
     assert appmod.is_dark() is False
+
+
+def test_portal_color_scheme_never_waits_long(monkeypatch):
+    """Straight to the bus with a short timeout (no proxy object, which waits 25 s for a portal that can't start), asked
+    right after boot too, and less often while it doesn't answer."""
+    import types
+    from ghelper_linux import app as appmod
+
+    monkeypatch.delenv("GHELPER_SYSFS_ROOT", raising=False)
+    monkeypatch.delenv("GHELPER_OFFLINE", raising=False)
+    clock, calls, reply = [3.0], [], [1]                    # 3 s after boot
+
+    class Bus:
+        def call_blocking(self, *a, timeout):
+            calls.append(timeout)
+            if isinstance(reply[0], Exception):
+                raise reply[0]
+            return reply[0]
+
+        def get_object(self, *a, **k):
+            raise AssertionError("a proxy object can block for 25 s")
+
+    monkeypatch.setitem(sys.modules, "dbus", types.SimpleNamespace(SessionBus=Bus))
+    monkeypatch.setattr(appmod, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(appmod, "_portal", {"next": 0.0, "wait": appmod.PORTAL_EVERY, "dark": None})
+
+    assert appmod._portal_color_scheme() is True and calls == [0.5]
+    clock[0] += 10
+    assert appmod._portal_color_scheme() is True and len(calls) == 1        # remembered
+    clock[0] += 25
+    reply[0] = RuntimeError("NoReply")
+    assert appmod._portal_color_scheme() is True and len(calls) == 2        # no answer: the last one stays
+    clock[0] += 45
+    appmod._portal_color_scheme()
+    assert len(calls) == 2                                                  # and the next question waits longer
+    for _ in range(8):
+        clock[0] += appmod.PORTAL_EVERY_MAX + 1
+        appmod._portal_color_scheme()
+    assert appmod._portal["wait"] == appmod.PORTAL_EVERY_MAX
+    clock[0] += appmod.PORTAL_EVERY_MAX + 1
+    reply[0] = 2
+    assert appmod._portal_color_scheme() is False and appmod._portal["wait"] == appmod.PORTAL_EVERY
+    clock[0] += 31
+    reply[0] = 0
+    assert appmod._portal_color_scheme() is None                            # no preference: Qt's palette decides
