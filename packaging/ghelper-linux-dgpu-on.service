@@ -15,6 +15,7 @@ Before=shutdown.target
 
 [Service]
 Type=oneshot
+RemainAfterExit=yes
 # the firmware attributes' drivers: udev loads them at about the same time
 ExecStartPre=-modprobe -qab asus-nb-wmi asus-armoury
 ExecStart=/usr/local/libexec/ghelper-linux-helper dgpu-boot

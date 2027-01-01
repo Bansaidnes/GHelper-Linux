@@ -24,6 +24,7 @@ from . import gfx, pci
 
 log = logging.getLogger(__name__)
 REAPPLY_DELAY_S = 1.0
+RESTORE_DELAY_S = 2.0               # let the dGPU/cardwire settle after boot before restoring saved GPU mode
 ULTIMATE_TEXT = "Ultimate drives the laptop screen from the NVIDIA GPU and needs a restart. Continue?"
 SLEEP_WAIT_S = 20.0                 # after Eco, how long the dGPU gets to power down before the app says why not
 
@@ -464,7 +465,7 @@ def boot_probe(ctl, on_battery: bool) -> str:
 
 
 def startup(ctl, on_battery: bool) -> Result:
-    """At start: the boot fixes, then Optimized (one worker job, so they can't race)."""
+    """At start: the boot fixes, then Optimized or the last saved GPU mode (one worker job, so they can't race)."""
     # the dGPU back on the bus first (leftover firmware Eco, GU605 half-state), then cardwire's GPU detection
     for step in (gfx.ensure_cardwire, lambda: boot_probe(ctl, on_battery), give_desktop_the_dgpu,
                  lambda: outputs_on(ctl) if outputs_waiting(ctl) and gfx.mode() != "eco" else "",
@@ -478,6 +479,15 @@ def startup(ctl, on_battery: bool) -> Result:
             log.warning("gpu at start: %s", e)
     if ctl.cfg.get("gpu_auto"):
         return run(ctl, "optimized", on_battery, auto=True)
+    saved = ctl.cfg.get("gpu_mode")
+    if saved in ("eco", "standard"):
+        try:
+            cur = gfx.mode()
+        except gfx.GfxError:
+            return Result(skipped="")
+        if cur in ("eco", "standard") and cur != saved:
+            time.sleep(RESTORE_DELAY_S)
+            return run(ctl, saved, on_battery, auto=True)
     return Result(skipped="")
 
 
