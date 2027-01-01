@@ -1180,4 +1180,5 @@ def test_the_boot_unit_runs_before_the_boot_waits_for_the_driver():
     before = " ".join(line for line in unit.splitlines() if line.startswith("Before="))
     assert "drm-module-load.target" in before and "display-manager.service" in before
     assert "DefaultDependencies=no" in unit and "ghelper-linux-helper dgpu-boot" in unit
+    assert "RemainAfterExit=yes" in unit
     assert "ghelper-linux-dgpu-on.service" in (ROOT / "install.sh").read_text()

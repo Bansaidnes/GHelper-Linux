@@ -437,3 +437,55 @@ def test_an_older_root_helper_doesnt_fail_the_switch(st, desk, kwin, monkeypatch
     monkeypatch.setattr(sysfs, "run_helper", old)
     res = gpu_switch.run(Ctl(st), "standard", False)
     assert res.target == "standard" and not res.error and not res.warning
+
+
+def _stub_startup_steps(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(gfx, "ensure_cardwire", lambda: "")
+    monkeypatch.setattr(gpu_switch, "boot_probe", lambda ctl, on_bat: "")
+    monkeypatch.setattr(gpu_switch, "give_desktop_the_dgpu", lambda: "")
+    monkeypatch.setattr(gfx, "redetect_eco", lambda: True)
+    monkeypatch.setattr(gpu_switch.time, "sleep", lambda s: sleeps.append(s))
+    return sleeps
+
+
+def test_startup_restores_saved_gpu_mode_after_delay(st, monkeypatch):
+    sleeps = _stub_startup_steps(monkeypatch)
+    st["mode"], st["procs"] = "standard", []
+    res = gpu_switch.startup(Ctl(st, {"gpu_mode": "eco"}), False)
+    assert sleeps == [gpu_switch.RESTORE_DELAY_S]
+    assert res.target == "eco" and not res.error and not res.skipped
+    assert st["mode"] == "eco" and ("switch", "eco") in st["log"]
+    assert not any(e[0] == "ctl" for e in st["log"])
+
+
+@pytest.mark.parametrize("case", ["already_eco", "ultimate", "unset", "no_backend"])
+def test_startup_does_not_sleep_or_switch_when_nothing_to_restore(st, monkeypatch, case):
+    sleeps = _stub_startup_steps(monkeypatch)
+    st["procs"] = []
+    if case == "already_eco":
+        st["mode"], cfg = "eco", {"gpu_mode": "eco"}
+    elif case == "ultimate":
+        st["mode"], cfg = "ultimate", {"gpu_mode": "eco"}
+    elif case == "unset":
+        st["mode"], cfg = "standard", {}
+    else:
+        cfg = {"gpu_mode": "eco"}
+        monkeypatch.setattr(gfx, "mode", lambda: (_ for _ in ()).throw(gfx.GfxError("no cardwire")))
+    res = gpu_switch.startup(Ctl(st, cfg), False)
+    assert sleeps == [] and st["log"] == [] and not res.error
+
+
+def test_startup_restore_respects_auto_guards(st, monkeypatch):
+    sleeps = _stub_startup_steps(monkeypatch)
+    st["mode"], st["procs"] = "standard", [(10, "chrome")]
+    res = gpu_switch.startup(Ctl(st, {"gpu_mode": "eco", "gpu_stop_apps": False}), False)
+    assert sleeps == [gpu_switch.RESTORE_DELAY_S]
+    assert "chrome" in res.skipped and st["mode"] == "standard" and st["log"] == []
+
+
+def test_startup_optimized_runs_without_restore_delay(st, monkeypatch):
+    sleeps = _stub_startup_steps(monkeypatch)
+    st["mode"], st["procs"] = "standard", []
+    res = gpu_switch.startup(Ctl(st, {"gpu_auto": True, "gpu_mode": "standard"}), True)
+    assert sleeps == [] and res.target == "eco" and st["mode"] == "eco"
